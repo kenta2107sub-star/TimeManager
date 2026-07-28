@@ -1,0 +1,204 @@
+import SwiftUI
+import UIKit
+
+/// デザインシステムのトークン定義（basic_design.md「スタイリング方針・デザインシステム」準拠）。
+/// カラー・角丸・スペーシングを一元管理し、画面ファイルへの直接ハードコードを避ける。
+enum DesignTokens {
+
+    // MARK: - Corner Radius
+    // 2026-07-24デザイン刷新：紙の四角さ（4pt）から、やわらかい立体に合う角丸へ変更した。
+
+    static let cornerRadiusMedium: CGFloat = 14
+    /// カード面（`.softCard()`）
+    static let cornerRadiusCard: CGFloat = 16
+    /// ボタン・浮くもの（`.raisedSurface()`）
+    static let cornerRadiusButton: CGFloat = 12
+    /// チップ・小さな枠（`.insetSurface()`）
+    static let cornerRadiusChip: CGFloat = 10
+
+    // MARK: - Depth（やわらかい立体）
+    // 影は深緑（`#1F2A22`系）を薄く敷く。黒い影はくすむため使わない。
+    // ダークモードでは影が見えないため不透明度を約半分にし、代わりにカード面を背景より明るくして浮きを出す。
+
+    static let shadowSoftRadius: CGFloat = 8
+    static let shadowSoftOffsetY: CGFloat = 2
+    static let shadowRaisedRadius: CGFloat = 12
+    static let shadowRaisedOffsetY: CGFloat = 4
+
+    // MARK: - Spacing（ゆったりめの情報密度）
+
+    static let spacingS: CGFloat = 12
+    static let spacingM: CGFloat = 16
+    static let spacingL: CGFloat = 24
+    static let spacingXL: CGFloat = 32
+
+    // MARK: - Motion
+
+    static let motionDuration: Double = 0.2
+    static let completionAnimation: Animation = .spring(response: 0.3, dampingFraction: 0.6)
+}
+
+private extension Color {
+    init(light: String, dark: String) {
+        self.init(uiColor: UIColor { traitCollection in
+            traitCollection.userInterfaceStyle == .dark ? UIColor(hex: dark) : UIColor(hex: light)
+        })
+    }
+}
+
+private extension UIColor {
+    convenience init(hex: String) {
+        let hexString = hex.trimmingCharacters(in: .whitespacesAndNewlines).replacingOccurrences(of: "#", with: "")
+        var rgbValue: UInt64 = 0
+        Scanner(string: hexString).scanHexInt64(&rgbValue)
+        let red = CGFloat((rgbValue & 0xFF0000) >> 16) / 255
+        let green = CGFloat((rgbValue & 0x00FF00) >> 8) / 255
+        let blue = CGFloat(rgbValue & 0x0000FF) / 255
+        self.init(red: red, green: green, blue: blue, alpha: 1)
+    }
+}
+
+// MARK: - 「育つ帳面」トークン（2026-07-24デザイン刷新：緑基調＋やわらか立体）
+// 帳面の骨格（罫線・円相・墨線・印）は残したまま、基調を朱から緑へ移した。
+// 朱は「済」印（`appSeal`）だけに残し、達成した瞬間にだけ画面に現れるようにする。
+
+extension Color {
+    /// 若葉色の紙（背景）
+    static let appPaper = Color(light: "#EDF3EA", dark: "#121A15")
+    /// 浮くカードの面（背景より明るい／ダークでは背景よりわずかに明るい）
+    static let appCard = Color(light: "#FFFFFF", dark: "#1E2A22")
+    /// 深い森の色（主文字・筆致）
+    static let appInk = Color(light: "#1F2A22", dark: "#E6EFE5")
+    /// 補助文字 — コントラスト比 5.4:1 / 8.2:1
+    static let appInkMuted = Color(light: "#55655A", dark: "#A3B5A6")
+    /// 罫線・かすれ（非テキスト装飾用。文字色に使わない）
+    static let appInkFaint = Color(light: "#CBD9C9", dark: "#33453A")
+    /// 主色の図形（FAB・「誓」印・墨線・タブ・トグル）
+    static let appLeaf = Color(light: "#2E7D52", dark: "#4FB27B")
+    /// 主色の文字（コントラスト比 6.6:1 / 9.1:1）
+    static let appLeafText = Color(light: "#206045", dark: "#6FCB95")
+    /// 主色の薄色（帯・下地用）
+    static let appLeafFaint = Color(light: "#CFE6D6", dark: "#23402F")
+    /// グラデーションの濃い側
+    static let appLeafDeep = Color(light: "#1B5137", dark: "#2F6E4C")
+    /// 朱。「済」印にのみ使う（他の用途には使わない）
+    static let appSeal = Color(light: "#B23A28", dark: "#E06046")
+    /// 立体の影に敷く色（黒ではなく深緑。くすませないため）
+    static let appShadowTint = Color(light: "#1F2A22", dark: "#000000")
+}
+
+// MARK: - 「絵日記帳」時間帯パレット
+// 一日の時間帯（朝焼け・昼空・夕暮れ・夜）を表す色。図形用と文字用（コントラスト比4.5:1以上）を分ける。
+
+extension Color {
+    /// 朝焼け（5〜10時）
+    static let appDawn = Color(light: "#E88A3C", dark: "#F0A05A")
+    static let appDawnText = Color(light: "#A64515", dark: "#F0A05A")
+    /// 昼空（10〜16時）
+    static let appDay = Color(light: "#3E8FC4", dark: "#6FB6E8")
+    static let appDayText = Color(light: "#1D6FA3", dark: "#6FB6E8")
+    /// 夕暮れ（16〜19時）
+    static let appDusk = Color(light: "#D06A4A", dark: "#EE8A70")
+    static let appDuskText = Color(light: "#A6402F", dark: "#EE8A70")
+    /// 夜（19〜5時）
+    static let appNight = Color(light: "#5B679E", dark: "#9BA6E8")
+    static let appNightText = Color(light: "#47517E", dark: "#9BA6E8")
+    /// 遊びの差し色
+    static let appTeal = Color(light: "#2E8B84", dark: "#4FB3AA")
+    static let appMustard = Color(light: "#C79102", dark: "#E6C34A")
+}
+
+extension DesignTokens {
+    /// 遊び心のある差し色パレット（タリー・墨線・紙吹雪などの図形装飾用）
+    static let playfulPalette: [Color] = [.appDay, .appTeal, .appMustard, .appDusk, .appNight, .appDawn]
+}
+
+extension Font {
+    /// アプリ全体の標準書体（San Francisco・サンセリフ）。数字・見出し・本文で使用する。
+    /// 2026-07-22：明朝体（New York）が「しっくりこない」というユーザー指摘により変更した。
+    static func appFont(_ style: Font.TextStyle, weight: Font.Weight = .semibold) -> Font {
+        .system(style, design: .default).weight(weight)
+    }
+}
+
+extension Color {
+    /// カードの縁（面だけでは輪郭が出ない場面の補助線）
+    static let appBorder = Color(light: "#DCE7DA", dark: "#2C3B32")
+    /// 削除など破壊的操作の赤（「済」印の朱とは別物）
+    static let appDestructive = Color(light: "#DC2626", dark: "#EF4444")
+}
+
+// MARK: - 立体（Depth）
+
+/// 影の階層。basic_design.md「デザイン刷新（2026-07-24）／2. 立体のルール」に対応する。
+enum AppDepth {
+    /// 面（カード）
+    case soft
+    /// 浮くもの（FAB・保存ボタン・選択中のチップ）
+    case raised
+}
+
+private struct AppShadowModifier: ViewModifier {
+    let depth: AppDepth
+    let isPressed: Bool
+    @Environment(\.colorScheme) private var colorScheme
+
+    /// ダークモードでは黒い影がほとんど見えないため不透明度を落とす
+    /// （代わりに`appCard`が背景より明るいことで浮きを表現する）
+    private var opacity: Double {
+        let base: Double
+        switch depth {
+        case .soft: base = colorScheme == .dark ? 0.30 : 0.12
+        case .raised: base = colorScheme == .dark ? 0.42 : 0.22
+        }
+        return isPressed ? base * 0.45 : base
+    }
+
+    private var radius: CGFloat {
+        let base = depth == .soft ? DesignTokens.shadowSoftRadius : DesignTokens.shadowRaisedRadius
+        return isPressed ? base * 0.5 : base
+    }
+
+    private var offsetY: CGFloat {
+        let base = depth == .soft ? DesignTokens.shadowSoftOffsetY : DesignTokens.shadowRaisedOffsetY
+        return isPressed ? base * 0.4 : base
+    }
+
+    func body(content: Content) -> some View {
+        content.shadow(color: Color.appShadowTint.opacity(opacity), radius: radius, y: offsetY)
+    }
+}
+
+extension View {
+    /// 影のみを与える（形の指定は呼び出し側で行う）。押している間は沈み込む。
+    func appShadow(_ depth: AppDepth, isPressed: Bool = false) -> some View {
+        modifier(AppShadowModifier(depth: depth, isPressed: isPressed))
+    }
+
+    /// 面：淡い緑の紙の上にふわっと浮く白いカード。行・セクション・入力欄の地に使う。
+    func softCard(cornerRadius: CGFloat = DesignTokens.cornerRadiusCard, padding: CGFloat? = nil) -> some View {
+        self
+            .padding(padding ?? 0)
+            .background(Color.appCard)
+            .clipShape(RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
+            .appShadow(.soft)
+    }
+
+    /// 浮くもの：FAB・保存ボタン・選択中のチップ。`softCard`より強い影を持つ。
+    func raisedSurface(cornerRadius: CGFloat = DesignTokens.cornerRadiusButton, isPressed: Bool = false) -> some View {
+        self
+            .clipShape(RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
+            .appShadow(.raised, isPressed: isPressed)
+    }
+
+    /// 沈むもの：入力欄の内側・未選択の枠。影ではなく、地色を一段落として奥行きを出す。
+    func insetSurface(cornerRadius: CGFloat = DesignTokens.cornerRadiusChip) -> some View {
+        self
+            .background(Color.appPaper)
+            .clipShape(RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
+            .overlay(
+                RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+                    .stroke(Color.appInkFaint.opacity(0.8), lineWidth: 1)
+            )
+    }
+}

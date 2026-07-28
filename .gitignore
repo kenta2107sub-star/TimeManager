@@ -1,0 +1,12 @@
+CLAUDE.md
+progress.md
+.claude/
+test_report.md
+code_review_report.md
+.DS_Store
+GoogleService-Info.plist
+
+# Xcode
+xcuserdata/
+DerivedData/
+*.xcuserstate
