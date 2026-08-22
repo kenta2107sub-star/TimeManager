@@ -5,15 +5,24 @@ import WidgetKit
 /// Widget ExtensionはFirebase非依存のため、データの受け渡しはこのブリッジ経由のみで行う
 /// （detailed_design.md 6章参照）。
 enum WidgetDataBridge {
-    static func updateTodaySchedules(_ schedules: [Schedule]) {
+    /// 2026-08-11：ウィジェット内での実施記録に対応するため`records`引数を追加し、
+    /// スケジュールごとの現在の記録状態（`RecordStatus`・実際の開始/終了時刻）も渡すようにした
+    static func updateTodaySchedules(_ schedules: [Schedule], records: [Record]) {
+        let todayKey = Date().dateKey
         let entries = schedules
             .sorted { $0.startTime < $1.startTime }
-            .map { schedule in
-                WidgetScheduleEntry(
+            .map { schedule -> WidgetScheduleEntry in
+                let record = records.first { $0.scheduleId == schedule.id && $0.date == todayKey }
+                return WidgetScheduleEntry(
+                    scheduleId: schedule.id,
+                    dateKey: todayKey,
                     startTime: schedule.startTime,
                     endTime: schedule.endTime,
                     title: schedule.title,
-                    isProtectedTime: schedule.isProtectedTime
+                    isProtectedTime: schedule.isProtectedTime,
+                    recordStatus: record?.status ?? .notStarted,
+                    actualStartAt: record?.actualStartAt,
+                    actualEndAt: record?.actualEndAt
                 )
             }
 

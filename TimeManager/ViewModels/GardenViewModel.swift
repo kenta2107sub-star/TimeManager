@@ -1,106 +1,371 @@
 import Foundation
 import Combine
 
-/// FR-21「誓いの庭」：対象期間の全「誓いの時間」の済マークの遅れを1つに集約し、
-/// 一輪の花の状態に変換する。`ReviewViewModel`とは独立した`periodType`を持つ（別画面のため）。
+enum ReviewPeriodType: String, CaseIterable {
+    case week = "週次"
+    case month = "月次"
+}
+
+/// FR-10（2026-08-01改訂）：実施率の定義切り替えタブ。デフォルトは完了率
+enum RateDefinition: String, CaseIterable {
+    case completion
+    case onTime
+
+    var label: String {
+        switch self {
+        case .completion: return "完了率"
+        case .onTime: return "オンタイム率"
+        }
+    }
+}
+
+/// カテゴリ別実施率の1行分。`rate`が`nil`の場合は対象期間中に該当する予定が
+/// 1件もなかったことを表し、画面上は「-」として表示する（FR-10 Step7）
+struct RateEntry: Identifiable {
+    let id: String
+    let label: String
+    let rate: Int?
+}
+
+/// FR-24②：カテゴリ別・予定別ワーストランキングの1行分（平均遅れ分数、多い順）
+struct RankingEntry: Identifiable {
+    let id: String
+    let label: String
+    let avgDelayMinutes: Int
+}
+
+/// SCR-10「振り返り」画面のViewModel。2026-08-01：3Dの庭（FR-21）を全面廃止し、
+/// 「振り返り画面を見た時に『時間を守らなきゃ』と自分に言い聞かせる」という目的の再定義に伴い
+/// FR-14（ストリーク）・FR-10（実施率）・FR-24（追加集計指標。新設）を中心とした
+/// 統計ダッシュボードの算出主体に一本化した。2026-07-29より旧`ReviewViewModel`
+/// （FR-16言い訳フィードバック・FR-17週次レポート）も統合済み（`periodType`を共通化）。
+/// 型名`GardenViewModel`自体は変更しない（内部実装のリネームは本改訂のスコープ外。
+/// design/TimeManager_basic_design.md SCR-10「実施率集計ロジック」参照）。
 @MainActor
 final class GardenViewModel: ObservableObject {
     @Published var periodType: ReviewPeriodType = .week {
         didSet { recalculate() }
     }
-    /// 全誓いの平均遅れ分数（判定対象が1件もない場合はnil）
-    @Published private(set) var averageDelayMinutes: Double?
-    /// `averageDelayMinutes`から決まる一輪の花の状態
-    @Published private(set) var health: PlantHealth = .bud
-    /// `isProtectedTime`の予定が1件でも存在するか（空状態判定用）
+    /// 実施率タブの選択状態（2026-08-01新設、FR-10）
+    @Published var rateDefinition: RateDefinition = .completion {
+        didSet { recalculate() }
+    }
+
+    /// `isProtectedTime`の予定が1件でも存在するか（空状態判定用。periodTypeに依存しない）
     @Published private(set) var hasProtectedSchedule = false
-    /// 誓いの時間の連続達成日数（FR-14。2026-07-24追加。`periodType`には依存しない）
+
+    // MARK: - FR-14 ストリーク（2026-08-01改訂：達成基準を厳格化＋自己ベストを追加）
+
+    /// 約束の時間の連続達成日数（達成基準＝遅れゼロ）。periodTypeには依存しない
     @Published private(set) var currentStreak = 0
+    /// 自己ベスト（全履歴を通じての連続達成日数の最大値）
+    @Published private(set) var bestStreak = 0
+
+    // MARK: - FR-10 実施率
+
+    /// 対象期間内に該当スケジュールが1件もない場合は`nil`（「-」表示。FR-10 Step7）
+    @Published private(set) var overallRate: Int?
+    @Published private(set) var categoryRates: [RateEntry] = []
+
+    // MARK: - FR-24 追加集計指標（2026-08-01新設）
+
+    /// ①未実施回数。対象期間内に該当する約束の時間が1件もない場合は`nil`（「-」表示）
+    @Published private(set) var missedCount: Int?
+    /// ②カテゴリ別ワースト上位3件（平均遅れ時間が多い順）
+    @Published private(set) var worstCategories: [RankingEntry] = []
+    /// ②予定別ワースト上位3件（平均遅れ時間が多い順）
+    @Published private(set) var worstSchedules: [RankingEntry] = []
+    /// ③対象期間の平均遅れ時間（分）。doneの回が1件もない場合は`nil`（「-」表示）
+    @Published private(set) var averageDelayMinutes: Double?
+    /// ③直前の同じ長さの期間（週次なら前週、月次なら前月）の平均遅れ時間。
+    /// 該当するdoneの回が1件もない場合は`nil`（この場合、差分は表示せず今期間の平均のみ表示する）
+    @Published private(set) var previousAverageDelayMinutes: Double?
+    /// ④対象期間で最も件数の多い言い訳理由。1件も記録がない場合は`nil`
+    @Published private(set) var topExcuseReason: ExcuseReason?
+    /// ④上記の件数（`topExcuseReason`が`nil`の場合は0）
+    @Published private(set) var topExcuseReasonCount = 0
+
+    // 2026-07-29追加（旧ReviewViewModelを統合。FR-16。Gemini関連の技術的制約により保留中）
+    @Published var aiComment: String?
+    @Published var isLoadingComment = false
+    @Published var hasExcuseRecords: Bool
+
+    // 2026-07-29追加（旧ReviewViewModelを統合。FR-17。同じく保留中）
+    @Published var hasEnoughData = true
+    @Published var weeklyReport: MockData.WeeklyReport?
+    @Published var isLoadingReport = false
+    @Published var reportErrorMessage: String?
 
     private let firestoreService: FirestoreService
     private var cancellables = Set<AnyCancellable>()
 
-    /// 未実施のまま開始時刻を過ぎた回に計上する固定の最大ペナルティ（分）。
-    /// 「何もしないことが最も悪い結果になる」ようにするための値（basic_design.md SCR-10参照）
-    private static let maxDelayPenaltyMinutes: Double = 180
     /// ストリーク遡及の安全上限日数（データ不整合等による無限ループを防ぐための保険。実用上は
     /// 到達しない）
     private static let streakLookbackLimitDays = 3650
 
     init(firestoreService: FirestoreService = .shared) {
         self.firestoreService = firestoreService
+        hasExcuseRecords = firestoreService.records.contains { $0.reason != nil }
+
         firestoreService.$schedules
-            .combineLatest(firestoreService.$records)
+            .combineLatest(firestoreService.$records, firestoreService.$categories)
             .receive(on: DispatchQueue.main)
-            .sink { [weak self] _, _ in
+            .sink { [weak self] _, _, _ in
                 self?.recalculate()
+            }
+            .store(in: &cancellables)
+
+        // FR-10 Step8・ERR-07（2026-07-30追加）：loadError自体はrecalculate()の対象外だが、
+        // 変化時にViewが再描画されるようobjectWillChangeを転送する
+        firestoreService.$loadError
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] _ in
+                self?.objectWillChange.send()
             }
             .store(in: &cancellables)
     }
 
-    /// 対象期間内で開始時刻を過ぎた「誓いの時間」の全該当回の遅れを集約し、平均と花の状態を求める。
+    /// FR-10 Step8・ERR-07（2026-07-30追加）
+    var loadError: Bool { firestoreService.loadError }
+
+    /// 「再読み込み」ボタン用（2026-07-30追加）
+    func reload() {
+        firestoreService.retryListening()
+    }
+
+    /// 対象期間（periodType）の再集計。FR-14（ストリーク）はperiodTypeに依存しないため
+    /// 毎回同じ値を再計算するのみ（無駄だが、計算コスト自体は個人利用規模で無視できる）
     private func recalculate() {
         let calendar = Self.gardenCalendar
         let days = Self.periodDays(for: periodType, referenceDate: Date(), calendar: calendar)
-        let now = Date()
-        var delays: [Double] = []
+
+        hasProtectedSchedule = firestoreService.schedules.contains { $0.isProtectedTime }
+
+        let streaks = calculateStreaks(calendar: calendar)
+        currentStreak = streaks.current
+        bestStreak = streaks.best
+
+        recalculateReviewRates(days: days)
+        recalculateAdditionalMetrics(days: days, calendar: calendar)
+
+        // 2026-07-30（コードレビューで発見）：initでのみ計算され`records`の変化に追従しなかった
+        // stale state不具合を修正。FR-15接続後、言い訳記録が追加され次第AIコメントセクションが
+        // 切り替わるようにする
+        hasExcuseRecords = firestoreService.records.contains { $0.reason != nil }
+    }
+
+    // MARK: - FR-10 実施率集計
+
+    /// `firestoreService.categories`の全件を対象に、`isProtectedTime`の該当数（分母）と
+    /// `rateDefinition`に応じた達成数（分子）を全体・カテゴリ別に集計する。対象期間中に1件も
+    /// 該当しなかったカテゴリは`RateEntry.rate == nil`（「-」表示）として一覧に含める
+    /// （basic_design.md SCR-10「実施率集計ロジック」参照）
+    private func recalculateReviewRates(days: [Date]) {
+        var overallDone = 0
+        var overallTotal = 0
+        var categoryDone: [String: Int] = [:]
+        var categoryTotal: [String: Int] = [:]
 
         for day in days {
             let dateKey = day.dateKey
             for schedule in firestoreService.schedules(on: day) where schedule.isProtectedTime {
-                guard let startDate = Self.combine(date: day, timeString: schedule.startTime, calendar: calendar),
-                      startDate < now else { continue }
-                let record = firestoreService.record(scheduleId: schedule.id, date: dateKey)
-                if record?.status == .done, let completedAt = record?.completedAt {
-                    delays.append(max(0, completedAt.timeIntervalSince(startDate)) / 60)
-                } else {
-                    delays.append(Self.maxDelayPenaltyMinutes)
+                overallTotal += 1
+                categoryTotal[schedule.categoryId, default: 0] += 1
+
+                guard let record = firestoreService.records.first(where: {
+                    $0.scheduleId == schedule.id && $0.date == dateKey
+                }) else { continue }
+
+                let isAchieved: Bool
+                switch rateDefinition {
+                case .completion:
+                    isAchieved = record.status == .done
+                case .onTime:
+                    isAchieved = record.delayMinutes(scheduleStartTime: schedule.startTime, scheduleEndTime: schedule.endTime, calendar: Self.gardenCalendar, on: day) == 0
+                }
+
+                if isAchieved {
+                    overallDone += 1
+                    categoryDone[schedule.categoryId, default: 0] += 1
                 }
             }
         }
 
-        hasProtectedSchedule = firestoreService.schedules.contains { $0.isProtectedTime }
-        averageDelayMinutes = delays.isEmpty ? nil : delays.reduce(0, +) / Double(delays.count)
-        health = Self.health(for: averageDelayMinutes)
-        currentStreak = calculateStreak(calendar: calendar)
+        overallRate = Self.rate(done: overallDone, total: overallTotal)
+
+        categoryRates = firestoreService.categories
+            .map { category in
+                RateEntry(
+                    id: category.id,
+                    label: category.name,
+                    rate: Self.rate(done: categoryDone[category.id] ?? 0, total: categoryTotal[category.id] ?? 0)
+                )
+            }
+            .sorted { Self.sortKey($0.rate) > Self.sortKey($1.rate) }
     }
 
-    /// 前日から過去に遡り、誓いの時間がすべて`done`だった連続日数を数える（FR-14）。
-    /// 該当する誓いの時間が0件の日は判定から除外し、連続記録を継続扱いとする（リセットしない）。
-    /// 当日分は実施中のため判定に含めない
-    private func calculateStreak(calendar: Calendar) -> Int {
-        var streak = 0
+    private static func rate(done: Int, total: Int) -> Int? {
+        guard total > 0 else { return nil }
+        return Int((Double(done) / Double(total) * 100).rounded())
+    }
+
+    /// nilを最下位として扱うための並び替え用キー
+    private static func sortKey(_ rate: Int?) -> Int {
+        rate ?? -1
+    }
+
+    // MARK: - FR-24 追加集計指標
+
+    /// ①未実施回数・②ワーストランキング・③平均遅れ時間とその推移・④言い訳の傾向を
+    /// まとめて算出する（basic_design.md SCR-10参照）
+    private func recalculateAdditionalMetrics(days: [Date], calendar: Calendar) {
+        var totalProtected = 0
+        var missed = 0
+        var categoryDelayTotals: [String: (label: String, total: Int, count: Int)] = [:]
+        var scheduleDelayTotals: [String: (label: String, total: Int, count: Int)] = [:]
+        var doneDelays: [Int] = []
+
+        for day in days {
+            let dateKey = day.dateKey
+            for schedule in firestoreService.schedules(on: day) where schedule.isProtectedTime {
+                totalProtected += 1
+                let record = firestoreService.record(scheduleId: schedule.id, date: dateKey)
+                if record?.status != .done {
+                    missed += 1
+                }
+                guard let delay = record?.delayMinutes(scheduleStartTime: schedule.startTime, scheduleEndTime: schedule.endTime, calendar: calendar, on: day) else { continue }
+
+                doneDelays.append(delay)
+
+                let categoryLabel = firestoreService.categories.first { $0.id == schedule.categoryId }?.name ?? schedule.categoryId
+                var categoryEntry = categoryDelayTotals[schedule.categoryId] ?? (label: categoryLabel, total: 0, count: 0)
+                categoryEntry.total += delay
+                categoryEntry.count += 1
+                categoryDelayTotals[schedule.categoryId] = categoryEntry
+
+                var scheduleEntry = scheduleDelayTotals[schedule.id] ?? (label: schedule.title, total: 0, count: 0)
+                scheduleEntry.total += delay
+                scheduleEntry.count += 1
+                scheduleDelayTotals[schedule.id] = scheduleEntry
+            }
+        }
+
+        missedCount = totalProtected > 0 ? missed : nil
+        worstCategories = Self.topRanking(from: categoryDelayTotals)
+        worstSchedules = Self.topRanking(from: scheduleDelayTotals)
+        averageDelayMinutes = doneDelays.isEmpty ? nil : Double(doneDelays.reduce(0, +)) / Double(doneDelays.count)
+
+        let previousDays = Self.previousPeriodDays(for: periodType, referenceDate: Date(), calendar: calendar)
+        var previousDoneDelays: [Int] = []
+        for day in previousDays {
+            let dateKey = day.dateKey
+            for schedule in firestoreService.schedules(on: day) where schedule.isProtectedTime {
+                guard let delay = firestoreService.record(scheduleId: schedule.id, date: dateKey)?
+                    .delayMinutes(scheduleStartTime: schedule.startTime, scheduleEndTime: schedule.endTime, calendar: calendar, on: day)
+                else { continue }
+                previousDoneDelays.append(delay)
+            }
+        }
+        previousAverageDelayMinutes = previousDoneDelays.isEmpty ? nil : Double(previousDoneDelays.reduce(0, +)) / Double(previousDoneDelays.count)
+
+        recalculateExcuseTendency(days: days)
+    }
+
+    /// 平均遅れ時間が多い順に上位3件を返す（FR-24 Step4）
+    private static func topRanking(from totals: [String: (label: String, total: Int, count: Int)]) -> [RankingEntry] {
+        totals
+            .map { id, entry in
+                RankingEntry(id: id, label: entry.label, avgDelayMinutes: Int((Double(entry.total) / Double(entry.count)).rounded()))
+            }
+            .sorted { $0.avgDelayMinutes > $1.avgDelayMinutes }
+            .prefix(3)
+            .map { $0 }
+    }
+
+    /// ④言い訳の傾向：対象期間内の`reason`を種別ごとに集計し、最多のものをハイライトする
+    /// （同数の場合は`ExcuseReason.allCases`の列挙順で先頭のものを採用。FR-24 Step10-11）
+    private func recalculateExcuseTendency(days: [Date]) {
+        let periodDateKeys = Set(days.map { $0.dateKey })
+        var reasonCounts: [ExcuseReason: Int] = [:]
+        for record in firestoreService.records where periodDateKeys.contains(record.date) {
+            guard let reason = record.reason else { continue }
+            reasonCounts[reason, default: 0] += 1
+        }
+
+        var bestReason: ExcuseReason?
+        var bestCount = 0
+        for reason in ExcuseReason.allCases {
+            let count = reasonCounts[reason] ?? 0
+            if count > bestCount {
+                bestCount = count
+                bestReason = reason
+            }
+        }
+        topExcuseReason = bestReason
+        topExcuseReasonCount = bestCount
+    }
+
+    // 2026-07-29追加（旧ReviewViewModelを統合。FR-16）
+    func loadAIComment() async {
+        guard hasExcuseRecords else { return }
+        isLoadingComment = true
+        aiComment = await AIFeedbackService.shared.generateExcuseComment()
+        isLoadingComment = false
+    }
+
+    // 2026-07-29追加（旧ReviewViewModelを統合。FR-17）
+    func loadWeeklyReport() async {
+        guard hasEnoughData else { return }
+        isLoadingReport = true
+        reportErrorMessage = nil
+        do {
+            weeklyReport = try await AIFeedbackService.shared.generateWeeklyReport()
+        } catch {
+            reportErrorMessage = "レポートの生成に失敗しました"
+        }
+        isLoadingReport = false
+    }
+
+    // MARK: - FR-14 ストリーク算出
+
+    /// 前日から過去に遡り、「達成日」（該当する約束の時間すべてが`status: done`かつ`delayMinutes == 0`。
+    /// FR-14 Step2）の連続日数を求める。`currentStreak`（直近から連続している日数）と
+    /// `bestStreak`（全履歴を通じての最大値。Step5）を1回の走査で同時に算出する。
+    /// 該当する約束の時間が0件の日は判定から除外し、連続記録を継続扱いとする（リセットしない。Step3）
+    private func calculateStreaks(calendar: Calendar) -> (current: Int, best: Int) {
+        var current = 0
+        var best = 0
+        var running = 0
+        // 直近から連続している間だけtrue。一度でも途切れたらfalseにしてcurrentの更新を止め、
+        // 以降はbest（過去の最大値）の探索だけを続ける
+        var isStillCounting = true
+
         guard var day = calendar.date(byAdding: .day, value: -1, to: calendar.startOfDay(for: Date())) else {
-            return 0
+            return (0, 0)
         }
 
         for _ in 0..<Self.streakLookbackLimitDays {
             let protectedSchedules = firestoreService.schedules(on: day).filter { $0.isProtectedTime }
-            guard !protectedSchedules.isEmpty else {
-                guard let previousDay = calendar.date(byAdding: .day, value: -1, to: day) else { break }
-                day = previousDay
-                continue
+            if !protectedSchedules.isEmpty {
+                let dateKey = day.dateKey
+                let achieved = protectedSchedules.allSatisfy { schedule in
+                    firestoreService.record(scheduleId: schedule.id, date: dateKey)?
+                        .delayMinutes(scheduleStartTime: schedule.startTime, scheduleEndTime: schedule.endTime, calendar: calendar, on: day) == 0
+                }
+                if achieved {
+                    running += 1
+                    best = max(best, running)
+                    if isStillCounting { current = running }
+                } else {
+                    running = 0
+                    isStillCounting = false
+                }
             }
-
-            let dateKey = day.dateKey
-            let allDone = protectedSchedules.allSatisfy {
-                firestoreService.record(scheduleId: $0.id, date: dateKey)?.status == .done
-            }
-            guard allDone else { break }
-
-            streak += 1
             guard let previousDay = calendar.date(byAdding: .day, value: -1, to: day) else { break }
             day = previousDay
         }
 
-        return streak
-    }
-
-    private static func health(for average: Double?) -> PlantHealth {
-        guard let average else { return .bud }
-        if average <= 5 { return .thriving }
-        if average <= 30 { return .wilting }
-        return .withered
+        return (current, best)
     }
 
     /// FR-19共通ルール#2：端末のタイムゾーン・ローカルカレンダーを基準とする（固定タイムゾーンにしない）
@@ -123,9 +388,14 @@ final class GardenViewModel: ObservableObject {
         return days
     }
 
-    private static func combine(date: Date, timeString: String, calendar: Calendar) -> Date? {
-        let parts = timeString.split(separator: ":")
-        guard parts.count == 2, let hour = Int(parts[0]), let minute = Int(parts[1]) else { return nil }
-        return calendar.date(bySettingHour: hour, minute: minute, second: 0, of: date)
+    /// 直前の同じ長さの期間（週次なら前週、月次なら前月）の日付一覧（FR-24 Step8）。
+    /// 現在の期間の開始日の前日を基準日にして`periodDays`を再利用することで、
+    /// 月の日数差（28〜31日）を気にせず前月をそのまま算出できる
+    private static func previousPeriodDays(for periodType: ReviewPeriodType, referenceDate: Date, calendar: Calendar) -> [Date] {
+        let component: Calendar.Component = periodType == .week ? .weekOfMonth : .month
+        guard let currentInterval = calendar.dateInterval(of: component, for: referenceDate),
+              let previousReferenceDate = calendar.date(byAdding: .day, value: -1, to: currentInterval.start)
+        else { return [] }
+        return periodDays(for: periodType, referenceDate: previousReferenceDate, calendar: calendar)
     }
 }

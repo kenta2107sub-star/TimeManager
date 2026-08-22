@@ -18,7 +18,14 @@ final class CategoryViewModel: ObservableObject {
     }
 
     func validateName(_ name: String) -> String? {
-        name.trimmingCharacters(in: .whitespaces).isEmpty ? "カテゴリ名を入力してください" : nil
+        if name.trimmingCharacters(in: .whitespaces).isEmpty {
+            return "カテゴリ名を入力してください"
+        }
+        // NF-03：カテゴリ名は1〜20文字（2026-07-30：上限チェック未実装だった箇所を追加）
+        if name.count > 20 {
+            return "カテゴリ名は20文字以内で入力してください"
+        }
+        return nil
     }
 
     /// バックグラウンドに回っても中断されずFirestoreへの書き込みを完了できるよう

@@ -389,9 +389,13 @@ struct TapedPicture<Content: View>: View {
     }
 }
 
-// MARK: - 誓約印（SCR-03・SCR-04・SCR-05・SCR-08・WG-01で共用）
+// MARK: - 誓約印（WG-01のみで使用。2026-07-30：SCR-03・04・05からは廃止した）
 
-/// 「誓いの時間」（`isProtectedTime`）を表す朱の角印「誓」。
+/// 「約束の時間」（`isProtectedTime`）を表す朱の角印「誓」。
+/// 2026-07-30：ホーム画面型体の各画面（SCR-03・04・05）からは廃止し、ホーム画面ウィジェット
+/// （WG-01。`TodayScheduleWidget.swift`）専用の部品となった（ウィジェットには`StartStopButton`が
+/// 無く、他に「約束の時間」を示す手段がないため残置）。表示文言は「誓いの時間」→「約束の時間」に
+/// 統一したが、印字そのもの（「誓」の1文字）は変更していない。
 struct OathMark: View {
     var body: some View {
         Text("誓")
@@ -403,7 +407,7 @@ struct OathMark: View {
                 Rectangle()
                     .stroke(Color.appLeafText.opacity(0.8), lineWidth: 1)
             )
-            .accessibilityLabel("誓いの時間")
+            .accessibilityLabel("約束の時間")
     }
 }
 

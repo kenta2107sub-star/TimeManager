@@ -1,7 +1,8 @@
 import SwiftUI
 
 /// SCR-07 カテゴリ管理画面（FR-11）。
-/// デザイン：「絵日記帳」— カテゴリ色を「インクの壺」に見立てた一覧。
+/// デザイン：「絵日記帳」。2026-08-01：カテゴリ色は「インクの壺」（`InkPotIcon`）から
+/// フラットな色ドットに変更した（SCR-03・SCR-04と表現を統一。ユーザー要望）。
 struct CategoryManagementView: View {
     @StateObject private var viewModel: CategoryViewModel
     @State private var showAddSheet = false
@@ -19,8 +20,10 @@ struct CategoryManagementView: View {
                     editingCategory = category
                 } label: {
                     HStack(spacing: 10) {
-                        // 2026-07-24の3D拡張：色の丸から3Dのインクの壺に変更
-                        InkPotIcon(colorHex: category.colorHex, size: 28)
+                        // 2026-08-01：3Dの「インク壺」（InkPotIcon）からフラットな色ドットに変更
+                        Circle()
+                            .fill(Color(hex: category.colorHex))
+                            .frame(width: 28, height: 28)
                         Text(category.name)
                             .font(.appFont(.body, weight: .regular))
                             .foregroundStyle(Color.appInk)
@@ -121,13 +124,15 @@ private struct CategoryFormSheet: View {
                 }
                 .listRowBackground(Color.appCard)
 
-                Section("色（インクの壺）") {
+                Section("色") {
                     LazyVGrid(columns: Array(repeating: GridItem(.flexible()), count: 4), spacing: 12) {
                         ForEach(Self.colorOptions, id: \.self) { hex in
-                            InkPotIcon(colorHex: hex, size: 40)
+                            Circle()
+                                .fill(Color(hex: hex))
+                                .frame(width: 40, height: 40)
                                 .padding(4)
                                 .background {
-                                    // 選択中は壺の背後を丸く抜いて、どれを選んでいるか分かるようにする
+                                    // 選択中は背後を丸く抜いて、どれを選んでいるか分かるようにする
                                     if hex == colorHex {
                                         Circle().fill(Color.appLeafFaint)
                                         Circle().stroke(Color.appLeaf, lineWidth: 2)

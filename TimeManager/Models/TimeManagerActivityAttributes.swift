@@ -1,0 +1,34 @@
+import ActivityKit
+import Foundation
+
+/// Live Activity（FR-13）の`ActivityAttributes`。`TimeManager`（メインアプリ。`LiveActivityService`が
+/// `Activity<TimeManagerActivityAttributes>.request`で使用）と`TimeManagerWidget`
+/// （`TimeManagerLiveActivity.swift`のUI定義）の両ターゲットで共有するため`Models/`に配置する
+/// （2026-07-30：実機ビルドで「Cannot find type 'TimeManagerActivityAttributes' in scope」を検出し、
+/// 元々`TimeManagerWidget/TimeManagerLiveActivity.swift`にのみ定義されていたものをここへ移動した）。
+///
+/// 2026-08-11：Live Activity内での実施記録（iOS17以降）に対応するため、記録操作の対象特定に
+/// 必要な`scheduleId`/`dateKey`（Attributesは活動中不変のためこちらに置く）と、現在の記録状態
+/// （FR-20のウィジェット内記録と同じ仕様。ContentStateは活動中に変化するためこちらに置く）を追加した。
+///
+/// 2026-08-11・2回目改訂：`remainingMinutes: Int`（静的なスナップショット）を、`scheduledStartAt`/
+/// `scheduledEndAt`（絶対時刻）に置き換えた。旧方式はアプリのフォアグラウンド復帰時にしか
+/// 更新されず、その間ロック画面の残り時間表示が古いまま固定されるという不具合があった
+/// （ユーザー指摘により発覚）。`scheduledStartAt`/`scheduledEndAt`を持たせることで、表示側が
+/// `Text(timerInterval:)`/`ProgressView(timerInterval:)`（公式サポートのライブ更新API）を使い、
+/// アプリ側の介入なしに端末側だけで正確にカウントダウンできるようにした
+struct TimeManagerActivityAttributes: ActivityAttributes {
+    public struct ContentState: Codable, Hashable {
+        var scheduledStartAt: Date
+        var scheduledEndAt: Date
+        var pledge: String?
+        var recordStatus: RecordStatus
+        var actualStartAt: Date?
+        var actualEndAt: Date?
+    }
+
+    var title: String
+    var scheduleId: String
+    /// `Record.date`と同じ形式（YYYY-MM-DD）
+    var dateKey: String
+}

@@ -2,7 +2,9 @@ name: TimeManager
 options:
   bundleIdPrefix: com.hoshikenta.timemanager
   deploymentTarget:
-    iOS: "16.1"
+    # 2026-07-30：FR-13実装時に実機Xcodeのコンパイルエラーで、Activity.update(_:)・
+    # Activity.end(_:dismissalPolicy:)がiOS 16.2以降限定と判明したため16.1から引き上げた
+    iOS: "16.2"
   createIntermediateGroups: true
   autogenerateSchemes: true
   # このMacのXcodeは15.2のため、xcodegenのデフォルト（xcode16_0形式）だと
@@ -35,6 +37,10 @@ targets:
       - path: TimeManager
     dependencies:
       - target: TimeManagerWidget
+        embed: true
+      - target: TimeManagerScreenTimeMonitor
+        embed: true
+      - target: TimeManagerActivityReport
         embed: true
       - package: Firebase
         product: FirebaseCore
@@ -77,6 +83,65 @@ targets:
         SKIP_INSTALL: YES
         SWIFT_VERSION: "5.0"
         CODE_SIGN_ENTITLEMENTS: TimeManagerWidget/TimeManagerWidget.entitlements
+  TimeManagerScreenTimeMonitor:
+    type: app-extension
+    platform: iOS
+    sources:
+      - path: TimeManagerScreenTimeMonitor
+        excludes:
+          - Info.plist
+      - path: TimeManager/Models/ScreenTimeSettings.swift
+      # 2026-08-08：AppLockFrame.activeWeekdaysがWeekday型を参照するため追加（Weekday.swift参照）
+      - path: TimeManager/Models/Weekday.swift
+    settings:
+      groups: [versioning, teamSigning]
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.hoshikenta.timemanager.TimeManagerScreenTimeMonitor
+        GENERATE_INFOPLIST_FILE: NO
+        INFOPLIST_FILE: TimeManagerScreenTimeMonitor/Info.plist
+        SKIP_INSTALL: YES
+        SWIFT_VERSION: "5.0"
+        CODE_SIGN_ENTITLEMENTS: TimeManagerScreenTimeMonitor/TimeManagerScreenTimeMonitor.entitlements
+  TimeManagerActivityReport:
+    type: app-extension
+    platform: iOS
+    sources:
+      - path: TimeManagerActivityReport
+        excludes:
+          - Info.plist
+      - path: TimeManager/Models/ScreenTimeSettings.swift
+      # 2026-08-08：AppLockFrame.activeWeekdaysがWeekday型を参照するため追加（Weekday.swift参照）
+      - path: TimeManager/Models/Weekday.swift
+      # 2026-08-01：残り時間ゲージのデザイン刷新（円相`EnsoShape`の再利用）のため共有を追加
+      - path: TimeManager/Resources/DesignTokens.swift
+      - path: TimeManager/Views/Components/InkComponents.swift
+    settings:
+      groups: [versioning, teamSigning]
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.hoshikenta.timemanager.TimeManagerActivityReport
+        GENERATE_INFOPLIST_FILE: NO
+        INFOPLIST_FILE: TimeManagerActivityReport/Info.plist
+        SKIP_INSTALL: YES
+        SWIFT_VERSION: "5.0"
+        CODE_SIGN_ENTITLEMENTS: TimeManagerActivityReport/TimeManagerActivityReport.entitlements
+  # testing-runner Step B（2026-07-30追加）：純粋ロジック（Record.delayMinutes・FirestoreService.schedules(on:)・
+  # GardenViewModel/HomeViewModelの計算プロパティ等）を対象とするXCTestユニットテスト。TimeManagerに
+  # ホストされる（TEST_HOST/BUNDLE_LOADERを明示指定）ことで、TimeManagerApp.init()のFirebaseApp.configure()が
+  # テスト実行前に済んだ状態でFirestoreService（内部でFirestore.firestore()を保持）を構築できるようにする。
+  TimeManagerTests:
+    type: bundle.unit-test
+    platform: iOS
+    sources:
+      - path: TimeManagerTests
+    dependencies:
+      - target: TimeManager
+    settings:
+      groups: [versioning, teamSigning]
+      base:
+        GENERATE_INFOPLIST_FILE: YES
+        SWIFT_VERSION: "5.0"
+        TEST_HOST: "$(BUILT_PRODUCTS_DIR)/TimeManager.app/TimeManager"
+        BUNDLE_LOADER: "$(TEST_HOST)"
 schemes:
   TimeManager:
     build:
@@ -86,6 +151,8 @@ schemes:
       config: Debug
     test:
       config: Debug
+      targets:
+        - TimeManagerTests
     profile:
       config: Release
     analyze:
@@ -96,5 +163,17 @@ schemes:
     build:
       targets:
         TimeManagerWidget: all
+    run:
+      config: Debug
+  TimeManagerScreenTimeMonitor:
+    build:
+      targets:
+        TimeManagerScreenTimeMonitor: all
+    run:
+      config: Debug
+  TimeManagerActivityReport:
+    build:
+      targets:
+        TimeManagerActivityReport: all
     run:
       config: Debug

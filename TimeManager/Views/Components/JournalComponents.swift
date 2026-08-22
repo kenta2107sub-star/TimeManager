@@ -5,183 +5,183 @@ import SwiftUI
 /// （TimeManagerWidgetターゲットと共有するため）。
 /// モーションはOSの「視差効果を減らす」設定（accessibilityReduceMotion）に従って抑制する。
 
-// MARK: - 朱筆先生
+// MARK: - スタート/ストップボタン（SCR-03。2026-07-30、完了状態を「済」印から遅れ状況バッジへ変更）
 
-/// AIコメント（朱書き）に添える小さなマスコットの顔。丸眼鏡の先生。
-/// ときどきまばたきをし、ゆっくり小首をかしげる。
-struct SenseiFace: View {
-    var size: CGFloat = 28
-
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+/// 未着手＝「スタート」・進行中＝「ストップ」・完了＝遅れ状況バッジ（「遅れなし」／「n分の遅れ」）の
+/// 3状態を表示する。
+///
+/// 2026-07-30（ユーザー要望）：完了状態の表示だった朱の「済」印スタンプ（弾け演出込み）を廃止し、
+/// 一目で遅れの有無が分かるバッジに置き換えた。旧`SealBurstView`（見た目のみの部品）は
+/// この変更で完全に不要になったため削除した。
+/// 2026-07-30（同日・2回目）：完了状態のバッジをタップして未着手に戻す（旧FR-09 Step7）操作は
+/// 廃止した。「実績のやり直し」導線が`RecordDetailPanel`のリロードアイコン＋確認モーダルに
+/// 一本化されたため（ユーザー要望。同じ操作が2箇所にあると紛らわしいため片方に統一した）。
+/// バッジは完了状態を表す静的な表示のみを行う
+struct StartStopButton: View {
+    let status: RecordStatus
+    /// 完了時に表示する遅れ状況（`HomeViewModel.delayText(for:)`）。「遅れなし」または「n分の遅れ」
+    let delayText: String?
+    let onStart: () -> Void
+    let onStop: () -> Void
 
     var body: some View {
         Group {
-            if reduceMotion {
-                face(isBlinking: false)
-            } else {
-                TimelineView(.animation(minimumInterval: 1.0 / 20.0)) { timeline in
-                    let t = timeline.date.timeIntervalSinceReferenceDate
-                    let isBlinking = t.truncatingRemainder(dividingBy: 3.4) < 0.16
-                    face(isBlinking: isBlinking)
-                        .rotationEffect(.degrees(sin(t * 0.8) * 2.5))
+            switch status {
+            case .notStarted:
+                pillButton(title: "スタート", background: Color.appLeaf) {
+                    Haptics.impact(.medium)
+                    onStart()
                 }
+            case .inProgress:
+                pillButton(title: "ストップ", background: Color.appDuskText) {
+                    Haptics.impact(.medium)
+                    onStop()
+                }
+            case .done:
+                delayBadge
             }
         }
-        .frame(width: size, height: size)
-        .accessibilityHidden(true)
     }
 
-    private func face(isBlinking: Bool) -> some View {
-        Canvas { context, canvasSize in
-            let w = canvasSize.width
-            let h = canvasSize.height
-            let stroke = StrokeStyle(lineWidth: w * 0.06, lineCap: .round)
-
-            // 輪郭
-            let faceRect = CGRect(x: w * 0.08, y: h * 0.1, width: w * 0.84, height: h * 0.84)
-            context.stroke(Path(ellipseIn: faceRect), with: .color(.appLeaf), style: stroke)
-
-            // ちょんまげ筆
-            var tuft = Path()
-            tuft.move(to: CGPoint(x: w * 0.5, y: h * 0.12))
-            tuft.addQuadCurve(to: CGPoint(x: w * 0.62, y: h * 0.0), control: CGPoint(x: w * 0.6, y: h * 0.08))
-            context.stroke(tuft, with: .color(.appLeaf), style: stroke)
-
-            // 丸眼鏡
-            let lens: CGFloat = w * 0.2
-            let leftLens = CGRect(x: w * 0.2, y: h * 0.36, width: lens, height: lens)
-            let rightLens = CGRect(x: w * 0.6, y: h * 0.36, width: lens, height: lens)
-            context.stroke(Path(ellipseIn: leftLens), with: .color(.appLeaf), style: stroke)
-            context.stroke(Path(ellipseIn: rightLens), with: .color(.appLeaf), style: stroke)
-            var bridge = Path()
-            bridge.move(to: CGPoint(x: w * 0.4, y: h * 0.45))
-            bridge.addLine(to: CGPoint(x: w * 0.6, y: h * 0.45))
-            context.stroke(bridge, with: .color(.appLeaf), style: stroke)
-
-            // 目（まばたき中は横線になる）
-            if isBlinking {
-                for lensRect in [leftLens, rightLens] {
-                    var closedEye = Path()
-                    closedEye.move(to: CGPoint(x: lensRect.midX - w * 0.045, y: lensRect.midY))
-                    closedEye.addLine(to: CGPoint(x: lensRect.midX + w * 0.045, y: lensRect.midY))
-                    context.stroke(closedEye, with: .color(.appLeaf), style: stroke)
-                }
-            } else {
-                let eye: CGFloat = w * 0.05
-                for lensRect in [leftLens, rightLens] {
-                    context.fill(
-                        Path(ellipseIn: CGRect(
-                            x: lensRect.midX - eye / 2, y: lensRect.midY - eye / 2,
-                            width: eye, height: eye
-                        )),
-                        with: .color(.appLeaf)
-                    )
-                }
-            }
-
-            // 口元
-            var smile = Path()
-            smile.move(to: CGPoint(x: w * 0.38, y: h * 0.72))
-            smile.addQuadCurve(to: CGPoint(x: w * 0.62, y: h * 0.72), control: CGPoint(x: w * 0.5, y: h * 0.82))
-            context.stroke(smile, with: .color(.appLeaf), style: stroke)
+    private func pillButton(title: String, background: Color, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Text(title)
+                .font(.appFont(.footnote, weight: .bold))
+                .foregroundStyle(Color.white)
+                .padding(.horizontal, 14)
+                .padding(.vertical, 8)
+                .background(Capsule().fill(background))
         }
+        .buttonStyle(.plain)
+        .accessibilityLabel(title)
+    }
+
+    /// 完了状態のバッジ（2026-07-30新設）。「済」印の代わりに遅れ状況を一目で示す静的な表示
+    /// （2026-07-30・2回目：タップ操作は廃止。やり直しは`RecordDetailPanel`側で行う）
+    private var delayBadge: some View {
+        Text(delayText ?? "完了")
+            .font(.appFont(.footnote, weight: .bold))
+            .foregroundStyle(isDelayed ? Color.appDuskText : Color.appTeal)
+            .padding(.horizontal, 12)
+            .padding(.vertical, 8)
+            .background(Capsule().fill((isDelayed ? Color.appDuskText : Color.appTeal).opacity(0.15)))
+            .accessibilityLabel(delayText ?? "完了")
+    }
+
+    private var isDelayed: Bool {
+        delayText != nil && delayText != "遅れなし"
     }
 }
 
-// MARK: - 朱印スタンプ（SCR-03・SCR-08で共用）
+// MARK: - 実施記録の詳細パネル（SCR-03。2026-07-29新規）
 
-/// 朱印スタンプ。未実施は点線の空印影、実施済みは朱の「済」印。
-/// 捺した瞬間、朱の波紋＋色とりどりの粒がぱっと弾ける（FR-09の完了トグルの代替表現）。
-/// 2026-07-24デザイン刷新：画面全体は緑基調へ移したが、この「済」印だけは朱（`appSeal`）を残す。
-/// 達成した瞬間にだけ朱が現れることで「捺した」実感を保つ。印面は`.raisedSurface()`相当の立体とし、
-/// 押している間は沈み込む。
-struct SealStampButton: View {
-    let isDone: Bool
-    var size: CGFloat = 40
-    let onToggle: () -> Void
+/// スタート後に行の下へ現れる拡張パネル。実際の開始→終了の時間帯、ストップウォッチ（進行中）、
+/// キャンセル操作（進行中のみ）、実績のやり直し（完了後のみ）を表示する（FR-09）。
+///
+/// 2026-07-30（ユーザー要望・2回目の改訂）：完了時の遅れ状況は`StartStopButton`のバッジに
+/// 一本化したため、ここで重複して表示していた「遅れなし」等のテキストは削除した。
+/// 実際の開始・終了は、ラベル＋値を横に2つ並べる汎用的な「統計タイル」風の見せ方をやめ、
+/// 搭乗券・発着案内板のように**1本の時間帯として`開始 → 終了`を繋げて見せる**構成に作り直した
+/// （「小さく普通すぎる」という指摘への、UI/UXデザインの観点からの全面刷新）。
+///
+/// 2026-07-30（同日・4回目）：完了後、実績の右側にリロードアイコンを配置し、アイコンまたは
+/// 「実績」表示自体をタップすると確認モーダルが出て、「はい」を選ぶとその場で実績を破棄して
+/// 再計測を開始する「実績のやり直し」を追加した（旧FR-09 Step7「完了済みバッジのタップで
+/// 未着手に戻す」操作を置き換え。ユーザー要望で導線を1箇所に統一した）。
+struct RecordDetailPanel: View {
+    let status: RecordStatus
+    let actualStartAt: Date?
+    let actualEndAt: Date?
+    let scheduledEndDate: Date?
+    let onCancel: () -> Void
+    /// 実績のやり直し確定時（FR-09新Step7）。`FirestoreService.startRecord`をそのまま再利用し、
+    /// 完了済みのactualStartAt/actualEndAtを破棄して新しい計測を開始する（`HomeViewModel.startRecord`）
+    let onRestart: () -> Void
 
-    @State private var burstProgress: Double = 0
-    @State private var isPressed = false
+    @State private var isShowingRestartConfirmation = false
+
+    private var isDone: Bool { status == .done }
+
+    private static let timeFormatter: DateFormatter = {
+        let formatter = DateFormatter()
+        formatter.dateFormat = "HH:mm"
+        return formatter
+    }()
 
     var body: some View {
-        Button {
-            Haptics.impact(.medium)
-            onToggle()
-        } label: {
-            ZStack {
-                Circle()
-                    .stroke(Color.appSeal.opacity(burstOpacity * 0.8), lineWidth: 1.5)
-                    .scaleEffect(0.6 + 0.8 * burstProgress)
+        VStack(spacing: 8) {
+            // 2026-07-30改訂（3回目）：固定の左パディング（70pt）で配置していたため、行の
+            // 右側に大きな余白ができてバランスが悪く見えるとの指摘があった。行全体の幅の中で
+            // 中央揃えになるよう`.frame(maxWidth: .infinity)`で明示的に幅いっぱいに広げた
+            // （5回目：「実績」ラベルを上段の独立行から開始時刻の左側へ、時刻と同じ行に統合した）
+            HStack(spacing: 8) {
+                Text("実績")
+                    .font(.appFont(.caption2, weight: .bold))
+                    .tracking(1.5)
+                    .foregroundStyle(Color.appInkMuted)
 
-                ForEach(0..<6, id: \.self) { i in
-                    Circle()
-                        .fill(DesignTokens.playfulPalette[i % DesignTokens.playfulPalette.count])
-                        .frame(width: size * 0.125, height: size * 0.125)
-                        .offset(
-                            x: cos(Double(i) * .pi / 3 + 0.4) * burstRadius,
-                            y: sin(Double(i) * .pi / 3 + 0.4) * burstRadius
-                        )
-                        .opacity(burstOpacity)
-                }
-
-                Circle()
-                    .stroke(style: StrokeStyle(lineWidth: 1.2, dash: [3, 3.5]))
+                timeValue(actualStartAt)
+                Image(systemName: "arrow.right")
+                    .font(.system(size: 12, weight: .semibold))
                     .foregroundStyle(Color.appInkFaint)
+                timeValue(actualEndAt)
 
+                // 2026-07-30追加：完了後のみ表示するリロードアイコン（視覚的な手がかり。
+                // 実際のタップ判定は下の.onTapGestureでブロック全体に対して行う）
                 if isDone {
-                    ZStack {
-                        Circle()
-                            .fill(
-                                LinearGradient(
-                                    colors: [Color.appSeal, Color.appSeal.opacity(0.82)],
-                                    startPoint: .topLeading,
-                                    endPoint: .bottomTrailing
-                                )
-                            )
-                        // 印面の上端に入る淡いハイライト（陶器のような立体感）
-                        Circle()
-                            .strokeBorder(Color.white.opacity(0.28), lineWidth: 1)
-                        Text("済")
-                            .font(.appFont(.callout, weight: .bold))
-                            .foregroundStyle(Color.white)
-                    }
-                    .rotationEffect(.degrees(-8))
-                    .shadow(
-                        color: Color.appShadowTint.opacity(isPressed ? 0.12 : 0.3),
-                        radius: isPressed ? 3 : DesignTokens.shadowSoftRadius,
-                        y: isPressed ? 1 : DesignTokens.shadowSoftOffsetY
-                    )
-                    .transition(.scale(scale: 1.6).combined(with: .opacity))
+                    Image(systemName: "arrow.clockwise")
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundStyle(Color.appInkMuted)
                 }
             }
-            .frame(width: size, height: size)
-            .contentShape(Circle())
-            .scaleEffect(isPressed ? 0.92 : 1)
-            .animation(.easeOut(duration: DesignTokens.motionDuration), value: isPressed)
-        }
-        .buttonStyle(.plain)
-        .simultaneousGesture(
-            DragGesture(minimumDistance: 0)
-                .onChanged { _ in isPressed = true }
-                .onEnded { _ in isPressed = false }
-        )
-        .onChange(of: isDone) { newValue in
-            guard newValue else { return }
-            burstProgress = 0
-            withAnimation(.easeOut(duration: 0.55)) {
-                burstProgress = 1
+            .frame(maxWidth: .infinity)
+            .contentShape(Rectangle())
+            .onTapGesture {
+                guard isDone else { return }
+                Haptics.impact(.light)
+                isShowingRestartConfirmation = true
+            }
+            .accessibilityAddTraits(isDone ? .isButton : [])
+            .accessibilityLabel(isDone ? "実績を記録し直す" : "")
+
+            if status == .inProgress, let actualStartAt {
+                HStack(spacing: 12) {
+                    TimelineView(.periodic(from: actualStartAt, by: 1)) { context in
+                        let elapsed = context.date.timeIntervalSince(actualStartAt)
+                        let isOverdue = scheduledEndDate.map { context.date >= $0 } ?? false
+                        Text("⏱ \(Self.formatElapsed(elapsed))（経過中）")
+                            .font(.appFont(.footnote, weight: .bold).monospacedDigit())
+                            .foregroundStyle(isOverdue ? Color.appDuskText : Color.appInkMuted)
+                    }
+                    Spacer()
+                    Button("キャンセル", action: onCancel)
+                        .font(.appFont(.footnote, weight: .regular))
+                        .foregroundStyle(Color.appInkMuted)
+                }
             }
         }
-        .accessibilityLabel(isDone ? "実施済み" : "未実施")
-        .accessibilityHint("タップで実施状態を切り替え")
+        .padding(.top, 8)
+        .alert("実績を記録し直しますか？", isPresented: $isShowingRestartConfirmation) {
+            Button("キャンセル", role: .cancel) {}
+            Button("はい", action: onRestart)
+        } message: {
+            Text("これまでの実際の開始・終了時刻は破棄され、今から新しく計測を始めます")
+        }
     }
 
-    private var burstRadius: CGFloat {
-        size * 0.25 + size * 0.5 * burstProgress
+    /// 2026-07-30改訂（2回目）：大きく太い等幅数字の単独表示に変更（旧`timeLabel`を置換）
+    private func timeValue(_ date: Date?) -> some View {
+        Text(date.map { Self.timeFormatter.string(from: $0) } ?? "--:--")
+            .font(.appFont(.title2, weight: .bold).monospacedDigit())
+            .foregroundStyle(Color.appInk)
     }
 
-    private var burstOpacity: Double {
-        burstProgress == 0 ? 0 : 1 - burstProgress
+    private static func formatElapsed(_ interval: TimeInterval) -> String {
+        let total = max(0, Int(interval))
+        let hours = total / 3600
+        let minutes = (total % 3600) / 60
+        let seconds = total % 60
+        return String(format: "%02d:%02d:%02d", hours, minutes, seconds)
     }
 }
 
@@ -191,9 +191,12 @@ struct SealStampButton: View {
 struct InkTabSwitcher<T: Hashable>: View {
     let options: [(value: T, label: String)]
     @Binding var selection: T
-    /// trueの場合、各項目を画面幅いっぱいに均等配置し文字も大きくする（2026-07-22追加。
-    /// SCR-04の「繰り返し」が小さく左に寄って見えるとの指摘を受けての改善。デフォルトはfalseで
-    /// SCR-06の期間切替（週次／月次）など既存の見た目を変えない）
+    /// trueの場合、各項目を画面幅いっぱいに均等配置する（2026-07-22追加。SCR-04の「繰り返し」が
+    /// 小さく左に寄って見えるとの指摘を受けての改善。デフォルトはfalseでSCR-10の期間切替
+    /// （週次／月次）など既存の見た目を変えない）。
+    /// 2026-08-04修正：この均等配置と同時に文字サイズも`.title3`へ拡大していたが、画面内の他の
+    /// トグル見出し（`.body`）だけ浮いて見えるとの指摘を受け、文字サイズは配置に関わらず常に
+    /// `.body`に統一した（均等配置は「幅」だけを制御する）
     var distributeEvenly: Bool = false
 
     @Namespace private var namespace
@@ -210,7 +213,7 @@ struct InkTabSwitcher<T: Hashable>: View {
                 } label: {
                     VStack(spacing: 5) {
                         Text(option.label)
-                            .font(.appFont(distributeEvenly ? .title3 : .body, weight: isSelected ? .bold : .regular))
+                            .font(.appFont(.body, weight: isSelected ? .bold : .regular))
                             .foregroundStyle(isSelected ? Color.appInk : Color.appInkMuted)
                         Group {
                             if isSelected {
@@ -252,10 +255,4 @@ struct InkUnderlineTextFieldStyle: TextFieldStyle {
                 .frame(height: 3)
         }
     }
-}
-
-#Preview("朱筆先生") {
-    SenseiFace(size: 48)
-        .padding(24)
-        .background(Color.appPaper)
 }

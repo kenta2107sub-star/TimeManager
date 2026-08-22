@@ -6,6 +6,8 @@ struct CalendarView: View {
     @StateObject private var viewModel: CalendarViewModel
     @State private var flipAngle: Double = 0
     @State private var isFlipping = false
+    /// 日表示見出しの「＋」からのスケジュール新規登録（2026-08-04追加）
+    @State private var showScheduleForm = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     @MainActor
@@ -13,69 +15,155 @@ struct CalendarView: View {
         _viewModel = StateObject(wrappedValue: viewModel ?? CalendarViewModel())
     }
 
-    private static let monthFormatter: DateFormatter = {
+    /// 2026-08-12新設（見出し刷新。下記`monthHeader`参照。旧`monthFormatter`〔"yyyy年M月"〕は
+    /// 見出しを年・月の2要素に分けたことで不要になったため削除した）
+    private static let yearFormatter: DateFormatter = {
         let formatter = DateFormatter()
         formatter.locale = Locale(identifier: "ja_JP")
-        formatter.dateFormat = "yyyy年M月"
+        formatter.dateFormat = "yyyy年"
+        return formatter
+    }()
+
+    private static let monthNumberFormatter: DateFormatter = {
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "ja_JP")
+        formatter.dateFormat = "M"
         return formatter
     }()
 
     var body: some View {
-        VStack(spacing: 12) {
-            monthHeader
+        // 2026-08-01改訂：月間グリッドの縦幅が広がった（カテゴリ色チップ表示）ことで、
+        // 画面がスクロールしない`VStack`のままだと下部の予定一覧が画面に収まりきらず、
+        // 一部の予定に触れられない不具合があった。画面全体を`ScrollView`にし、下までスライドして
+        // 予定一覧の続きが見られるようにした（ユーザー報告により修正）
+        ScrollView {
+            VStack(spacing: 12) {
+                if viewModel.loadError {
+                    loadErrorBanner
+                }
 
-            MonthGridView(viewModel: viewModel)
-                .rotation3DEffect(
-                    .degrees(reduceMotion ? 0 : flipAngle),
-                    axis: (x: 0, y: 1, z: 0),
-                    anchor: .center,
-                    perspective: 0.4
-                )
-                .opacity(reduceMotion ? 1 : (abs(flipAngle) > 80 ? 0 : 1))
-                .padding(.bottom, 10)
+                monthHeader
 
-            DayListView(viewModel: viewModel)
+                scheduleFilterTabs
+
+                MonthGridView(viewModel: viewModel)
+                    .rotation3DEffect(
+                        .degrees(reduceMotion ? 0 : flipAngle),
+                        axis: (x: 0, y: 1, z: 0),
+                        anchor: .center,
+                        perspective: 0.4
+                    )
+                    .opacity(reduceMotion ? 1 : (abs(flipAngle) > 80 ? 0 : 1))
+                    .padding(.bottom, 10)
+
+                DayListView(viewModel: viewModel, onAddTapped: { showScheduleForm = true })
+            }
         }
         .background(Color.appPaper.ignoresSafeArea())
-        .navigationTitle("カレンダー")
         .navigationDestination(for: ScheduleOccurrence.self) { occurrence in
             ScheduleEditDestination(occurrence: occurrence)
         }
+        .sheet(isPresented: $showScheduleForm) {
+            ScheduleNewDestination(initialDate: viewModel.targetDate) {
+                showScheduleForm = false
+            }
+        }
     }
 
-    // MARK: - 月見出し（前月／翌月・月間達成率のミニ円相）
+    // MARK: - 月見出し（前月／翌月）
 
+    /// 2026-08-01改訂：月間達成率のミニ円相（`EnsoRateView`）を廃止し、前月／翌月ボタン＋
+    /// 年月表示を画面中央に配置するよう変更した（ユーザー要望）。ナビゲーションバーの
+    /// 「カレンダー」見出しも不要とのことで`.navigationTitle`ごと削除した
+    /// （タブ切替時のタイトルはタブバー側のラベルで分かるため、見出しテキストなしでも問題ない）
+    ///
+    /// 2026-08-01・2回目の追記：「年月の文字が小さい・上に余白が欲しい」との指摘を受け、
+    /// 文字サイズを`.title3`→`.title2`に拡大し、`.navigationTitle`廃止で詰まって見えていた
+    /// 画面最上部の余白を`.padding(.top)`で確保した
+    ///
+    /// 2026-08-12改訂（デザイン刷新）：見出しが簡素すぎるとの指摘を受け、3案のモックアップを
+    /// `mcp__visualize`で提示しユーザーが選択（「破り取りカレンダー」案）。年を小さくトラッキング
+    /// させた文字で上に添え、月の数字だけを大きくセリフ体で見せる「めくりカレンダー」風の構成に
+    /// 全面刷新した。前後月ボタンは数字の下端に揃うよう`alignment: .bottom`にした
     private var monthHeader: some View {
-        HStack(spacing: 12) {
-            Button {
-                changeMonth(by: -1)
-            } label: {
-                Image(systemName: "chevron.left")
-                    .font(.system(size: 15, weight: .semibold))
-            }
-            .foregroundStyle(Color.appInkMuted)
-
-            Text(Self.monthFormatter.string(from: viewModel.targetDate))
-                .font(.appFont(.title3, weight: .bold))
-                .foregroundStyle(Color.appInk)
-                .frame(minWidth: 110)
-
-            Button {
-                changeMonth(by: 1)
-            } label: {
-                Image(systemName: "chevron.right")
-                    .font(.system(size: 15, weight: .semibold))
-            }
-            .foregroundStyle(Color.appInkMuted)
-
+        HStack(alignment: .bottom, spacing: 14) {
             Spacer()
 
-            // 今月の「誓いの時間」達成率をミニ円相で表示（2026-07-22追加）
-            EnsoRateView(rate: viewModel.monthlyProtectedRate, diameter: 40)
-                .id(viewModel.monthlyProtectedRate ?? -1)
-                .accessibilityElement(children: .ignore)
-                .accessibilityLabel(viewModel.monthlyProtectedRate.map { "今月の達成率\($0)パーセント" } ?? "今月の達成率データなし")
+            monthChevronButton(systemName: "chevron.left") { changeMonth(by: -1) }
+
+            VStack(spacing: 2) {
+                Text(Self.yearFormatter.string(from: viewModel.targetDate))
+                    .font(.appFont(.caption, weight: .bold))
+                    .tracking(4)
+                    .foregroundStyle(Color.appLeafText)
+                HStack(alignment: .lastTextBaseline, spacing: 4) {
+                    Text(Self.monthNumberFormatter.string(from: viewModel.targetDate))
+                        .font(.system(size: 44, weight: .medium, design: .serif))
+                        .foregroundStyle(Color.appInk)
+                    Text("月")
+                        .font(.appFont(.title3, weight: .regular))
+                        .foregroundStyle(Color.appInkMuted)
+                }
+            }
+            .frame(minWidth: 100)
+
+            monthChevronButton(systemName: "chevron.right") { changeMonth(by: 1) }
+
+            Spacer()
         }
+        .padding(.horizontal)
+        .padding(.top, 16)
+    }
+
+    private func monthChevronButton(systemName: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: systemName)
+                .font(.system(size: 17, weight: .semibold))
+        }
+        .foregroundStyle(Color.appInkMuted)
+        .padding(.bottom, 6)
+    }
+
+    // MARK: - 予定フィルター（2026-08-07新設。FR-05）
+
+    /// 「すべて／約束の時間のみ／約束以外の時間のみ」の3択タブ。
+    ///
+    /// 2026-08-12改訂（デザイン刷新）：見出しと同時にモックアップで提示した3案からユーザーが
+    /// 「朱印スタンプ」案のタブ（緑背景のピル型セグメントコントロール）を選択。SCR-04の
+    /// `InkTabSwitcher`（下線タブ）は他画面（繰り返し種別・振り返り期間切替）でそのまま使い続ける
+    /// ため見た目は変更せず、この画面専用に新規のピル型タブ`scheduleFilterTabs`を実装した
+    /// （汎用コンポーネント化はせず、この画面のみのローカルViewとする。用途が今のところ1箇所
+    /// のみのため）。タップで`viewModel.scheduleFilter`が即座に切り替わり、月間グリッド・
+    /// 日別一覧の両方に反映される（`CalendarViewModel.schedules(on:)`が唯一の絞り込み経路のため）
+    private var scheduleFilterTabs: some View {
+        HStack(spacing: 4) {
+            ForEach(ScheduleFilter.allCases, id: \.self) { filter in
+                let isSelected = viewModel.scheduleFilter == filter
+                Button {
+                    Haptics.impact()
+                    withAnimation(DesignTokens.completionAnimation) {
+                        viewModel.scheduleFilter = filter
+                    }
+                } label: {
+                    Text(filter.label)
+                        .font(.appFont(.footnote, weight: isSelected ? .bold : .regular))
+                        .foregroundStyle(isSelected ? Color.white : Color.appInkMuted)
+                        .multilineTextAlignment(.center)
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 8)
+                        .padding(.horizontal, 4)
+                        .background {
+                            if isSelected {
+                                Capsule().fill(Color.appLeaf)
+                            }
+                        }
+                }
+                .buttonStyle(.plain)
+                .accessibilityAddTraits(isSelected ? .isSelected : [])
+            }
+        }
+        .padding(4)
+        .background(Capsule().fill(Color.appCard))
         .padding(.horizontal)
     }
 
@@ -101,12 +189,41 @@ struct CalendarView: View {
             isFlipping = false
         }
     }
+
+    /// FR-05 Step5・ERR-07（2026-07-30追加）
+    private var loadErrorBanner: some View {
+        VStack(spacing: 6) {
+            Text("読み込みに失敗しました")
+                .font(.appFont(.footnote, weight: .regular))
+                .foregroundStyle(Color.appDuskText)
+            Button("再読み込み") {
+                viewModel.reload()
+            }
+            .font(.appFont(.footnote, weight: .bold))
+            .foregroundStyle(Color.appLeafText)
+        }
+        .frame(maxWidth: .infinity)
+        .padding(8)
+        .background(Color.appDusk.opacity(0.20))
+        .overlay(alignment: .bottom) {
+            Rectangle()
+                .fill(Color.appDusk.opacity(0.5))
+                .frame(height: 1)
+        }
+    }
 }
 
 private struct MonthGridView: View {
     @ObservedObject var viewModel: CalendarViewModel
 
-    private let calendar = Calendar(identifier: .gregorian)
+    /// 2026-08-08修正：`firstWeekday`未指定（既定は日曜=1）だと、月曜始まりの曜日ヘッダーと
+    /// 週の開始日がズレて日付グリッド全体が1列シフトして表示される不具合があった。
+    /// `GardenViewModel`の週次集計と同じ「月曜始まり」の規則に揃えて明示する
+    private let calendar: Calendar = {
+        var cal = Calendar(identifier: .gregorian)
+        cal.firstWeekday = 2
+        return cal
+    }()
     private let columns = Array(repeating: GridItem(.flexible()), count: 7)
 
     private var daysInMonth: [Date] {
@@ -124,15 +241,42 @@ private struct MonthGridView: View {
         return days
     }
 
-    /// その日の予定に登場する時間帯（重複なし、最大3件）。予定がある日の下に小さな色点として示す。
-    private func phases(on date: Date) -> [DayPhase] {
-        var seen: [DayPhase] = []
-        for schedule in viewModel.schedules(on: date) {
-            let phase = DayPhase.from(timeString: schedule.startTime)
-            if !seen.contains(phase) { seen.append(phase) }
-            if seen.count == 3 { break }
+    /// 1日のセルに表示するチップの最大件数。フォンの狭いセル幅では読めるタイトルが限られるため、
+    /// 超過分は「+N」でまとめる（2026-08-01追加。他カレンダーアプリのスクショを参考に、
+    /// 時間帯の色点だけの表示からタイトル入りのチップ表示に変更した）
+    private static let maxVisibleChips = 2
+
+    private func visibleSchedules(on date: Date) -> [Schedule] {
+        Array(viewModel.schedules(on: date).prefix(Self.maxVisibleChips))
+    }
+
+    private func overflowCount(on date: Date) -> Int {
+        max(0, viewModel.schedules(on: date).count - Self.maxVisibleChips)
+    }
+
+    /// 曜日ヘッダーの文字色（2026-08-08追加）。土曜は青、日曜は赤、それ以外は既存の`appInkMuted`
+    private func weekdayHeaderColor(for label: String) -> Color {
+        switch label {
+        case "土": return Color.appDayText
+        case "日": return Color.appSeal
+        default: return Color.appInkMuted
         }
-        return seen
+    }
+
+    /// 予定1件を表すカテゴリ色のチップ。セル幅が狭いため1行・末尾省略で詰め込む。
+    /// 文字色はカテゴリ色の明るさに応じて白/黒を自動選択する（`Color.readableTextColor`）
+    @ViewBuilder
+    private func scheduleChip(for schedule: Schedule) -> some View {
+        let hex = viewModel.category(for: schedule)?.colorHex ?? "#CED4DA"
+        Text(schedule.title)
+            .font(.system(size: 9, weight: .bold))
+            .lineLimit(1)
+            .truncationMode(.tail)
+            .foregroundStyle(Color.readableTextColor(onHex: hex))
+            .padding(.horizontal, 4)
+            .padding(.vertical, 2)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(RoundedRectangle(cornerRadius: 4, style: .continuous).fill(Color(hex: hex)))
     }
 
     var body: some View {
@@ -140,64 +284,51 @@ private struct MonthGridView: View {
             ForEach(["月", "火", "水", "木", "金", "土", "日"], id: \.self) { label in
                 Text(label)
                     .font(.appFont(.caption, weight: .regular))
-                    .foregroundStyle(Color.appInkMuted)
+                    .foregroundStyle(weekdayHeaderColor(for: label))
             }
             ForEach(daysInMonth, id: \.self) { date in
                 let isCurrentMonth = calendar.isDate(date, equalTo: viewModel.targetDate, toGranularity: .month)
                 let isToday = calendar.isDateInToday(date)
                 let isSelected = calendar.isDate(date, inSameDayAs: viewModel.targetDate)
-                let isFullyCompleted = viewModel.isFullyCompleted(on: date)
                 VStack(spacing: 5) {
-                    ZStack(alignment: .topTrailing) {
-                        Text("\(calendar.component(.day, from: date))")
-                            .font(.appFont(.subheadline, weight: isSelected ? .bold : .regular).monospacedDigit())
-                            .foregroundStyle(
-                                isSelected ? Color.white : (isCurrentMonth ? Color.appInk : Color.appInkFaint)
-                            )
-                            .frame(width: 28, height: 28)
-                            .background {
-                                if isSelected {
-                                    Circle()
-                                        .fill(
-                                            LinearGradient(
-                                                colors: [.appLeaf, .appLeafDeep],
-                                                startPoint: .topLeading,
-                                                endPoint: .bottomTrailing
-                                            )
-                                        )
-                                        .appShadow(.raised)
-                                } else if isToday {
-                                    Circle().stroke(Color.appLeaf, lineWidth: 1.5)
-                                }
-                            }
-                            .overlay {
-                                // 選択中の日はマスキングテープ風の飾りを添える（他画面と統一。2026-07-22追加）
-                                if isSelected {
-                                    MiniTapeCorner()
-                                }
-                            }
-
-                        // 「誓いの時間」を全達成した日には小さな「済」印を重ねる（2026-07-22追加）
-                        if isFullyCompleted {
-                            Text("済")
-                                .font(.system(size: 8, weight: .bold, design: .serif))
-                                .foregroundStyle(Color.appSeal)
-                                .padding(1.5)
-                                .background(Circle().fill(Color.appCard))
-                                .overlay(Circle().stroke(Color.appSeal.opacity(0.7), lineWidth: 0.8))
-                                .offset(x: 4, y: -4)
+                    // 2026-08-01改訂：達成日の「済」印を廃止したため`ZStack`（重ね合わせ）は不要になり、
+                    // 日付の数字のみを表示するシンプルな構成に戻した（ユーザー要望）
+                    Text("\(calendar.component(.day, from: date))")
+                        .font(.appFont(.subheadline, weight: isSelected ? .bold : .regular).monospacedDigit())
+                        .foregroundStyle(
+                            isSelected ? Color.appLeafText : (isCurrentMonth ? Color.appInk : Color.appInkFaint)
+                        )
+                        .frame(width: 28, height: 28)
+                    VStack(alignment: .leading, spacing: 2) {
+                        ForEach(visibleSchedules(on: date)) { schedule in
+                            scheduleChip(for: schedule)
+                        }
+                        let overflow = overflowCount(on: date)
+                        if overflow > 0 {
+                            Text("+\(overflow)")
+                                .font(.system(size: 8, weight: .bold))
+                                .foregroundStyle(Color.appInkMuted)
                         }
                     }
-                    HStack(spacing: 2) {
-                        ForEach(phases(on: date), id: \.self) { phase in
-                            Circle()
-                                .fill(phase.shapeColor)
-                                .frame(width: 4.5, height: 4.5)
-                        }
-                    }
-                    .frame(height: 5)
+                    .frame(maxWidth: .infinity, alignment: .leading)
                 }
-                .frame(maxWidth: .infinity, minHeight: 44)
+                .frame(maxWidth: .infinity, minHeight: 78, alignment: .top)
+                .background {
+                    // 2026-08-04・10回目：今日の目印を「数字の丸い輪郭線」からセル全体の薄緑塗りつぶし
+                    // に変更した（ユーザー要望）
+                    if isToday {
+                        RoundedRectangle(cornerRadius: 10, style: .continuous)
+                            .fill(Color.appLeafFaint)
+                    }
+                }
+                .overlay {
+                    // 2026-08-04・9回目：選択中の日はセル全体（数字＋チップを含む枠）を緑の角丸枠線で
+                    // 囲む方式に変更した（ユーザー要望。旧：数字だけを丸で塗りつぶす方式）
+                    if isSelected {
+                        RoundedRectangle(cornerRadius: 10, style: .continuous)
+                            .stroke(Color.appLeaf, lineWidth: 2)
+                    }
+                }
                 .contentShape(Rectangle())
                 .onTapGesture {
                     Haptics.impact()
@@ -212,34 +343,46 @@ private struct MonthGridView: View {
     }
 }
 
-/// 選択中の日付マーカーに添える、マスキングテープ風の小さな飾り（他画面の`TapedPicture`と
-/// 世界観を統一する。日付セルが小さいため専用の縮小版として実装する。2026-07-22追加）
-private struct MiniTapeCorner: View {
-    var body: some View {
-        Rectangle()
-            .fill(Color.appTeal.opacity(0.6))
-            .frame(width: 14, height: 5)
-            .rotationEffect(.degrees(-35))
-            .offset(x: -8, y: -12)
-    }
-}
-
 private struct DayListView: View {
     @ObservedObject var viewModel: CalendarViewModel
+    /// 見出し右端の「＋」タップ時に呼ばれる（2026-08-04追加。SCR-04を選択中の日付で開く）
+    let onAddTapped: () -> Void
 
     private var schedulesForDay: [Schedule] {
         viewModel.schedules(on: viewModel.targetDate)
     }
 
+    /// 2026-08-07新設：`scheduleFilter`の絞り込みにより0件になった場合の空状態文言を分岐する
+    private var emptyStateText: String {
+        switch viewModel.scheduleFilter {
+        case .all: return "この日の予定はありません"
+        case .protectedOnly: return "この日の約束の時間はありません"
+        case .nonProtectedOnly: return "この日は約束の時間のみです"
+        }
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: DesignTokens.spacingS) {
-            Text(
-                viewModel.targetDate.formatted(
-                    .dateTime.month().day().weekday(.wide).locale(Locale(identifier: "ja_JP"))
+            HStack {
+                Text(
+                    viewModel.targetDate.formatted(
+                        .dateTime.month().day().weekday(.wide).locale(Locale(identifier: "ja_JP"))
+                    )
                 )
-            )
-            .font(.appFont(.title3, weight: .bold))
-            .foregroundStyle(Color.appInk)
+                .font(.appFont(.title3, weight: .bold))
+                .foregroundStyle(Color.appInk)
+
+                Spacer()
+
+                Button(action: onAddTapped) {
+                    Image(systemName: "plus.circle.fill")
+                        .font(.system(size: 22))
+                        .foregroundStyle(Color.appLeafText)
+                        .padding(6)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+            }
             .padding(.horizontal)
 
             InkRule()
@@ -248,34 +391,36 @@ private struct DayListView: View {
                 .padding(.horizontal)
 
             if schedulesForDay.isEmpty {
-                Spacer()
                 VStack(spacing: DesignTokens.spacingS) {
                     EmptyScheduleIllustration(size: 96)
-                    Text("この日の予定はありません")
+                    Text(emptyStateText)
                         .font(.appFont(.subheadline, weight: .regular))
                         .foregroundStyle(Color.appInkMuted)
                 }
-                .frame(maxWidth: .infinity)
-                Spacer()
+                .frame(maxWidth: .infinity, minHeight: 220)
             } else {
-                List(schedulesForDay) { schedule in
-                    NavigationLink(value: ScheduleOccurrence(schedule: schedule, date: viewModel.targetDate)) {
-                        CalendarDayRow(schedule: schedule)
+                // 2026-08-01改訂：画面全体を`ScrollView`にしたことに伴い、内部に独自のスクロールを
+                // 持つ`List`から、外側のスクロールにそのまま乗る`LazyVStack`に変更した
+                // （`List`を`ScrollView`にネストすると、`List`側が必要な高さを確保できず
+                // 予定が見えなくなる／触れなくなる不具合があったため）
+                LazyVStack(spacing: 8) {
+                    ForEach(schedulesForDay) { schedule in
+                        NavigationLink(value: ScheduleOccurrence(schedule: schedule, date: viewModel.targetDate)) {
+                            CalendarDayRow(schedule: schedule)
+                        }
+                        .buttonStyle(.plain)
                     }
-                    .listRowBackground(Color.clear)
-                    .listRowSeparator(.hidden)
-                    .listRowInsets(EdgeInsets(top: 4, leading: 16, bottom: 4, trailing: 16))
                 }
-                .scrollContentBackground(.hidden)
-                .listStyle(.plain)
+                .padding(.horizontal)
             }
         }
         .background(Color.appPaper)
     }
 }
 
-/// 日表示の1行。SCR-03の`JournalEntryRow`と同じ視覚言語（時刻・時間帯アイコン・「誓」印）を用いるが、
+/// 日表示の1行。SCR-03の`JournalEntryRow`と同じ視覚言語（時刻・時間帯アイコン）を用いるが、
 /// `CalendarViewModel`は日付別の実施状態を持たないため朱印スタンプは表示しない（閲覧専用の行）。
+/// 2026-07-30：「誓」印（`OathMark`）は廃止した（SCR-03と統一）。
 private struct CalendarDayRow: View {
     let schedule: Schedule
 
@@ -294,14 +439,9 @@ private struct CalendarDayRow: View {
                 .frame(width: 22, height: 22)
                 .background(Circle().fill(Color.appPaper))
 
-            HStack(spacing: 6) {
-                if schedule.isProtectedTime {
-                    OathMark()
-                }
-                Text(schedule.title)
-                    .font(.appFont(.title3))
-                    .foregroundStyle(Color.appInk)
-            }
+            Text(schedule.title)
+                .font(.appFont(.title3))
+                .foregroundStyle(Color.appInk)
 
             Spacer()
         }

@@ -1,46 +1,126 @@
 import SwiftUI
 
-/// SCR-10 誓いの庭（FR-21）。
-/// 対象期間の全「誓いの時間」の済マークの遅れの平均を、本物のSceneKit 3Dで描いた庭の
-/// 草花の枯れ具合で表す専用画面。庭は指で自由に回せる（`GardenSceneView`）。
+/// SCR-10 振り返り画面。タブラベルは2026-07-29より「振り返り」（FR-21由来。画面IDは維持）。
+///
+/// 2026-08-01：3Dの庭（FR-21）を全面廃止し、「振り返り画面を見た時に『時間を守らなきゃ』と
+/// 自分に言い聞かせる」という目的の再定義に伴い、統計中心のダッシュボードに刷新した。
+/// SCR-05（カレンダー）・SCR-11（設定）・SCR-12（アプリロック）と同じ`List`＋`Section`＋
+/// `.listRowBackground(Color.appCard)`の構成に統一している（design/TimeManager_basic_design.md
+/// SCR-10参照）。旧`GardenSceneView`・`GardenBuilder`の3D庭本体は削除済み（git履歴に残る）。
 struct GardenView: View {
     @StateObject private var viewModel: GardenViewModel
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    // FR-17（Gemini連携）は環境制約により保留中のため、再開するまで週次レポートUIを非表示にする
+    // （2026-07-29：旧ReviewView.swiftから引き継いだフラグ。変更なし）
+    private let isWeeklyReportEnabled = false
+    // FR-16（Gemini連携）も同じ理由で保留中のため、再開するまでAIコメントUIを非表示にする
+    // （2026-08-12追加。isWeeklyReportEnabledと同じパターン。ユーザー要望により追加）
+    private let isAICommentEnabled = false
 
     @MainActor
     init(viewModel: GardenViewModel? = nil) {
         _viewModel = StateObject(wrappedValue: viewModel ?? GardenViewModel())
     }
 
-    private var delayLabel: String {
-        guard let average = viewModel.averageDelayMinutes else { return "-" }
-        return "平均遅れ\(Int(average.rounded()))分"
+    private var periodLabel: String {
+        viewModel.periodType == .week ? "週" : "月"
+    }
+
+    private var previousPeriodLabel: String {
+        viewModel.periodType == .week ? "先週" : "先月"
     }
 
     var body: some View {
-        VStack(spacing: 14) {
-            periodSwitcher
-                .padding(.horizontal, 20)
-
+        Group {
             if viewModel.hasProtectedSchedule {
-                garden
+                dashboard
             } else {
                 emptyState
-                    .padding(.horizontal, 20)
             }
         }
-        .padding(.top, 12)
-        .padding(.bottom, 20)
         .background(Color.appPaper.ignoresSafeArea())
-        .navigationTitle("誓いの庭")
+        .navigationTitle("振り返り")
         .navigationBarTitleDisplayMode(.inline)
+        .task {
+            if isAICommentEnabled {
+                await viewModel.loadAIComment()
+            }
+        }
     }
 
-    // MARK: - ストリーク
+    private var dashboard: some View {
+        List {
+            if viewModel.loadError {
+                errorBannerSection
+            }
+            periodSection
+            streakSection
+            rateSection
+            missedCountSection
+            worstRankingSection
+            averageDelaySection
+            excuseTendencySection
+            if isAICommentEnabled {
+                aiCommentSectionWrapped
+            }
+            if isWeeklyReportEnabled {
+                weeklyReportSectionWrapped
+            }
+        }
+        .scrollContentBackground(.hidden)
+    }
 
-    /// 誓いの時間の連続達成日数（FR-14）。`periodType`（週次／月次）の切替とは無関係に常に同じ値を
-    /// 表示する（2026-07-24追加。design/TimeManager_basic_design.md SCR-10参照）。
-    /// ホーム画面の遅れ時間表示と同じく、数字部分だけ太字・朱色で強調する
+    // MARK: - 読み込みエラー（FR-10 Step8・ERR-07）
+
+    private var errorBannerSection: some View {
+        Section {
+            VStack(spacing: 6) {
+                Text("読み込みに失敗しました")
+                    .font(.appFont(.footnote, weight: .regular))
+                    .foregroundStyle(Color.appDuskText)
+                Button("再読み込み") {
+                    viewModel.reload()
+                }
+                .font(.appFont(.footnote, weight: .bold))
+                .foregroundStyle(Color.appLeafText)
+            }
+            .frame(maxWidth: .infinity)
+        }
+        .listRowBackground(Color.appDusk.opacity(0.20))
+    }
+
+    // MARK: - 期間切替
+
+    private var periodSection: some View {
+        Section {
+            InkTabSwitcher(
+                options: ReviewPeriodType.allCases.map { ($0, $0.rawValue) },
+                selection: $viewModel.periodType
+            )
+            .padding(.vertical, 4)
+        }
+        .listRowBackground(Color.appCard)
+    }
+
+    // MARK: - FR-14 連続達成
+
+    private var streakSection: some View {
+        Section {
+            if viewModel.loadError {
+                Text("連続達成 -")
+                    .font(.appFont(.subheadline, weight: .regular))
+                    .foregroundStyle(Color.appInkMuted)
+            } else {
+                streakText
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel("連続達成\(viewModel.currentStreak)日、自己ベスト\(viewModel.bestStreak)日")
+            }
+        } header: {
+            Text("連続達成")
+        }
+        .listRowBackground(Color.appCard)
+    }
+
     private var streakText: Text {
         Text("連続達成 ")
             .font(.appFont(.subheadline, weight: .regular))
@@ -48,186 +128,393 @@ struct GardenView: View {
         + Text("\(viewModel.currentStreak)日")
             .font(.appFont(.subheadline, weight: .bold).monospacedDigit())
             .foregroundColor(Color.appLeafText)
+        + Text("（自己ベスト\(viewModel.bestStreak)日）")
+            .font(.appFont(.footnote, weight: .regular))
+            .foregroundColor(Color.appInkMuted)
     }
 
-    // MARK: - 期間切替
+    // MARK: - FR-10 実施率
 
-    private var periodSwitcher: some View {
-        HStack {
-            InkTabSwitcher(
-                options: ReviewPeriodType.allCases.map { ($0, $0.rawValue) },
-                selection: $viewModel.periodType
-            )
-            Spacer()
-            if viewModel.hasProtectedSchedule {
-                streakText
-                    .accessibilityElement(children: .ignore)
-                    .accessibilityLabel("連続達成\(viewModel.currentStreak)日")
-            }
-        }
-    }
-
-    // MARK: - 3Dの花
-
-    /// 3Dシーンは切り取らず画面幅いっぱいに広げ、残りの高さすべてを使う（2026-07-23ユーザー要望）
-    private var garden: some View {
-        VStack(spacing: 14) {
-            GardenSceneView(health: viewModel.health, reduceMotion: reduceMotion, hour: currentHour)
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-                // 空は3Dシーンの背景ではなくSwiftUI側で敷く（時間帯パレットをそのまま使えるため。
-                // 2026-07-24の3D拡張）
-                .background {
-                    ZStack {
-                        LinearGradient(colors: currentPhase.skyGradient, startPoint: .top, endPoint: .bottom)
-                        if currentPhase == .night {
-                            NightSkyStars(reduceMotion: reduceMotion)
-                        }
-                    }
-                    .ignoresSafeArea(edges: .horizontal)
+    private var rateSection: some View {
+        Section {
+            Picker("実施率の定義", selection: $viewModel.rateDefinition) {
+                ForEach(RateDefinition.allCases, id: \.self) { definition in
+                    Text(definition.label).tag(definition)
                 }
+            }
+            .pickerStyle(.segmented)
+
+            ensoSection
+
+            if !viewModel.categoryRates.isEmpty {
+                rateRows
+            }
+        } header: {
+            Text("実施率")
+        }
+        .listRowBackground(Color.appCard)
+    }
+
+    private var ensoSection: some View {
+        HStack(spacing: 22) {
+            // .idにより週次⇄月次・完了率⇄オンタイム率の切替のたび、実施率の値そのものが変わる
+            // たびに円相が一筆で描き直される
+            EnsoRateView(rate: viewModel.overallRate)
+                .id("\(viewModel.periodType)_\(viewModel.rateDefinition)_\(viewModel.overallRate ?? -1)")
                 .accessibilityElement(children: .ignore)
-                .accessibilityLabel("\(phaseLabel)の庭。誓いの時間の様子は\(viewModel.health.label)、\(delayLabel)")
+                .accessibilityLabel(viewModel.overallRate.map { "全体実施率\($0)パーセント" } ?? "全体実施率 データなし")
 
-            statusCard
-                .padding(.horizontal, 20)
+            VStack(alignment: .leading, spacing: 6) {
+                Text("全体実施率")
+                    .font(.appFont(.headline))
+                    .foregroundStyle(Color.appInk)
+                Text("この\(periodLabel)、決めたことを守れた割合（\(viewModel.rateDefinition.label)）")
+                    .font(.appFont(.caption, weight: .regular))
+                    .foregroundStyle(Color.appInkMuted)
+                    .lineSpacing(3)
+            }
+            Spacer(minLength: 0)
         }
+        .padding(.vertical, 4)
     }
 
-    /// 光の時間帯は画面を開いた時点の時刻で決める（開いている間はタイマーで監視せず切り替えない。
-    /// 2026-07-24の3D拡張・basic_design.md「3D拡張 A」参照）
-    private let currentHour = Calendar.current.component(.hour, from: Date())
-
-    private var currentPhase: DayPhase { DayPhase.from(hour: currentHour) }
-
-    private var phaseLabel: String {
-        switch currentPhase {
-        case .dawn: return "朝"
-        case .day: return "昼"
-        case .dusk: return "夕暮れ"
-        case .night: return "夜"
-        }
-    }
-
-    // MARK: - 状態一覧
-
-    /// 4つの`PlantHealth`すべてを常に縦一列で表示し、該当する行だけ強調する
-    /// （2026-07-24、1行キャプションから変更。design/TimeManager_basic_design.md SCR-10参照）
-    private let displayOrder: [PlantHealth] = [.bud, .thriving, .wilting, .withered]
-
-    private var statusCard: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            ForEach(displayOrder, id: \.self) { health in
-                statusRow(for: health)
+    private var rateRows: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            ForEach(Array(viewModel.categoryRates.enumerated()), id: \.element.id) { index, item in
+                ReviewInkRateLine(
+                    label: item.label,
+                    value: item.rate,
+                    strokeColor: (item.rate ?? 100) < 50
+                        ? .appLeaf
+                        : DesignTokens.playfulPalette[index % DesignTokens.playfulPalette.count],
+                    delay: 0.25 + Double(index) * 0.12
+                )
             }
         }
-        .padding(.horizontal, 16)
-        .padding(.vertical, 12)
-        .softCard()
+        // .idにより週次⇄月次・完了率⇄オンタイム率の切替のたびに墨線が走り直す
+        .id("\(viewModel.periodType)_\(viewModel.rateDefinition)")
+        .padding(.vertical, 4)
     }
 
-    private func statusRow(for health: PlantHealth) -> some View {
-        let isCurrent = health == viewModel.health
-        return HStack {
-            Text(health.label)
-                .font(.appFont(.subheadline, weight: isCurrent ? .bold : .regular))
-            Spacer()
-            Text(timeText(for: health))
-                .font(.appFont(.subheadline, weight: isCurrent ? .bold : .regular).monospacedDigit())
+    // MARK: - FR-24① 未実施回数
+
+    private var missedCountSection: some View {
+        Section {
+            Text(viewModel.missedCount.map { "\($0)回" } ?? "-")
+                .font(.appFont(.title2, weight: .bold).monospacedDigit())
+                .foregroundStyle(Color.appInk)
+        } header: {
+            Text("未実施")
         }
-        .foregroundStyle(isCurrent ? color(for: health) : Color.appInkMuted.opacity(0.4))
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel("\(health.label)、\(timeText(for: health))\(isCurrent ? "、現在の状態" : "")")
+        .listRowBackground(Color.appCard)
     }
 
-    /// 非該当時は判定基準の範囲、該当時（`bud`を除く）は実際の平均遅れ分数を表示する
-    private func timeText(for health: PlantHealth) -> String {
-        if health == viewModel.health, let average = viewModel.averageDelayMinutes {
-            return "平均遅れ\(Int(average.rounded()))分"
+    // MARK: - FR-24② ワーストランキング
+
+    private var worstRankingSection: some View {
+        Section {
+            if viewModel.worstCategories.isEmpty && viewModel.worstSchedules.isEmpty {
+                Text("この期間の完了記録はまだありません")
+                    .font(.appFont(.subheadline, weight: .regular))
+                    .foregroundStyle(Color.appInkMuted)
+            } else {
+                HStack(alignment: .top, spacing: 16) {
+                    rankingColumn(title: "カテゴリ", entries: viewModel.worstCategories)
+                    rankingColumn(title: "予定", entries: viewModel.worstSchedules)
+                }
+                .padding(.vertical, 4)
+            }
+        } header: {
+            Text("ワースト（平均遅れ時間が多い順）")
         }
-        return rangeLabel(for: health)
+        .listRowBackground(Color.appCard)
     }
 
-    private func rangeLabel(for health: PlantHealth) -> String {
-        switch health {
-        case .bud: return "判定対象なし"
-        case .thriving: return "平均遅れ5分以内"
-        case .wilting: return "平均遅れ6〜30分"
-        case .withered: return "平均遅れ31分以上"
+    private func rankingColumn(title: String, entries: [RankingEntry]) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text(title)
+                .font(.appFont(.caption, weight: .bold))
+                .foregroundStyle(Color.appInkMuted)
+            if entries.isEmpty {
+                Text("-")
+                    .font(.appFont(.footnote, weight: .regular))
+                    .foregroundStyle(Color.appInkMuted)
+            } else {
+                ForEach(Array(entries.enumerated()), id: \.element.id) { index, entry in
+                    HStack(spacing: 4) {
+                        Text("\(index + 1).")
+                            .font(.appFont(.footnote, weight: .bold))
+                            .foregroundStyle(Color.appInkMuted)
+                        Text(entry.label)
+                            .font(.appFont(.footnote, weight: .regular))
+                            .foregroundStyle(Color.appInk)
+                            .lineLimit(1)
+                        Spacer(minLength: 4)
+                        Text("\(entry.avgDelayMinutes)分")
+                            .font(.appFont(.footnote, weight: .bold).monospacedDigit())
+                            .foregroundStyle(Color.appDuskText)
+                    }
+                }
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    // MARK: - FR-24③ 平均遅れ時間
+
+    private var averageDelaySection: some View {
+        Section {
+            if let average = viewModel.averageDelayMinutes {
+                HStack(alignment: .firstTextBaseline, spacing: 6) {
+                    Text("\(Int(average.rounded()))分")
+                        .font(.appFont(.title2, weight: .bold).monospacedDigit())
+                        .foregroundStyle(Color.appInk)
+                    if let trendText = averageDelayTrendText(current: average) {
+                        Text(trendText)
+                            .font(.appFont(.footnote, weight: .regular))
+                            .foregroundStyle(averageDelayTrendColor(current: average))
+                    }
+                }
+            } else {
+                Text("-")
+                    .font(.appFont(.subheadline, weight: .regular))
+                    .foregroundStyle(Color.appInkMuted)
+            }
+        } header: {
+            Text("平均遅れ時間")
+        }
+        .listRowBackground(Color.appCard)
+    }
+
+    private func averageDelayTrendText(current: Double) -> String? {
+        guard let previous = viewModel.previousAverageDelayMinutes else { return nil }
+        let diff = Int((current - previous).rounded())
+        if diff == 0 {
+            return "\(previousPeriodLabel)比 変化なし"
+        } else if diff < 0 {
+            return "\(previousPeriodLabel)比 \(diff)分／改善"
+        } else {
+            return "\(previousPeriodLabel)比 +\(diff)分／悪化"
         }
     }
 
-    private func color(for health: PlantHealth) -> Color {
-        switch health {
-        case .bud: return Color.appTeal
-        case .thriving: return Color.appLeafText
-        case .wilting: return Color.appMustard
-        case .withered: return Color.appInkMuted
+    private func averageDelayTrendColor(current: Double) -> Color {
+        guard let previous = viewModel.previousAverageDelayMinutes else { return Color.appInkMuted }
+        if current < previous { return Color.appLeafText }
+        if current > previous { return Color.appDuskText }
+        return Color.appInkMuted
+    }
+
+    // MARK: - FR-24④ 言い訳の傾向
+
+    private var excuseTendencySection: some View {
+        Section {
+            if let reason = viewModel.topExcuseReason {
+                Text("今\(periodLabel)最多：「\(reason.label)」（\(viewModel.topExcuseReasonCount)回）")
+                    .font(.appFont(.subheadline, weight: .regular))
+                    .foregroundStyle(Color.appInk)
+            } else {
+                Text("この期間の言い訳の記録はまだありません")
+                    .font(.appFont(.footnote, weight: .regular))
+                    .foregroundStyle(Color.appInkMuted)
+            }
+        } header: {
+            Text("言い訳の傾向")
+        }
+        .listRowBackground(Color.appCard)
+    }
+
+    // MARK: - AIコメント（朱書き。FR-16。2026-07-29追加、旧SCR-06から統合。2026-08-12：マスコット
+    // 「朱筆先生」〔SenseiFace〕と名乗りキャッチは廃止）
+
+    private var aiCommentSectionWrapped: some View {
+        Section {
+            aiCommentSection
+        } header: {
+            Text("AIコメント")
+        }
+        .listRowBackground(Color.appCard)
+    }
+
+    @ViewBuilder
+    private var aiCommentSection: some View {
+        if !viewModel.hasExcuseRecords {
+            Text("まだ言い訳の記録がありません")
+                .font(.appFont(.subheadline, weight: .regular))
+                .foregroundStyle(Color.appInkMuted)
+        } else if viewModel.isLoadingComment {
+            ReviewSkeletonBox(height: 44)
+        } else if let comment = viewModel.aiComment {
+            Text(comment)
+                .font(.appFont(.subheadline, weight: .regular))
+                .foregroundStyle(Color.appLeafText)
+                .lineSpacing(5)
+                .padding(.leading, 10)
+                .overlay(alignment: .leading) {
+                    Rectangle()
+                        .fill(Color.appLeaf)
+                        .frame(width: 2)
+                }
         }
     }
+
+    // MARK: - 週次レポート（FR-17。保留中。2026-07-29追加）
+
+    private var weeklyReportSectionWrapped: some View {
+        Section {
+            weeklyReportSection
+        } header: {
+            Text("週次レポート")
+        }
+        .listRowBackground(Color.appCard)
+    }
+
+    private var weeklyReportSection: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(alignment: .firstTextBaseline) {
+                Text("今週の弱点分析")
+                    .font(.appFont(.headline))
+                    .foregroundStyle(Color.appInk)
+                Spacer()
+                Button("週次レポートを見る") {
+                    Task { await viewModel.loadWeeklyReport() }
+                }
+                .font(.appFont(.footnote))
+                .foregroundStyle(Color.appLeafText)
+                .disabled(!viewModel.hasEnoughData || viewModel.isLoadingReport)
+            }
+
+            if !viewModel.hasEnoughData {
+                Text("分析には十分なデータがまだありません")
+                    .font(.appFont(.subheadline, weight: .regular))
+                    .foregroundStyle(Color.appInkMuted)
+            } else if viewModel.isLoadingReport {
+                ReviewSkeletonBox(height: 88)
+            } else if let errorMessage = viewModel.reportErrorMessage {
+                VStack(alignment: .leading, spacing: 8) {
+                    Text(errorMessage)
+                        .font(.appFont(.subheadline, weight: .regular))
+                        .foregroundStyle(Color.appDuskText)
+                    Button("再試行") {
+                        Task { await viewModel.loadWeeklyReport() }
+                    }
+                    .font(.appFont(.footnote))
+                    .foregroundStyle(Color.appLeafText)
+                }
+            } else if let report = viewModel.weeklyReport {
+                VStack(alignment: .leading, spacing: 8) {
+                    weakPointLine(symbol: "calendar", symbolColor: .appDayText, label: "最も苦手な曜日", value: report.weakestDay)
+                    weakPointLine(symbol: "tag", symbolColor: .appTeal, label: "最も苦手なカテゴリ", value: report.weakestCategory)
+                    Text(report.summary)
+                        .font(.appFont(.subheadline, weight: .regular))
+                        .foregroundStyle(Color.appInkMuted)
+                        .lineSpacing(4)
+                    Text(report.suggestion)
+                        .font(.appFont(.subheadline, weight: .regular))
+                        .foregroundStyle(Color.appInkMuted)
+                        .lineSpacing(4)
+                }
+            }
+        }
+    }
+
+    /// 弱点項目。値に朱の下線（赤入れ）を引く。
+    private func weakPointLine(symbol: String, symbolColor: Color, label: String, value: String) -> some View {
+        HStack(spacing: 8) {
+            Image(systemName: symbol)
+                .font(.system(size: 12))
+                .foregroundStyle(symbolColor)
+            Text(label)
+                .font(.appFont(.subheadline, weight: .regular))
+                .foregroundStyle(Color.appInkMuted)
+            Text(value)
+                .font(.appFont(.subheadline, weight: .bold))
+                .foregroundStyle(Color.appInk)
+                .overlay(alignment: .bottom) {
+                    InkRule()
+                        .stroke(Color.appLeaf.opacity(0.75), style: StrokeStyle(lineWidth: 1.5, lineCap: .round))
+                        .frame(height: 3)
+                        .offset(y: 3)
+                }
+        }
+    }
+
+    // MARK: - 空の状態
 
     private var emptyState: some View {
-        VStack(spacing: DesignTokens.spacingM) {
+        VStack {
             Spacer()
-            EmptyScheduleIllustration()
-            Text("まだ「誓いの時間」がありません。スケジュール登録画面で設定してみましょう")
+            Text("まだ「約束の時間」がありません。スケジュール登録画面で設定してみましょう")
                 .font(.appFont(.subheadline, weight: .regular))
                 .foregroundStyle(Color.appInkMuted)
                 .multilineTextAlignment(.center)
+                .padding(.horizontal, 32)
             Spacer()
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 }
 
-// MARK: - 夜空の星（2026-07-24の3D拡張）
+// MARK: - 振り返りセクションの部品（2026-07-29追加。旧ReviewView.swiftから移動）
 
-/// 夜（19〜5時）に3Dの庭の背後で瞬く星。SceneKitのパーティクルではなくSwiftUIで描く
-/// （空そのものがSwiftUIのグラデーションのため、同じレイヤーに置いたほうが軽く整合も取れる）。
-private struct NightSkyStars: View {
-    let reduceMotion: Bool
+/// カテゴリ別の実施率を一筆の墨線で表示する（FR-10）。
+/// 薄い罫線（100%の位置まで）を下地に、実施した分だけ彩りの筆が1本ずつ時間差で走る。
+/// 50%未満は朱で警告する。`value`が`nil`（対象期間に該当予定が1件もない）場合は「-」を表示し、
+/// 墨線は伸ばさない。
+private struct ReviewInkRateLine: View {
+    let label: String
+    let value: Int?
+    let strokeColor: Color
+    let delay: Double
 
-    /// 位置・大きさ・瞬きの周期は固定値にする（毎回ランダムだと再描画のたびに星が動いてしまう）
-    private static let stars: [(x: Double, y: Double, size: Double, period: Double)] = [
-        (0.08, 0.10, 2.2, 2.6), (0.19, 0.28, 1.6, 3.4), (0.31, 0.07, 2.6, 2.1),
-        (0.42, 0.21, 1.5, 4.0), (0.55, 0.09, 2.0, 2.9), (0.63, 0.30, 1.7, 3.6),
-        (0.74, 0.14, 2.4, 2.3), (0.86, 0.26, 1.6, 3.1), (0.94, 0.08, 2.1, 3.8),
-        (0.14, 0.42, 1.5, 3.3), (0.49, 0.38, 1.8, 2.7), (0.81, 0.44, 1.5, 4.2),
-    ]
+    @State private var progress: Double = 0
 
     var body: some View {
-        GeometryReader { geo in
-            ZStack {
-                if reduceMotion {
-                    ForEach(Array(Self.stars.enumerated()), id: \.offset) { _, star in
-                        dot(star, in: geo.size, opacity: 0.8)
-                    }
-                } else {
-                    TimelineView(.animation(minimumInterval: 1.0 / 12.0)) { timeline in
-                        let t = timeline.date.timeIntervalSinceReferenceDate
-                        ForEach(Array(Self.stars.enumerated()), id: \.offset) { _, star in
-                            let blink = 0.45 + 0.55 * (0.5 + 0.5 * sin(t * 2 * .pi / star.period))
-                            dot(star, in: geo.size, opacity: blink)
-                        }
-                    }
-                }
+        VStack(alignment: .leading, spacing: 4) {
+            HStack(alignment: .firstTextBaseline) {
+                Text(label)
+                    .font(.appFont(.subheadline, weight: .regular))
+                    .foregroundStyle(Color.appInk)
+                Spacer()
+                Text(value.map { "\($0)%" } ?? "-")
+                    .font(.appFont(.subheadline).monospacedDigit())
+                    .foregroundStyle((value ?? 100) < 50 ? Color.appDuskText : Color.appInk)
+            }
+            ZStack(alignment: .leading) {
+                Rectangle()
+                    .fill(Color.appInkFaint)
+                    .frame(height: 1)
+                InkStrokeShape(progress: progress)
+                    .fill(strokeColor)
+            }
+            .frame(height: 7)
+        }
+        .onAppear {
+            withAnimation(.easeOut(duration: 0.7).delay(delay)) {
+                progress = Double(value ?? 0) / 100
             }
         }
-        .allowsHitTesting(false)
-        .accessibilityHidden(true)
-    }
-
-    private func dot(_ star: (x: Double, y: Double, size: Double, period: Double),
-                     in size: CGSize,
-                     opacity: Double) -> some View {
-        Circle()
-            .fill(Color(hex: "#F4E9B8"))
-            .frame(width: star.size, height: star.size)
-            .opacity(opacity)
-            .position(x: size.width * star.x, y: size.height * star.y)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(value.map { "\(label) \($0)パーセント" } ?? "\(label) データなし")
     }
 }
 
-#Preview("庭あり") {
+private struct ReviewSkeletonBox: View {
+    let height: CGFloat
+    @State private var isAnimating = false
+
+    var body: some View {
+        RoundedRectangle(cornerRadius: 2, style: .continuous)
+            .fill(Color.appInkFaint.opacity(0.6))
+            .frame(height: height)
+            .opacity(isAnimating ? 0.5 : 1)
+            .animation(.easeInOut(duration: 1.5).repeatForever(autoreverses: true), value: isAnimating)
+            .onAppear { isAnimating = true }
+            .onDisappear { isAnimating = false }
+    }
+}
+
+#Preview("振り返り") {
     NavigationStack {
         GardenView()
     }
@@ -235,6 +522,13 @@ private struct NightSkyStars: View {
 
 #Preview("空の状態") {
     let viewModel = GardenViewModel(firestoreService: FirestoreService(schedules: [], categories: MockData.categories, records: []))
+    return NavigationStack {
+        GardenView(viewModel: viewModel)
+    }
+}
+
+#Preview("言い訳記録なし") {
+    let viewModel = GardenViewModel(firestoreService: FirestoreService(records: []))
     return NavigationStack {
         GardenView(viewModel: viewModel)
     }

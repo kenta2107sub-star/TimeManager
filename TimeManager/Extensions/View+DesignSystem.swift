@@ -57,7 +57,7 @@ extension View {
         softCard()
     }
 
-    /// 「誓いの時間」スケジュール行の視覚的区別（緑の左罫＋薄い緑の下地）
+    /// 「約束の時間」スケジュール行の視覚的区別（緑の左罫＋薄い緑の下地）
     func protectedTimeRowStyle(isProtected: Bool) -> some View {
         self
             .padding(.leading, isProtected ? DesignTokens.spacingS : 0)

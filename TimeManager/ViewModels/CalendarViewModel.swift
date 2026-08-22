@@ -1,10 +1,37 @@
 import Foundation
 import Combine
 
+/// カレンダー画面の予定フィルター（2026-08-07新設。FR-05）。画面のローカル状態のみで、
+/// Firestoreへの保存・クエリ変更は行わない（既存の`schedules(on:)`の結果に対して
+/// クライアント側で`.filter`をかけるだけの軽量な実装）
+enum ScheduleFilter: CaseIterable, Hashable {
+    case all
+    case protectedOnly
+    case nonProtectedOnly
+
+    var label: String {
+        switch self {
+        case .all: return "すべて"
+        case .protectedOnly: return "約束の時間のみ"
+        case .nonProtectedOnly: return "約束以外の時間のみ"
+        }
+    }
+
+    func matches(_ schedule: Schedule) -> Bool {
+        switch self {
+        case .all: return true
+        case .protectedOnly: return schedule.isProtectedTime
+        case .nonProtectedOnly: return !schedule.isProtectedTime
+        }
+    }
+}
+
 /// FR-05月間カレンダー表示・選択日のスケジュール一覧取得ロジック。
 @MainActor
 final class CalendarViewModel: ObservableObject {
     @Published var targetDate = Date()
+    /// 予定の絞り込み条件（2026-08-07新設）。画面のローカル状態のみで、既定は`all`
+    @Published var scheduleFilter: ScheduleFilter = .all
 
     private let firestoreService: FirestoreService
     private var cancellables = Set<AnyCancellable>()
@@ -19,19 +46,31 @@ final class CalendarViewModel: ObservableObject {
         // 不具合があった（2026-07-24発見）。HomeViewModel等と同様の購読を追加する
         firestoreService.$schedules
             .combineLatest(firestoreService.$scheduleExceptions, firestoreService.$records)
+            .combineLatest(firestoreService.$loadError)
             .receive(on: DispatchQueue.main)
-            .sink { [weak self] _, _, _ in
+            .sink { [weak self] _, _ in
                 self?.objectWillChange.send()
             }
             .store(in: &cancellables)
     }
 
-    func hasSchedule(on date: Date) -> Bool {
-        !firestoreService.schedules(on: date).isEmpty
+    /// FR-05 Step5・ERR-07（2026-07-30追加）
+    var loadError: Bool { firestoreService.loadError }
+
+    /// 「再読み込み」ボタン用（2026-07-30追加）
+    func reload() {
+        firestoreService.retryListening()
     }
 
+    func hasSchedule(on date: Date) -> Bool {
+        !schedules(on: date).isEmpty
+    }
+
+    /// 2026-08-07：`scheduleFilter`による絞り込みを適用する。Firestore側のクエリは変更せず、
+    /// 取得済みの結果にクライアント側で`.filter`をかけるだけ（月表示のマーカー・日表示の一覧の
+    /// 両方がこのメソッドを経由するため、絞り込みは自動的に両方へ反映される）
     func schedules(on date: Date) -> [Schedule] {
-        firestoreService.schedules(on: date)
+        firestoreService.schedules(on: date).filter { scheduleFilter.matches($0) }
     }
 
     func category(for schedule: Schedule) -> Category? {
@@ -48,36 +87,7 @@ final class CalendarViewModel: ObservableObject {
         targetDate = newDate
     }
 
-    /// その日の「誓いの時間」がすべて完了しているか（1件もない日はfalse）。
-    /// 月間カレンダーの達成日スタンプに使う（2026-07-22追加）
-    func isFullyCompleted(on date: Date) -> Bool {
-        let protectedSchedules = firestoreService.schedules(on: date).filter { $0.isProtectedTime }
-        guard !protectedSchedules.isEmpty else { return false }
-        let dateKey = date.dateKey
-        return protectedSchedules.allSatisfy { schedule in
-            firestoreService.records.first { $0.scheduleId == schedule.id && $0.date == dateKey }?.status == .done
-        }
-    }
-
-    /// 表示中の月について「誓いの時間」の達成率（%）。該当する予定が1件もない月は`nil`
-    /// （ヘッダーのミニ円相リングに使う。2026-07-22追加）
-    var monthlyProtectedRate: Int? {
-        let calendar = Calendar(identifier: .gregorian)
-        guard let monthInterval = calendar.dateInterval(of: .month, for: targetDate) else { return nil }
-        var done = 0
-        var total = 0
-        var current = monthInterval.start
-        while current < monthInterval.end {
-            let protectedSchedules = firestoreService.schedules(on: current).filter { $0.isProtectedTime }
-            total += protectedSchedules.count
-            let dateKey = current.dateKey
-            done += protectedSchedules.filter { schedule in
-                firestoreService.records.first { $0.scheduleId == schedule.id && $0.date == dateKey }?.status == .done
-            }.count
-            guard let next = calendar.date(byAdding: .day, value: 1, to: current) else { break }
-            current = next
-        }
-        guard total > 0 else { return nil }
-        return Int((Double(done) / Double(total) * 100).rounded())
-    }
+    // 2026-08-01：達成日の「済」印（`isFullyCompleted`）・月間達成率のミニ円相
+    // （`monthlyProtectedRate`）はユーザー要望により廃止した。他画面から参照されておらず
+    // 完全に不要になったため削除した（呼び出し元はCalendarView.swiftのみだったことをgrepで確認済み）
 }

@@ -28,12 +28,8 @@ enum MockData {
             date: nil,
             categoryId: "cat_reading",
             isProtectedTime: false,
-            preNotifyEnabled: false,
-            preNotifyCount: nil,
-            preNotifyIntervalMinutes: nil,
-            followUpEnabled: false,
-            followUpCount: nil,
-            followUpIntervalMinutes: nil,
+            preNotifyMinutesList: [],
+            followUpMinutesList: [],
             motivationText: nil,
             pledge: nil,
             createdAt: nil
@@ -48,12 +44,8 @@ enum MockData {
             date: nil,
             categoryId: "cat_exercise",
             isProtectedTime: false,
-            preNotifyEnabled: false,
-            preNotifyCount: nil,
-            preNotifyIntervalMinutes: nil,
-            followUpEnabled: false,
-            followUpCount: nil,
-            followUpIntervalMinutes: nil,
+            preNotifyMinutesList: [],
+            followUpMinutesList: [],
             motivationText: nil,
             pledge: nil,
             createdAt: nil
@@ -68,12 +60,8 @@ enum MockData {
             date: nil,
             categoryId: "cat_sleep",
             isProtectedTime: true,
-            preNotifyEnabled: true,
-            preNotifyCount: 2,
-            preNotifyIntervalMinutes: 15,
-            followUpEnabled: true,
-            followUpCount: 2,
-            followUpIntervalMinutes: 15,
+            preNotifyMinutesList: [15, 30],
+            followUpMinutesList: [15, 30],
             motivationText: "三日坊主を今度こそ克服したいから",
             pledge: "三日坊主、卒業しよう",
             createdAt: nil
@@ -83,21 +71,23 @@ enum MockData {
     // MARK: - Records（basic_design.md SCR-08 過去3日分。sch_001の実施記録）
 
     static let records: [Record] = [
-        Record(scheduleId: "sch_001", date: "2026-07-15", status: .done, reason: nil, reasonNote: nil, completedAt: nil),
-        Record(scheduleId: "sch_001", date: "2026-07-14", status: .notDone, reason: nil, reasonNote: nil, completedAt: nil),
-        Record(scheduleId: "sch_001", date: "2026-07-13", status: .done, reason: nil, reasonNote: nil, completedAt: nil),
-        // SCR-06のAIコメント（先週も「忙しかった」を3回記録）の裏付けとなる過去の言い訳履歴
-        Record(scheduleId: "sch_002", date: "2026-07-06", status: .notDone, reason: .busy, reasonNote: nil, completedAt: nil),
-        Record(scheduleId: "sch_003", date: "2026-07-08", status: .notDone, reason: .busy, reasonNote: nil, completedAt: nil),
-        Record(scheduleId: "sch_001", date: "2026-07-09", status: .notDone, reason: .busy, reasonNote: nil, completedAt: nil),
-        // SCR-06「誓いの草木」用：sch_003（就寝・isProtectedTime）の実施時刻付き記録（2026-07-23追加）
+        Record(scheduleId: "sch_001", date: "2026-07-15", status: .done, reason: nil, reasonNote: nil, actualStartAt: nil, actualEndAt: nil),
+        Record(scheduleId: "sch_001", date: "2026-07-14", status: .notStarted, reason: nil, reasonNote: nil, actualStartAt: nil, actualEndAt: nil),
+        Record(scheduleId: "sch_001", date: "2026-07-13", status: .done, reason: nil, reasonNote: nil, actualStartAt: nil, actualEndAt: nil),
+        // SCR-10下部（旧SCR-06）のAIコメント（先週も「忙しかった」を3回記録）の裏付けとなる過去の言い訳履歴
+        Record(scheduleId: "sch_002", date: "2026-07-06", status: .notStarted, reason: .busy, reasonNote: nil, actualStartAt: nil, actualEndAt: nil),
+        Record(scheduleId: "sch_003", date: "2026-07-08", status: .notStarted, reason: .busy, reasonNote: nil, actualStartAt: nil, actualEndAt: nil),
+        Record(scheduleId: "sch_001", date: "2026-07-09", status: .notStarted, reason: .busy, reasonNote: nil, actualStartAt: nil, actualEndAt: nil),
+        // 誓いの庭用：sch_003（就寝・isProtectedTime）の開始・終了2段階記録（2026-07-29改訂）
         Record(
             scheduleId: "sch_003", date: "2026-07-20", status: .done, reason: nil, reasonNote: nil,
-            completedAt: Calendar.current.date(from: DateComponents(year: 2026, month: 7, day: 20, hour: 23, minute: 2))
+            actualStartAt: Calendar.current.date(from: DateComponents(year: 2026, month: 7, day: 20, hour: 23, minute: 2)),
+            actualEndAt: Calendar.current.date(from: DateComponents(year: 2026, month: 7, day: 20, hour: 23, minute: 12))
         ),
         Record(
             scheduleId: "sch_003", date: "2026-07-19", status: .done, reason: nil, reasonNote: nil,
-            completedAt: Calendar.current.date(from: DateComponents(year: 2026, month: 7, day: 19, hour: 23, minute: 25))
+            actualStartAt: Calendar.current.date(from: DateComponents(year: 2026, month: 7, day: 19, hour: 23, minute: 20)),
+            actualEndAt: Calendar.current.date(from: DateComponents(year: 2026, month: 7, day: 19, hour: 23, minute: 30))
         )
     ]
 
@@ -107,26 +97,6 @@ enum MockData {
         ("sch_002", "2026-07-14"),
         ("sch_003", "2026-07-13")
     ]
-
-    // MARK: - FR-12 自然言語解析のダミーレスポンス
-
-    struct ParsedSchedule {
-        var title: String
-        var startTime: String
-        var endTime: String?
-        var repeatType: RepeatType
-        var repeatDays: [Weekday]
-        var categoryName: String
-    }
-
-    static let naturalLanguageParseResult = ParsedSchedule(
-        title: "就寝",
-        startTime: "23:00",
-        endTime: nil,
-        repeatType: .daily,
-        repeatDays: [],
-        categoryName: "睡眠"
-    )
 
     // MARK: - FR-18 誓いカード生成のダミーレスポンス
 

@@ -7,27 +7,15 @@ enum RepeatType: String, Codable, CaseIterable {
     case once
 }
 
-enum Weekday: String, Codable, CaseIterable, Identifiable {
-    case mon, tue, wed, thu, fri, sat, sun
-
-    var id: String { rawValue }
-
-    var shortLabel: String {
-        switch self {
-        case .mon: return "月"
-        case .tue: return "火"
-        case .wed: return "水"
-        case .thu: return "木"
-        case .fri: return "金"
-        case .sat: return "土"
-        case .sun: return "日"
-        }
-    }
-}
+// `Weekday`は2026-08-08にFR-22（アプリロック対象曜日設定）との拡張ターゲット間共有のため
+// `Models/Weekday.swift`へ切り出した（見た目・挙動は変更なし）
 
 enum RecordStatus: String, Codable {
+    /// Firestore上の既存ドキュメントとの後方互換のため、rawValueは"notDone"のまま変更しない
+    /// （2026-07-29：開始・終了2段階記録への改訂に伴いcase名のみ"notStarted"に改称）
+    case notStarted = "notDone"
+    case inProgress
     case done
-    case notDone
 }
 
 struct Schedule: Identifiable, Codable, Hashable {
@@ -41,12 +29,13 @@ struct Schedule: Identifiable, Codable, Hashable {
     var date: String?
     var categoryId: String
     var isProtectedTime: Bool
-    var preNotifyEnabled: Bool
-    var preNotifyCount: Int?
-    var preNotifyIntervalMinutes: Int?
-    var followUpEnabled: Bool
-    var followUpCount: Int?
-    var followUpIntervalMinutes: Int?
+    /// 事前通知の時刻リスト（開始時刻の何分前か。例：`[30, 15]`）。2026-08-04改訂：旧
+    /// `preNotifyEnabled`／`preNotifyCount`／`preNotifyIntervalMinutes`（トグル＋回数＋等間隔）
+    /// を統合。空配列＝事前通知なし（専用のON/OFFフラグは廃止し配列の有無で表す。FR-03/FR-07参照）
+    var preNotifyMinutesList: [Int]
+    /// フォローアップ通知の時刻リスト（終了時刻の何分後か）。2026-08-04改訂：旧`followUpEnabled`／
+    /// `followUpCount`／`followUpIntervalMinutes`を統合。空配列＝フォローアップ通知なし（FR-08参照）
+    var followUpMinutesList: [Int]
     var motivationText: String?
     var pledge: String?
     /// 作成日時（`FieldValue.serverTimestamp()`で付与。2026-07-24追加）。繰り返し予定が

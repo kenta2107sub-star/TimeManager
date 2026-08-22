@@ -3,8 +3,10 @@ import SwiftUI
 enum AppTab: Hashable {
     case home
     case calendar
+    /// GardenView（SCR-10）。タブラベルは2026-07-29より「振り返り」（ケース名は画面実体のまま維持）
     case garden
-    case review
+    /// AppLockView（SCR-12。2026-07-29新設。旧`review`ケース＝ReviewViewの位置を置換）
+    case appLock
     case settings
 }
 
@@ -13,20 +15,25 @@ final class TabRouter: ObservableObject {
     @Published var selectedTab: AppTab = .home
     @Published var homePath = NavigationPath()
 
-    /// FR-06〜08：通知タップ時にホームタブへ切り替え、スケジュール詳細画面を開く
-    func navigateToScheduleFromNotification(_ occurrence: ScheduleOccurrence) {
+    /// FR-06〜08：通知タップ時にホームタブへ切り替える。2026-08-12改訂：以前はスケジュール編集画面
+    /// （`ScheduleEditDestination`）まで自動的にプッシュ遷移していたが、ユーザー要望によりホーム画面
+    /// （一覧）を表示するだけに変更した（`homePath`を空にすることで、既存のプッシュ状態が残っていても
+    /// ホーム画面のトップまで戻す）
+    func navigateHomeFromNotification() {
         selectedTab = .home
         homePath = NavigationPath()
-        homePath.append(occurrence)
     }
 }
 
-/// SCR-03のタブバー（ホーム／カレンダー／庭／振り返り／設定）に対応する。
-/// 「庭」（SCR-10。2026-07-23追加）はカレンダーと振り返りの間に配置する。
+/// SCR-03のタブバー（ホーム／カレンダー／振り返り／アプリロック／設定）に対応する。
+/// 2026-07-29改訂：「庭」タブのラベルを「振り返り」に変更し（画面はSCR-10のまま。下部に旧SCR-06の
+/// 内容を統合）、旧「振り返り」タブの位置に新設の「アプリロック」（SCR-12）を配置した。
 struct MainTabView: View {
     @StateObject private var tabRouter = TabRouter()
-    // FR-15は未実装のため、実装されるまでモックのダミー対象（MockData.unrecordedExcuseTargets）を使わず空で開始する
+    // 2026-07-30：FR-15をFirestoreの実データに接続。空で開始し、フォアグラウンド復帰のたびに
+    // refreshPendingTargets()で実データへ更新する（下記onAppear/onChange参照）
     @StateObject private var excuseViewModel = ExcuseViewModel(targets: [])
+    @Environment(\.scenePhase) private var scenePhase
 
     var body: some View {
         TabView(selection: $tabRouter.selectedTab) {
@@ -45,14 +52,14 @@ struct MainTabView: View {
             NavigationStack {
                 GardenView()
             }
-            .tabItem { Label("庭", systemImage: tabRouter.selectedTab == .garden ? "leaf.fill" : "leaf") }
+            .tabItem { Label("振り返り", systemImage: tabRouter.selectedTab == .garden ? "leaf.fill" : "leaf") }
             .tag(AppTab.garden)
 
             NavigationStack {
-                ReviewView()
+                AppLockView()
             }
-            .tabItem { Label("振り返り", systemImage: tabRouter.selectedTab == .review ? "chart.bar.fill" : "chart.bar") }
-            .tag(AppTab.review)
+            .tabItem { Label("アプリロック", systemImage: tabRouter.selectedTab == .appLock ? "lock.fill" : "lock") }
+            .tag(AppTab.appLock)
 
             NavigationStack {
                 SettingsView()
@@ -69,12 +76,18 @@ struct MainTabView: View {
             .interactiveDismissDisabled()
         }
         .onReceive(NotificationService.shared.$pendingTapIdentifier) { identifier in
-            guard let identifier else { return }
+            guard identifier != nil else { return }
             NotificationService.shared.pendingTapIdentifier = nil
-            guard let scheduleId = NotificationService.scheduleId(fromIdentifier: identifier),
-                  let schedule = FirestoreService.shared.schedules.first(where: { $0.id == scheduleId }) else { return }
-            let occurrenceDate = NotificationService.date(fromIdentifier: identifier) ?? Date()
-            tabRouter.navigateToScheduleFromNotification(ScheduleOccurrence(schedule: schedule, date: occurrenceDate))
+            tabRouter.navigateHomeFromNotification()
+        }
+        .onAppear {
+            // FR-15 Step1（2026-07-30追加）：RootView.onForegroundActiveと同じ理由で、
+            // scenePhaseのonChangeはコールドスタート時に発火しないためonAppearでも呼ぶ
+            excuseViewModel.refreshPendingTargets()
+        }
+        .onChange(of: scenePhase) { newPhase in
+            guard newPhase == .active else { return }
+            excuseViewModel.refreshPendingTargets()
         }
     }
 }

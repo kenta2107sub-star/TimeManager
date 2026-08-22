@@ -1,0 +1,180 @@
+import Foundation
+import Combine
+import FamilyControls
+
+/// 枠カードに翌日反映待ちバッジを表示するための種別（2026-08-07新設）。
+/// `AppLockViewModel.pendingChange(for:)`が算出し、`AppLockFrameInfoCard`が表示に使う
+enum PendingFrameChange {
+    /// draft側の内容がactiveと異なる（編集済み・翌日反映予定）
+    case edited
+    /// draft側にこの枠が存在しない（削除済み・翌日削除予定）
+    case pendingDeletion
+}
+
+/// FR-22。SCR-12（アプリロック画面）専用ViewModel。`ScreenTimeService.shared`をラップし、
+/// `AppLockView`をイベントハンドラだけの薄いViewに保つ（2026-07-29新規）。
+///
+/// 2026-08-05：「ロック対象を複数の独立した枠として持てるようにしたい」というユーザー要望に対応する
+/// ため、単一の`restrictedSelection`/`baseBudgetMinutes`/`missedPenaltyMinutes`を編集するAPIから、
+/// 「枠を追加/編集」モーダル（`AppLockFrameEditSheet`）用の枠単位API
+/// （`beginAddingFrame`/`selectMode`/`beginEditing`/`confirmEditingFrame`/`deleteEditingFrame`）に
+/// 置き換えた。②設定ブロック（単一の要約）は①のカード一覧＋カードタップでの編集に置き換わる
+/// （basic_design.md SCR-12参照）。
+@MainActor
+final class AppLockViewModel: ObservableObject {
+    private let screenTimeService: ScreenTimeService
+
+    init(screenTimeService: ScreenTimeService = .shared) {
+        self.screenTimeService = screenTimeService
+        screenTimeService.$authorizationStatus.assign(to: &$authorizationStatus)
+        screenTimeService.$settings.assign(to: &$settings)
+        screenTimeService.$yesterdayDelayBreakdownByFrameId.assign(to: &$yesterdayDelayBreakdownByFrameId)
+    }
+
+    @Published private(set) var authorizationStatus: AuthorizationStatus = .notDetermined
+    @Published private(set) var settings: ScreenTimeSettings = .default
+    /// SCR-12の各枠カードが表示する前日の遅れ内訳（2026-08-05：単一配列から辞書に変更）
+    @Published private(set) var yesterdayDelayBreakdownByFrameId: [UUID: [DelayBreakdownItem]] = [:]
+    /// 「枠を追加/編集」モーダルの表示制御・編集対象。nilなら非表示（2026-08-05新設）
+    @Published var editingFrame: AppLockFrame?
+    /// 「枠を追加」モーダルを開いた直後、まだモードを選んでいない状態（2026-08-05新設）
+    @Published var isSelectingModeForNewFrame = false
+    /// FamilyActivityPickerの表示制御（SwiftUIの`.familyActivityPicker(isPresented:selection:)`に渡す）
+    @Published var isPickerPresented = false
+    /// ERR-17：ピッカーが返した選択が他の枠と重複していた場合にtrue（2026-08-05新設）
+    @Published private(set) var hasDuplicateSelectionError = false
+
+    var isAuthorized: Bool { authorizationStatus == .approved }
+    var isDenied: Bool { authorizationStatus == .denied }
+
+    /// ①今日の状態ブロック：今日ロック中の枠一覧（2026-08-05：単一設定の参照から配列に変更）
+    var activeFrames: [AppLockFrame] { settings.active }
+    /// 枠一覧・枠追加モーダルが参照する編集中の枠一覧
+    var draftFrames: [AppLockFrame] { settings.draft }
+    /// 「＋ 枠を追加」ボタンの表示可否（ERR-18：10件到達で非表示。2026-08-05新設）
+    var canAddFrame: Bool { settings.draft.count < 10 }
+
+    /// この枠カードに翌日反映待ちの変更があるかどうか（2026-08-07新設）。draft側の同idの枠と
+    /// 比較する：draftに存在しなければ削除待ち、内容が異なれば編集待ち。カードに表示するバッジ
+    /// （「翌日反映予定」／「翌日削除予定」）の判定に使う
+    func pendingChange(for activeFrame: AppLockFrame) -> PendingFrameChange? {
+        guard let draftFrame = draftFrames.first(where: { $0.id == activeFrame.id }) else {
+            return .pendingDeletion
+        }
+        return draftFrame == activeFrame ? nil : .edited
+    }
+    /// モーダルの「確定」ボタンの活性化条件（2026-08-05新設）。ERR-15（対象アプリ未選択）・
+    /// ERR-17（重複）・ERR-19（対象曜日未選択。2026-08-07追加）のいずれにも該当しない場合のみtrue
+    var canConfirmEditingFrame: Bool {
+        guard let frame = editingFrame else { return false }
+        let hasTargets = !frame.restrictedSelection.applicationTokens.isEmpty
+            || !frame.restrictedSelection.categoryTokens.isEmpty
+        return hasTargets && !frame.activeWeekdays.isEmpty && !hasDuplicateSelectionError
+    }
+
+    /// この枠が今日ロック対象の曜日かどうか（2026-08-07新設）。`Date.weekday`
+    /// （`Date+TimeManager.swift`拡張）が`frame.activeWeekdays`に含まれるかで判定する
+    func isActiveToday(_ frame: AppLockFrame) -> Bool {
+        frame.activeWeekdays.contains(Date().weekday)
+    }
+
+    func requestAuthorization() {
+        Task { await screenTimeService.requestAuthorizationIfNeeded() }
+    }
+
+    /// 「＋ 枠を追加」タップ時（2026-08-05新設）。モード未選択の状態でモーダルを開く
+    func beginAddingFrame() {
+        editingFrame = nil
+        isSelectingModeForNewFrame = true
+        hasDuplicateSelectionError = false
+    }
+
+    /// モーダルでモードを選択した時（新規追加のみ）
+    func selectMode(_ mode: AppLockMode) {
+        editingFrame = .makeNew(mode: mode)
+        isSelectingModeForNewFrame = false
+    }
+
+    /// 既存の枠カードタップ時（2026-08-05新設）。draft側の枠をそのままモーダルへ渡す
+    func beginEditing(_ frame: AppLockFrame) {
+        editingFrame = frame
+        isSelectingModeForNewFrame = false
+        hasDuplicateSelectionError = false
+    }
+
+    /// モーダル内でmodeを変更した時（編集中も変更可能）。timeLimitOnlyへ変更した場合は
+    /// missedPenaltyMinutesをnilに戻す
+    func changeEditingMode(_ mode: AppLockMode) {
+        editingFrame?.mode = mode
+        if mode == .timeLimitOnly {
+            editingFrame?.missedPenaltyMinutes = nil
+        } else if editingFrame?.missedPenaltyMinutes == nil {
+            editingFrame?.missedPenaltyMinutes = 60
+        }
+    }
+
+    /// モーダル内で1日の許容時間を変更した時
+    func changeEditingBudget(_ minutes: Int) {
+        editingFrame?.baseBudgetMinutes = minutes
+    }
+
+    /// モーダル内で未実施ペナルティを変更した時（modeがtimeLimitWithDelayの場合のみ意味を持つ）
+    func changeEditingPenalty(_ minutes: Int) {
+        editingFrame?.missedPenaltyMinutes = minutes
+    }
+
+    /// モーダル内で`WeekdaySelector`の選択が変わった時（2026-08-07新設）
+    func changeEditingWeekdays(_ weekdays: Set<Weekday>) {
+        editingFrame?.activeWeekdays = weekdays
+    }
+
+    /// FamilyActivityPicker確定時（2026-08-05新設）。ERR-17の重複判定を行い、重複があれば
+    /// hasDuplicateSelectionErrorをtrueにして「確定」を無効化する（選択自体は反映する。
+    /// ユーザーがピッカーを開き直して修正できるようにするため）
+    func onPickerSelectionChanged(_ selection: FamilyActivitySelection) {
+        guard var frame = editingFrame else { return }
+        frame.restrictedSelection = selection
+        editingFrame = frame
+        hasDuplicateSelectionError = screenTimeService.hasDuplicateTokens(selection, excludingFrameId: frame.id)
+    }
+
+    /// モーダルの「確定」タップ時（2026-08-05新設）。Viewは`canConfirmEditingFrame`が`false`の間
+    /// ボタン自体を無効化するため、ここでも同条件を再ガードする。
+    ///
+    /// 2026-08-07改訂：`draft.frames`にまだ存在しないid（＝新規追加）の場合は
+    /// `screenTimeService.addFrameImmediately(_:)`を呼び、`active.frames`にも即座に反映する
+    /// （制限を増やすだけの操作のため、翌日を待たずに今すぐ効かせる）。既にdraft側に存在するid
+    /// （＝既存枠の編集）の場合は従来どおり`upsertDraftFrame(_:)`のみを呼び、翌日0:00の昇格
+    /// 判定を待つ（編集は制限を緩めうる操作のため。requirements.md FR-22 Step2.3/Step3参照）
+    ///
+    /// ⚠️ 2026-08-19修正（Phase 7ループ2周目・コードレビュー🔴1件目）：「draftに存在するか」だけの
+    /// 判定だと、「翌日削除予定」（`deleteDraftFrame`でdraftからのみ削除済み・activeにはまだ残って
+    /// いる）枠を同日中に再度開いて確定し直した際、新規追加と誤判定され`addFrameImmediately`が
+    /// 呼ばれてactive配列にid重複が発生していた。「draftにもactiveにも存在しないか」（和集合の
+    /// 否定）に修正し、この場合は既存枠の編集として扱う（結果的に削除が取り消される）
+    func confirmEditingFrame() {
+        guard canConfirmEditingFrame, let frame = editingFrame else { return }
+        let isNewFrame = !screenTimeService.settings.draft.contains(where: { $0.id == frame.id })
+            && !screenTimeService.settings.active.contains(where: { $0.id == frame.id })
+        if isNewFrame {
+            screenTimeService.addFrameImmediately(frame)
+        } else {
+            screenTimeService.upsertDraftFrame(frame)
+        }
+        closeEditSheet()
+    }
+
+    /// モーダルの「削除」タップ時（2026-08-05新設）
+    func deleteEditingFrame() {
+        guard let frame = editingFrame else { return }
+        screenTimeService.deleteDraftFrame(id: frame.id)
+        closeEditSheet()
+    }
+
+    /// モーダルの「キャンセル」タップ時、および確定・削除後のクローズ処理
+    func closeEditSheet() {
+        editingFrame = nil
+        isSelectingModeForNewFrame = false
+        hasDuplicateSelectionError = false
+    }
+}

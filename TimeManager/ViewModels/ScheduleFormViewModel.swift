@@ -7,18 +7,16 @@ enum EditScope {
 }
 
 enum ScheduleFormField: Hashable {
+    case category
     case title
     case endTime
-    case preNotifyCount
-    case preNotifyIntervalMinutes
-    case followUpCount
-    case followUpIntervalMinutes
 }
 
-/// FR-03登録・FR-04編集・FR-12自然言語解析呼び出し・FR-18誓いカード生成呼び出し・バリデーション。
+/// FR-03登録・FR-04編集・FR-18誓いカード生成呼び出し・バリデーション。
+/// 2026-08-12：FR-12（自然言語解析）はGemini未接続のモックスタブのまま放置されていたため撤去した
+/// （`naturalLanguageInput`・`parseWithAI()`等。`ScheduleFormView.swift`参照）。
 @MainActor
 final class ScheduleFormViewModel: ObservableObject {
-    @Published var naturalLanguageInput = ""
     @Published var title = ""
     @Published var startTime = ScheduleFormViewModel.defaultStartTime
     @Published var endTime = ScheduleFormViewModel.defaultEndTime
@@ -33,19 +31,20 @@ final class ScheduleFormViewModel: ObservableObject {
     @Published var onceDate = Date()
     @Published var categoryId: String
     @Published var isProtectedTime = false
-    @Published var preNotifyEnabled = true
-    @Published var preNotifyCount = 2
-    @Published var preNotifyIntervalMinutes = 15
-    @Published var followUpEnabled = true
-    @Published var followUpCount = 2
-    @Published var followUpIntervalMinutes = 15
+    /// 事前通知の時刻リスト（開始の何分前か）。2026-08-04改訂：トグル＋回数＋等間隔を廃止し、
+    /// 「＋」ボタンで1件ずつ追加する個別の配列に変更した（空＝事前通知なし）
+    @Published var preNotifyMinutesList: [Int] = []
+    /// フォローアップ通知の時刻リスト（終了の何分後か）。同上
+    @Published var followUpMinutesList: [Int] = []
     @Published var motivationText = ""
 
-    @Published var isParsingNaturalLanguage = false
-    @Published var naturalLanguageErrorMessage: String?
     @Published var validationErrors: [ScheduleFormField: String] = [:]
     @Published var isSaving = false
     @Published var pendingEditScopeSchedule: Schedule?
+    /// FR-04 Step4・ERR-11（2026-07-30追加）：編集対象のドキュメントが同時編集等で
+    /// 既に削除されていた場合にtrueになる。Viewはこれをトリガーにアラートを表示し、
+    /// 確認後に一覧へ戻す
+    @Published var showDocumentNotFoundAlert = false
     @Published private(set) var categories: [Category] = []
 
     let editingSchedule: Schedule?
@@ -74,15 +73,13 @@ final class ScheduleFormViewModel: ObservableObject {
             }
             categoryId = schedule.categoryId
             isProtectedTime = schedule.isProtectedTime
-            preNotifyEnabled = schedule.preNotifyEnabled
-            preNotifyCount = schedule.preNotifyCount ?? 2
-            preNotifyIntervalMinutes = schedule.preNotifyIntervalMinutes ?? 15
-            followUpEnabled = schedule.followUpEnabled
-            followUpCount = schedule.followUpCount ?? 2
-            followUpIntervalMinutes = schedule.followUpIntervalMinutes ?? 15
+            preNotifyMinutesList = schedule.preNotifyMinutesList
+            followUpMinutesList = schedule.followUpMinutesList
             motivationText = schedule.motivationText ?? ""
         } else {
-            categoryId = firestoreService.categories.first?.id ?? ""
+            // 2026-08-01：先頭カテゴリの自動選択をやめ、未選択（空文字）から始める
+            // （ユーザー要望。保存時にvalidate()で未選択エラーとする）
+            categoryId = ""
             onceDate = targetDate
         }
         firestoreService.$categories
@@ -108,52 +105,25 @@ final class ScheduleFormViewModel: ObservableObject {
         endTime = Calendar.current.date(byAdding: .minute, value: 30, to: startTime) ?? endTime
     }
 
-    func parseWithAI() async {
-        guard !naturalLanguageInput.isEmpty else { return }
-        isParsingNaturalLanguage = true
-        naturalLanguageErrorMessage = nil
-        do {
-            let result = try await ScheduleParserService.shared.parse(inputText: naturalLanguageInput)
-            title = result.title
-            startTime = Self.date(fromHHmm: result.startTime)
-            if let endTimeString = result.endTime {
-                endTime = Self.date(fromHHmm: endTimeString)
-            }
-            repeatType = result.repeatType
-            repeatDays = Set(result.repeatDays)
-            if let category = firestoreService.categories.first(where: { $0.name == result.categoryName }) {
-                categoryId = category.id
-            }
-        } catch {
-            naturalLanguageErrorMessage = "AI解析に失敗しました。手動で入力してください"
-        }
-        isParsingNaturalLanguage = false
-    }
-
+    /// 2026-08-01：事前通知・フォローアップ通知の回数・間隔がホイールピッカー入力になったため、
+    /// 0以下・非整数の値が構造上発生しなくなり、count/intervalのバリデーションは不要になった
+    /// （SCR-12 FR-22のホイールピッカー化・ERR-16廃止と同じ理由）。2026-08-04：`preNotifyMinutesList`／
+    /// `followUpMinutesList`も同じくプリセット（5〜60分・5分刻み）からしか値が入らないため、
+    /// この方針は配列化後も変わらず有効
     @discardableResult
     func validate() -> Bool {
         validationErrors.removeAll()
+        if categoryId.isEmpty {
+            validationErrors[.category] = "カテゴリを選択してください"
+        }
         if title.trimmingCharacters(in: .whitespaces).isEmpty {
             validationErrors[.title] = "スケジュール名を入力してください"
+        } else if title.count > 50 {
+            // NF-03：スケジュールタイトルは1〜50文字（2026-07-30：上限チェック未実装だった箇所を追加）
+            validationErrors[.title] = "スケジュール名は50文字以内で入力してください"
         }
         if endTime <= startTime {
             validationErrors[.endTime] = "終了時刻は開始時刻より後に設定してください"
-        }
-        if isProtectedTime && preNotifyEnabled {
-            if preNotifyCount < 1 {
-                validationErrors[.preNotifyCount] = "1以上の数値を入力してください"
-            }
-            if preNotifyIntervalMinutes < 1 {
-                validationErrors[.preNotifyIntervalMinutes] = "1以上の数値を入力してください"
-            }
-        }
-        if isProtectedTime && followUpEnabled {
-            if followUpCount < 1 {
-                validationErrors[.followUpCount] = "1以上の数値を入力してください"
-            }
-            if followUpIntervalMinutes < 1 {
-                validationErrors[.followUpIntervalMinutes] = "1以上の数値を入力してください"
-            }
         }
         return validationErrors.isEmpty
     }
@@ -180,6 +150,7 @@ final class ScheduleFormViewModel: ObservableObject {
         }
 
         isSaving = true
+        var didSucceed = true
 
         // 保存直後にアプリがバックグラウンドに回っても、Firestoreへの書き込みと通知の
         // 再スケジューリングがOSに中断されず完了するよう保護する（2026-07-24。
@@ -201,18 +172,30 @@ final class ScheduleFormViewModel: ObservableObject {
                         )
                     )
                 case .all:
-                    try? await firestoreService.updateSchedule(schedule)
+                    // FR-04 Step4・ERR-11（2026-07-30追加）：同時編集等で対象ドキュメントが
+                    // 既に削除されていた場合はアラートを出し、一覧（Firestoreの実データを
+                    // 反映するリスナー駆動の画面）へ戻す
+                    do {
+                        try await firestoreService.updateSchedule(schedule)
+                    } catch FirestoreServiceError.documentNotFound {
+                        didSucceed = false
+                        await MainActor.run { self.showDocumentNotFoundAlert = true }
+                    } catch {
+                        didSucceed = false
+                    }
                 }
             } else {
                 try? await firestoreService.addSchedule(schedule)
             }
 
-            await NotificationService.shared.rescheduleNotifications(for: schedule, scope: scope)
+            if didSucceed {
+                await NotificationService.shared.rescheduleNotifications(for: schedule, scope: scope)
+            }
         }
 
         isSaving = false
         pendingEditScopeSchedule = nil
-        return true
+        return didSucceed
     }
 
     /// 削除を実行する（編集モードのみ）。SCR-08廃止に伴いScheduleDetailViewから移設した
@@ -246,12 +229,8 @@ final class ScheduleFormViewModel: ObservableObject {
             date: repeatsEnabled ? nil : onceDate.dateKey,
             categoryId: categoryId,
             isProtectedTime: isProtectedTime,
-            preNotifyEnabled: isProtectedTime && preNotifyEnabled,
-            preNotifyCount: (isProtectedTime && preNotifyEnabled) ? preNotifyCount : nil,
-            preNotifyIntervalMinutes: (isProtectedTime && preNotifyEnabled) ? preNotifyIntervalMinutes : nil,
-            followUpEnabled: isProtectedTime && followUpEnabled,
-            followUpCount: (isProtectedTime && followUpEnabled) ? followUpCount : nil,
-            followUpIntervalMinutes: (isProtectedTime && followUpEnabled) ? followUpIntervalMinutes : nil,
+            preNotifyMinutesList: isProtectedTime ? preNotifyMinutesList : [],
+            followUpMinutesList: isProtectedTime ? followUpMinutesList : [],
             motivationText: motivationText.isEmpty ? nil : motivationText,
             pledge: pledge,
             // 編集時は元の作成日時をそのまま引き継ぐ（新規作成時はnilのままFirestore書き込み時に
@@ -277,4 +256,5 @@ final class ScheduleFormViewModel: ObservableObject {
     private static func hhmm(from date: Date) -> String {
         timeFormatter.string(from: date)
     }
+
 }

@@ -10,3 +10,9 @@ GoogleService-Info.plist
 xcuserdata/
 DerivedData/
 *.xcuserstate
+
+# ローカル環境固有（他人の環境では動かない・個人情報を含む）
+buildServer.json
+
+# 個人の事業計画系ドキュメント（非公開）
+time-manager-feasibility-report-20260714.md

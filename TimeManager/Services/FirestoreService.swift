@@ -2,6 +2,13 @@ import Foundation
 import Combine
 import FirebaseFirestore
 
+/// FR-04 Step4・ERR-11（2026-07-30追加。コードレビューでdetailed_design.md 2-3節が定義していた
+/// この型がコードに存在しないことが発覚したため実装した）
+enum FirestoreServiceError: Error {
+    /// 更新・削除対象のドキュメントが存在しない（同時編集等で既に削除されている）
+    case documentNotFound
+}
+
 /// schedules/categories/records/scheduleExceptionsのCRUD共通処理。
 /// FR-01（本実装）でstartListening/stopListening/seedDefaultCategoriesをFirestore接続化。
 /// それ以外のCRUDメソッドは対応FR（FR-03/04/09/10/11/14/15）実装時にFirestore接続化する（インメモリのまま）。
@@ -15,6 +22,10 @@ final class FirestoreService: ObservableObject {
     @Published private(set) var scheduleExceptions: [ScheduleException] = []
     /// FR-19共通ルール#3・NF-04：4コレクションいずれかが`isFromCache`（オフラインキャッシュ由来）の間はtrue
     @Published private(set) var isOffline: Bool = false
+    /// FR-05 Step5・FR-10 Step7・ERR-07（2026-07-30追加。コードレビューで発見：リスナーの
+    /// エラーはログに残るのみでView層に伝播する経路がなかった）。4コレクションいずれかの
+    /// リスナーが（オフラインキャッシュではなく）真のエラーを返した場合にtrueになる
+    @Published private(set) var loadError: Bool = false
 
     private let db = Firestore.firestore()
     private var currentUserId: String?
@@ -27,6 +38,13 @@ final class FirestoreService: ObservableObject {
     private var categoryIsFromCache = false
     private var recordIsFromCache = false
     private var exceptionIsFromCache = false
+
+    // ERR-07（2026-07-30追加）：isOffline（xIsFromCacheの集約）と同じパターンで、
+    // 4コレクションそれぞれのリスナーの真のエラー有無を個別に保持し集約する
+    private var scheduleLoadFailed = false
+    private var categoryLoadFailed = false
+    private var recordLoadFailed = false
+    private var exceptionLoadFailed = false
 
     /// Preview／状態確認用に空データ等の別インスタンスを生成できるようにする
     init(
@@ -49,40 +67,76 @@ final class FirestoreService: ObservableObject {
 
         scheduleListener = userRef.collection("schedules").addSnapshotListener(includeMetadataChanges: true) { [weak self] snapshot, error in
             Self.logListenerError(error, operation: "schedules listener", uid: self?.currentUserId)
-            guard let snapshot else { return }
+            guard let snapshot else {
+                self?.scheduleLoadFailed = true
+                self?.updateLoadErrorState()
+                return
+            }
+            self?.scheduleLoadFailed = false
             self?.schedules = snapshot.documents.compactMap { try? $0.data(as: Schedule.self) }
             self?.scheduleIsFromCache = snapshot.metadata.isFromCache
             self?.updateOfflineState()
+            self?.updateLoadErrorState()
             self?.updateWidgetData()
         }
         categoryListener = userRef.collection("categories").addSnapshotListener(includeMetadataChanges: true) { [weak self] snapshot, error in
             Self.logListenerError(error, operation: "categories listener", uid: self?.currentUserId)
-            guard let snapshot else { return }
+            guard let snapshot else {
+                self?.categoryLoadFailed = true
+                self?.updateLoadErrorState()
+                return
+            }
+            self?.categoryLoadFailed = false
             self?.categories = snapshot.documents.compactMap { try? $0.data(as: Category.self) }
             self?.categoryIsFromCache = snapshot.metadata.isFromCache
             self?.updateOfflineState()
+            self?.updateLoadErrorState()
         }
         recordListener = userRef.collection("records").addSnapshotListener(includeMetadataChanges: true) { [weak self] snapshot, error in
             Self.logListenerError(error, operation: "records listener", uid: self?.currentUserId)
-            guard let snapshot else { return }
+            guard let snapshot else {
+                self?.recordLoadFailed = true
+                self?.updateLoadErrorState()
+                return
+            }
+            self?.recordLoadFailed = false
             self?.records = snapshot.documents.compactMap { try? $0.data(as: Record.self) }
             self?.recordIsFromCache = snapshot.metadata.isFromCache
             self?.updateOfflineState()
+            self?.updateLoadErrorState()
+            // 2026-08-11追加：ウィジェット内での実施記録に対応するため、recordsの変化（アプリ側での
+            // スタート/ストップ含む）もウィジェットへ即座に反映する（従来はschedules/exceptionsの
+            // 変化時にしか更新されず、記録直後にウィジェットを見ると古い状態のままだった）
+            self?.updateWidgetData()
         }
         exceptionListener = userRef.collection("scheduleExceptions").addSnapshotListener(includeMetadataChanges: true) { [weak self] snapshot, error in
             Self.logListenerError(error, operation: "scheduleExceptions listener", uid: self?.currentUserId)
-            guard let snapshot else { return }
+            guard let snapshot else {
+                self?.exceptionLoadFailed = true
+                self?.updateLoadErrorState()
+                return
+            }
+            self?.exceptionLoadFailed = false
             self?.scheduleExceptions = snapshot.documents.compactMap { try? $0.data(as: ScheduleException.self) }
             self?.exceptionIsFromCache = snapshot.metadata.isFromCache
             self?.updateOfflineState()
+            self?.updateLoadErrorState()
             self?.updateWidgetData()
         }
+    }
+
+    /// ERR-07（2026-07-30追加）：CalendarView（FR-05 Step5）・GardenView（FR-10 Step7）の
+    /// 「再読み込み」ボタンから呼ぶ。リスナーを一度解除し、同じuidで再設置する
+    func retryListening() {
+        guard let uid = currentUserId else { return }
+        stopListening()
+        startListening(uid: uid)
     }
 
     /// FR-20：当日分のスケジュールをWidget Extensionへ渡す。schedules/scheduleExceptionsの
     /// いずれかが変化するたびに呼び出す（両方とも`schedules(on:)`の結果に影響するため）
     private func updateWidgetData() {
-        WidgetDataBridge.updateTodaySchedules(schedules(on: Date()))
+        WidgetDataBridge.updateTodaySchedules(schedules(on: Date()), records: records)
     }
 
     /// FR-19共通ルール#5：リスナーのエラーはエラー種別・匿名化uidのみを記録する
@@ -105,6 +159,11 @@ final class FirestoreService: ObservableObject {
         isOffline = scheduleIsFromCache || categoryIsFromCache || recordIsFromCache || exceptionIsFromCache
     }
 
+    /// ERR-07（2026-07-30追加）
+    private func updateLoadErrorState() {
+        loadError = scheduleLoadFailed || categoryLoadFailed || recordLoadFailed || exceptionLoadFailed
+    }
+
     /// サインアウト時にリスナーを解除する
     func stopListening() {
         scheduleListener?.remove()
@@ -125,6 +184,11 @@ final class FirestoreService: ObservableObject {
         recordIsFromCache = false
         exceptionIsFromCache = false
         isOffline = false
+        scheduleLoadFailed = false
+        categoryLoadFailed = false
+        recordLoadFailed = false
+        exceptionLoadFailed = false
+        loadError = false
         WidgetDataBridge.clear()
     }
 
@@ -172,11 +236,16 @@ final class FirestoreService: ObservableObject {
     }
 
     /// FR-04「今後すべて」編集：ドキュメント全体を上書きし、updatedAtを更新する。
-    /// mergeで書き込むことでcreatedAtを消さないようにする（FR-03参照）
+    /// mergeで書き込むことでcreatedAtを消さないようにする（FR-03参照）。
+    /// FR-04 Step4・ERR-11（2026-07-30追加）：`setData(merge:)`は対象ドキュメントが存在しなくても
+    /// 新規作成扱いで成功してしまうため、書き込み前に`getDocument()`で存在を確認し、同時編集等で
+    /// 既に削除されている場合は`.documentNotFound`を投げる
     func updateSchedule(_ schedule: Schedule) async throws {
         guard let uid = currentUserId else { return }
         try await logged("updateSchedule") {
             let ref = db.collection("users").document(uid).collection("schedules").document(schedule.id)
+            let snapshot = try await ref.getDocument()
+            guard snapshot.exists else { throw FirestoreServiceError.documentNotFound }
             try ref.setData(from: schedule, merge: true)
             try await ref.setData(["updatedAt": FieldValue.serverTimestamp()], merge: true)
         }
@@ -232,45 +301,135 @@ final class FirestoreService: ObservableObject {
         return true
     }
 
-    // MARK: - Records（FR-09/FR-15）
+    // MARK: - Records（FR-09。2026-07-29全面改訂：開始・終了2段階記録。旧setRecordを4メソッドに分割）
 
-    /// FR-09 Step2：users/{uid}/records/{scheduleId}_{date} にsetData(merge: true)。
-    /// `completedAt`は`Date`型でFirebase非依存のまま`Record`構造体に持たせているため
-    /// （FirestoreのCodableブリッジが自動でTimestamp⇄Dateを変換する）、読み取りは`Record.self`の
-    /// デコードで行われる。書き込みはサーバータイムスタンプを直接指定する必要があるためマージで付与する。
-    /// statusがdoneに変わった場合はFR-08 Step3・FR-09 Step5の未発火フォローアップ通知キャンセルを呼び出す
-    func setRecord(scheduleId: String, date: String, status: RecordStatus) async throws {
+    /// FR-09 Step1「スタート」：actualStartAtにサーバータイムスタンプ・statusにinProgressを設定する。
+    /// 2026-07-30追加：完了済み（done）の実績をやり直す際にもこのメソッドをそのまま再利用する
+    /// （RecordDetailPanelの「実績を記録し直す」確認後）。そのため`actualEndAt`も明示的に削除し、
+    /// 前回の完了時刻が新しい計測に持ち越されないようにする（Step7「実績のやり直し」参照）
+    func startRecord(scheduleId: String, date: String) async throws {
         guard let uid = currentUserId else { return }
-        try await logged("setRecord") {
+        try await logged("startRecord") {
+            let ref = db.collection("users").document(uid).collection("records").document("\(scheduleId)_\(date)")
+            try await ref.setData([
+                "scheduleId": scheduleId,
+                "date": date,
+                "status": RecordStatus.inProgress.rawValue,
+                "actualStartAt": FieldValue.serverTimestamp(),
+                "actualEndAt": FieldValue.delete()
+            ], merge: true)
+        }
+    }
+
+    /// FR-09 Step4「ストップ」：actualEndAtにサーバータイムスタンプ・statusにdoneを設定する。
+    /// FR-08 Step3・FR-09 Step4の未発火フォローアップ通知キャンセルをここから呼び出す
+    func stopRecord(scheduleId: String, date: String) async throws {
+        guard let uid = currentUserId else { return }
+        try await logged("stopRecord") {
+            let ref = db.collection("users").document(uid).collection("records").document("\(scheduleId)_\(date)")
+            try await ref.setData([
+                "scheduleId": scheduleId,
+                "date": date,
+                "status": RecordStatus.done.rawValue,
+                "actualEndAt": FieldValue.serverTimestamp()
+            ], merge: true)
+        }
+        await NotificationService.shared.cancelFollowUpNotifications(scheduleId: scheduleId, date: date)
+    }
+
+    /// FR-09 Step3「キャンセル」（進行中→未着手）：actualStartAtを削除しstatusをnotStartedに戻す
+    func cancelRecord(scheduleId: String, date: String) async throws {
+        guard let uid = currentUserId else { return }
+        try await logged("cancelRecord") {
+            let ref = db.collection("users").document(uid).collection("records").document("\(scheduleId)_\(date)")
+            try await ref.setData([
+                "scheduleId": scheduleId,
+                "date": date,
+                "status": RecordStatus.notStarted.rawValue,
+                "actualStartAt": FieldValue.delete()
+            ], merge: true)
+        }
+    }
+
+    /// FR-20拡張（2026-08-11新設）：ウィジェットで記録した開始・終了時刻を、実際にタップされた
+    /// 時刻のままFirestoreへ反映する。`startRecord`/`stopRecord`は`FieldValue.serverTimestamp()`で
+    /// 「呼び出し時点」を記録するため、ウィジェットでタップしてからアプリを開くまで時間が空く
+    /// ケースにそのまま使うと、実際にタップした時刻ではなく同期処理を実行した時刻が記録されてしまう
+    /// （`Record.delayMinutes`の計算が狂う）。そのため`FieldValue.serverTimestamp()`を使わず、
+    /// `WidgetPendingRecord`が保持する実際のタップ時刻をそのまま書き込む
+    func reconcileWidgetRecord(scheduleId: String, date: String, actualStartAt: Date, actualEndAt: Date?) async throws {
+        guard let uid = currentUserId else { return }
+        try await logged("reconcileWidgetRecord") {
             let ref = db.collection("users").document(uid).collection("records").document("\(scheduleId)_\(date)")
             var data: [String: Any] = [
                 "scheduleId": scheduleId,
                 "date": date,
-                "status": status.rawValue
+                "actualStartAt": actualStartAt
             ]
-            data["completedAt"] = status == .done ? FieldValue.serverTimestamp() : FieldValue.delete()
+            if let actualEndAt {
+                data["status"] = RecordStatus.done.rawValue
+                data["actualEndAt"] = actualEndAt
+            } else {
+                data["status"] = RecordStatus.inProgress.rawValue
+            }
             try await ref.setData(data, merge: true)
         }
-        if status == .done {
+        if actualEndAt != nil {
             await NotificationService.shared.cancelFollowUpNotifications(scheduleId: scheduleId, date: date)
         }
     }
 
-    func setExcuse(scheduleId: String, date: String, reason: ExcuseReason, reasonNote: String?) {
-        upsertRecord(scheduleId: scheduleId, date: date) { record in
-            record.reason = reason
-            record.reasonNote = reasonNote
+    /// FR-15 Step4：reason/reasonNoteをmergeする。2026-07-30（コードレビューで発見・修正）：
+    /// 以前はローカルの`records`配列を直接書き換えるだけでFirestoreへ書き込んでおらず、次回の
+    /// スナップショット反映でこのローカル変更が消える実装ドリフトがあった（detailed_design.md
+    /// 2-3節で既に指摘済み）。他のRecord系メソッド（startRecord等）と同じ`setData(merge:)`
+    /// パターンに揃えた
+    ///
+    /// ⚠️ 2026-08-12バグ修正：一度も`startRecord`が呼ばれていない（スケジュールに全く着手して
+    /// いない）対象にこのメソッドを呼ぶと、対象のFirestoreドキュメントがまだ存在しないため
+    /// `setData(merge:)`が`status`フィールドを持たない新規ドキュメントを作成していた。`Record`
+    /// （Models/Record.swift）の`status`は非Optionalのため、`recordListener`のスナップショット
+    /// デコード（`try? $0.data(as: Record.self)`）がこのドキュメントに対して失敗し、`records`
+    /// 配列から静かに除外される。結果、`unrecordedFollowUpTargets`が`existing`をnilのまま扱い、
+    /// 一度言い訳を記録してもアプリ再起動のたびに同じ対象が再び言い訳登録画面に表示される
+    /// 不具合になっていた（ユーザー報告により発覚）。既存レコードがあればその`status`を維持し、
+    /// 存在しない場合のみ`.notStarted`を明示的に書き込むことで解消する
+    func setExcuse(scheduleId: String, date: String, reason: ExcuseReason, reasonNote: String?) async throws {
+        guard let uid = currentUserId else { return }
+        try await logged("setExcuse") {
+            let ref = db.collection("users").document(uid).collection("records").document("\(scheduleId)_\(date)")
+            var data: [String: Any] = [
+                "scheduleId": scheduleId,
+                "date": date,
+                "reason": reason.rawValue,
+                "status": (record(scheduleId: scheduleId, date: date)?.status ?? .notStarted).rawValue
+            ]
+            if let reasonNote {
+                data["reasonNote"] = reasonNote
+            }
+            try await ref.setData(data, merge: true)
         }
     }
 
-    private func upsertRecord(scheduleId: String, date: String, mutate: (inout Record) -> Void) {
-        if let index = records.firstIndex(where: { $0.scheduleId == scheduleId && $0.date == date }) {
-            mutate(&records[index])
-        } else {
-            var newRecord = Record(scheduleId: scheduleId, date: date, status: .notDone, reason: nil, reasonNote: nil, completedAt: nil)
-            mutate(&newRecord)
-            records.append(newRecord)
+    /// FR-15 Step1（2026-07-30追加。既存の欠落を発見し実装）：前日以前で`followUpMinutesList`が
+    /// 空でないスケジュールのうち、対象日のrecordがstatus!=done・reason未記録の(scheduleId, date)組を抽出する
+    /// （2026-08-04：followUpEnabled廃止に伴い条件変更）。
+    /// 遡る範囲はFR-06〜08の通知スケジューリング窓（7日）に合わせる（2026-07-22決定・progress.md
+    /// 参照。アプリを7日以上起動しなかった場合はその間フォローアップ通知自体届いていないため、
+    /// 遡及もそれ以上は不要と判断）
+    func unrecordedFollowUpTargets(asOf date: Date) -> [(scheduleId: String, date: String)] {
+        let calendar = Calendar.current
+        var targets: [(scheduleId: String, date: String)] = []
+        for daysAgo in 1...7 {
+            guard let day = calendar.date(byAdding: .day, value: -daysAgo, to: date) else { continue }
+            let dateKey = day.dateKey
+            for schedule in schedules(on: day) where !schedule.followUpMinutesList.isEmpty {
+                let existing = records.first { $0.scheduleId == schedule.id && $0.date == dateKey }
+                guard existing?.status != .done, existing?.reason == nil else { continue }
+                targets.append((scheduleId: schedule.id, date: dateKey))
+            }
         }
+        return targets
     }
 
     func record(scheduleId: String, date: String) -> Record? {
@@ -325,12 +484,8 @@ final class FirestoreService: ObservableObject {
             "repeatDays": schedule.repeatDays.map(\.rawValue).joined(separator: ","),
             "categoryId": schedule.categoryId,
             "isProtectedTime": schedule.isProtectedTime ? "true" : "false",
-            "preNotifyEnabled": schedule.preNotifyEnabled ? "true" : "false",
-            "preNotifyCount": schedule.preNotifyCount.map(String.init) ?? "",
-            "preNotifyIntervalMinutes": schedule.preNotifyIntervalMinutes.map(String.init) ?? "",
-            "followUpEnabled": schedule.followUpEnabled ? "true" : "false",
-            "followUpCount": schedule.followUpCount.map(String.init) ?? "",
-            "followUpIntervalMinutes": schedule.followUpIntervalMinutes.map(String.init) ?? "",
+            "preNotifyMinutesList": schedule.preNotifyMinutesList.map(String.init).joined(separator: ","),
+            "followUpMinutesList": schedule.followUpMinutesList.map(String.init).joined(separator: ","),
             "motivationText": schedule.motivationText ?? ""
         ]
     }
@@ -349,12 +504,12 @@ final class FirestoreService: ObservableObject {
         }
         if let categoryId = overrideFields["categoryId"] { result.categoryId = categoryId }
         if let raw = overrideFields["isProtectedTime"] { result.isProtectedTime = (raw == "true") }
-        if let raw = overrideFields["preNotifyEnabled"] { result.preNotifyEnabled = (raw == "true") }
-        if let raw = overrideFields["preNotifyCount"] { result.preNotifyCount = Int(raw) }
-        if let raw = overrideFields["preNotifyIntervalMinutes"] { result.preNotifyIntervalMinutes = Int(raw) }
-        if let raw = overrideFields["followUpEnabled"] { result.followUpEnabled = (raw == "true") }
-        if let raw = overrideFields["followUpCount"] { result.followUpCount = Int(raw) }
-        if let raw = overrideFields["followUpIntervalMinutes"] { result.followUpIntervalMinutes = Int(raw) }
+        if let raw = overrideFields["preNotifyMinutesList"] {
+            result.preNotifyMinutesList = raw.split(separator: ",").compactMap { Int($0) }
+        }
+        if let raw = overrideFields["followUpMinutesList"] {
+            result.followUpMinutesList = raw.split(separator: ",").compactMap { Int($0) }
+        }
         if let raw = overrideFields["motivationText"] { result.motivationText = raw.isEmpty ? nil : raw }
         return result
     }

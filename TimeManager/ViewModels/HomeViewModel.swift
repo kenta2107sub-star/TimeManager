@@ -9,7 +9,7 @@ final class HomeViewModel: ObservableObject {
     @Published private(set) var isOffline: Bool = false
     /// ERR-13：通知許可が`.denied`の場合にtrue（FR-19共通ルール#6）
     @Published private(set) var notificationPermissionDenied: Bool = false
-    /// 今日の「誓いの時間」がすべて完了になった瞬間（今回初めてになった時）に増える値。
+    /// 今日の「約束の時間」がすべて完了になった瞬間（今回初めてになった時）に増える値。
     /// Viewはこれが変わるたびに、挿絵の中の3D花に一瞬だけの変化（全達成の演出）を再生する
     /// （2026-07-24の3D拡張・5回目。単調増加のカウンタにすることで、`Bool`と違い
     /// 「Viewが表示し終えたらfalseに戻す」ようなリセット処理が要らない）
@@ -44,60 +44,94 @@ final class HomeViewModel: ObservableObject {
     }
 
     func status(for schedule: Schedule) -> RecordStatus {
-        todayStatuses[schedule.id] ?? .notDone
+        todayStatuses[schedule.id] ?? .notStarted
     }
 
-    /// 今日の「誓いの時間」の達成率（%）。誓いの時間が1件もない日は`nil`（見出しの円相リングで使用。
-    /// 済マークは誓いの時間にしか付けられないため、分母は誓いの時間の件数のみとする。2026-07-22追加）
+    /// 今日の「約束の時間」の達成率（%）。約束の時間が1件もない日は`nil`（見出しの円相リングで使用。
+    /// 済マークは約束の時間にしか付けられないため、分母は約束の時間の件数のみとする。2026-07-22追加）
     var protectedTodayRate: Int? {
         guard protectedTotalCount > 0 else { return nil }
         return Int((Double(protectedDoneCount) / Double(protectedTotalCount) * 100).rounded())
     }
 
-    /// 見出しの分数表示（例：2/3）・挿絵の花の数に使う、今日の「誓いの時間」の達成件数（2026-07-22追加）
+    /// 見出しの分数表示（例：2/3）・挿絵の花の数に使う、今日の「約束の時間」の達成件数（2026-07-22追加）
     var protectedDoneCount: Int {
         todaySchedules.filter { $0.isProtectedTime && status(for: $0) == .done }.count
     }
 
-    /// 今日の「誓いの時間」の総数（2026-07-22追加）
+    /// 今日の「約束の時間」の総数（2026-07-22追加）
     var protectedTotalCount: Int {
         todaySchedules.filter { $0.isProtectedTime }.count
     }
 
     /// 済マークを押した直後にアプリをバックグラウンドに回すと、Firestoreへの書き込みと
-    /// フォローアップ通知の取り消し（`setRecord`内から呼ばれる）がOSに中断され、
-    /// 完了済みなのにフォローアップ通知が届く不具合があった（2026-07-24発見）。
-    /// `BackgroundTaskRunner`でOSに完了までの猶予をもらい、この非同期処理を確実に完了させる
-    func toggleStatus(for schedule: Schedule) {
-        let next: RecordStatus = status(for: schedule) == .done ? .notDone : .done
-        BackgroundTaskRunner.run(name: "toggleStatus") { [firestoreService] in
-            try? await firestoreService.setRecord(scheduleId: schedule.id, date: Date().dateKey, status: next)
+    /// フォローアップ通知の取り消しがOSに中断され、完了済みなのにフォローアップ通知が届く
+    /// 不具合があった（2026-07-24発見）。`BackgroundTaskRunner`でOSに完了までの猶予をもらい、
+    /// この非同期処理を確実に完了させる（2026-07-29：開始・終了2段階記録の4操作に対応）
+    /// 2026-08-12改訂：Firestore書き込み後、対応するLive Activity（FR-13。「約束の時間」のみ）が
+    /// あれば即座に同期する。以前はここから`LiveActivityService`を一切呼んでおらず、次回の
+    /// フォアグラウンド復帰（`RootView.onForegroundActive()`のreconcile）まで反映されなかった。
+    /// 特に完了済みの実績を「記録し直す」操作（`onStart`をそのまま再利用）で、この同期が無いと
+    /// Live Activityが完了表示のまま取り残される不具合があった（ユーザー報告により発覚）。
+    ///
+    /// ⚠️ 2026-08-12・2回目のバグ修正：アプリ側（本メソッド）でスタートした記録をLive Activity
+    /// 自身のストップボタンで止めても、Firestoreに反映されない不具合が発覚した。原因は
+    /// `StopLiveActivityRecordIntent`が`WidgetRecordStore.markStop(...)`経由でFirestoreへの
+    /// 反映をキューイングする設計だが、`markStop`は「対応する`upsertStart`済みの一時保存がある
+    /// 場合のみ」動作する仕様のため（`WidgetRecordStore`参照）、アプリ側から直接Firestoreへ書き
+    /// 込むだけの本メソッドでは一時保存が作られず、Live Activity側のストップが常に空振りしていた。
+    /// `startRecord`で`WidgetRecordStore.upsertStart`も呼び、`stopRecord`/`cancelRecord`では
+    /// アプリ側で完結したことを示すため同じキーを消去するよう修正した
+    func startRecord(for schedule: Schedule) {
+        BackgroundTaskRunner.run(name: "startRecord") { [firestoreService] in
+            let now = Date()
+            WidgetRecordStore.upsertStart(scheduleId: schedule.id, dateKey: now.dateKey, at: now)
+            try? await firestoreService.startRecord(scheduleId: schedule.id, date: now.dateKey)
+            await LiveActivityService.shared.syncAfterRecordChange(for: schedule)
         }
     }
 
-    /// 済マークの左に表示する遅れ時間の状態（2026-07-24追加。SCR-03参照）
-    enum DelayBadge: Equatable {
-        case late(minutes: Int)
-        case early
-
-        var text: String {
-            switch self {
-            case .late(let minutes): return "\(minutes)分遅れ"
-            case .early: return "早め！"
-            }
+    func stopRecord(for schedule: Schedule) {
+        BackgroundTaskRunner.run(name: "stopRecord") { [firestoreService] in
+            let dateKey = Date().dateKey
+            try? await firestoreService.stopRecord(scheduleId: schedule.id, date: dateKey)
+            WidgetRecordStore.remove(scheduleId: schedule.id, dateKey: dateKey)
+            await LiveActivityService.shared.syncAfterRecordChange(for: schedule)
         }
     }
 
-    /// 未実施、または`completedAt`が未取得の場合は`nil`（何も表示しない）
-    func delayBadge(for schedule: Schedule) -> DelayBadge? {
-        guard status(for: schedule) == .done,
-              let completedAt = firestoreService.record(scheduleId: schedule.id, date: Date().dateKey)?.completedAt,
-              let startDate = Self.combine(date: Date(), timeString: schedule.startTime, calendar: Calendar.current)
+    func cancelRecord(for schedule: Schedule) {
+        BackgroundTaskRunner.run(name: "cancelRecord") { [firestoreService] in
+            let dateKey = Date().dateKey
+            try? await firestoreService.cancelRecord(scheduleId: schedule.id, date: dateKey)
+            WidgetRecordStore.remove(scheduleId: schedule.id, dateKey: dateKey)
+            await LiveActivityService.shared.syncAfterRecordChange(for: schedule)
+        }
+    }
+
+    /// RecordDetailPanel（HomeView）がストップウォッチ表示に使う、今日のactualStartAt
+    func actualStartAt(for schedule: Schedule) -> Date? {
+        firestoreService.record(scheduleId: schedule.id, date: Date().dateKey)?.actualStartAt
+    }
+
+    /// RecordDetailPanelが実際の終了時刻表示に使う
+    func actualEndAt(for schedule: Schedule) -> Date? {
+        firestoreService.record(scheduleId: schedule.id, date: Date().dateKey)?.actualEndAt
+    }
+
+    /// 予定の終了時刻（Date）。ストップウォッチの色替え判定にViewが使う
+    func scheduledEndDate(for schedule: Schedule) -> Date? {
+        Self.combine(date: Date(), timeString: schedule.endTime, calendar: .current)
+    }
+
+    /// 完了済みの行に表示する遅れ時間の文言。「遅れなし」または「N分の遅れ」（2026-07-29：
+    /// 旧DelayBadge「早め！」表記を廃止しFR-09 Step5の文言に統一）。未完了・過去データ
+    /// （actualStartAt/actualEndAtを持たない旧completedAt方式の記録）の場合はnil
+    func delayText(for schedule: Schedule) -> String? {
+        guard let record = firestoreService.record(scheduleId: schedule.id, date: Date().dateKey),
+              let minutes = record.delayMinutes(scheduleStartTime: schedule.startTime, scheduleEndTime: schedule.endTime)
         else { return nil }
-
-        let minutes = completedAt.timeIntervalSince(startDate) / 60
-        guard minutes > 0 else { return .early }
-        return .late(minutes: Int(minutes.rounded()))
+        return minutes > 0 ? "\(minutes)分の遅れ" : "遅れなし"
     }
 
     private static func combine(date: Date, timeString: String, calendar: Calendar) -> Date? {
@@ -112,11 +146,11 @@ final class HomeViewModel: ObservableObject {
         todaySchedules = firestoreService.schedules(on: today)
         var statuses: [String: RecordStatus] = [:]
         for schedule in todaySchedules {
-            statuses[schedule.id] = records.first { $0.scheduleId == schedule.id && $0.date == todayKey }?.status ?? .notDone
+            statuses[schedule.id] = records.first { $0.scheduleId == schedule.id && $0.date == todayKey }?.status ?? .notStarted
         }
         todayStatuses = statuses
 
-        // 「誓いの時間」がすべて完了になった瞬間（今回初めてtrueになった時）だけ演出する
+        // 「約束の時間」がすべて完了になった瞬間（今回初めてtrueになった時）だけ演出する
         let protectedSchedules = todaySchedules.filter { $0.isProtectedTime }
         let isAllProtectedDone = !protectedSchedules.isEmpty
             && protectedSchedules.allSatisfy { statuses[$0.id] == .done }

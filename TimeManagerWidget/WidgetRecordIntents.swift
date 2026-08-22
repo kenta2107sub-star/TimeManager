@@ -1,0 +1,57 @@
+import AppIntents
+import WidgetKit
+
+/// FR-20拡張（2026-08-11新設）：ウィジェット内のスタート/ストップボタン用`AppIntent`。
+/// インタラクティブウィジェットの`Button(intent:)`はiOS17以降のAPIのため、この機能全体をiOS17限定
+/// にする（アプリ全体の対応OSは16.2のまま変更しない。requirements.md FR-20参照）。
+///
+/// Firestoreへは直接書き込まない（Apple Developer Forums #740284等で、ウィジェットの
+/// `AppIntent.perform()`からのネットワークリクエストは本番環境で届かないことがあると複数
+/// 報告されているため）。実際にタップされた時刻をApp Group共有領域（`WidgetRecordStore`）へ
+/// 即座に保存し、ウィジェットの表示だけを即時更新する。Firestoreへの実際の反映は、メインアプリを
+/// 次に開いた時に`WidgetRecordSyncService`が行う。
+@available(iOS 17.0, *)
+struct StartWidgetRecordIntent: AppIntent {
+    static var title: LocalizedStringResource = "記録を開始"
+
+    @Parameter(title: "scheduleId")
+    var scheduleId: String
+    @Parameter(title: "dateKey")
+    var dateKey: String
+
+    init() {}
+
+    init(scheduleId: String, dateKey: String) {
+        self.scheduleId = scheduleId
+        self.dateKey = dateKey
+    }
+
+    func perform() async throws -> some IntentResult {
+        WidgetRecordStore.upsertStart(scheduleId: scheduleId, dateKey: dateKey, at: Date())
+        WidgetCenter.shared.reloadTimelines(ofKind: WidgetSharedStorage.widgetKind)
+        return .result()
+    }
+}
+
+@available(iOS 17.0, *)
+struct StopWidgetRecordIntent: AppIntent {
+    static var title: LocalizedStringResource = "記録を終了"
+
+    @Parameter(title: "scheduleId")
+    var scheduleId: String
+    @Parameter(title: "dateKey")
+    var dateKey: String
+
+    init() {}
+
+    init(scheduleId: String, dateKey: String) {
+        self.scheduleId = scheduleId
+        self.dateKey = dateKey
+    }
+
+    func perform() async throws -> some IntentResult {
+        WidgetRecordStore.markStop(scheduleId: scheduleId, dateKey: dateKey, at: Date())
+        WidgetCenter.shared.reloadTimelines(ofKind: WidgetSharedStorage.widgetKind)
+        return .result()
+    }
+}

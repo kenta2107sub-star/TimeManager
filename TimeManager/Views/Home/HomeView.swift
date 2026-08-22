@@ -1,8 +1,8 @@
 import SwiftUI
 
 /// SCR-03 ホーム画面（FR-04一覧・FR-09実施記録・FR-14ストリーク表示）。タブバーの起点画面。
-/// デザイン：「絵日記帳」— 今の空の挿絵をマスキングテープで貼り、一日を時間帯色の糸で綴じ、
-/// 果たした予定には朱印「済」を捺す（捺すと色の粒が弾ける）。
+/// デザイン：「絵日記帳」— 今の空の挿絵をマスキングテープで貼り、行は完了すると遅れ状況の
+/// バッジに切り替わる（2026-07-30：朱印「済」演出は廃止。ユーザー要望）。
 struct HomeView: View {
     @StateObject private var viewModel: HomeViewModel
     @State private var showScheduleForm = false
@@ -15,10 +15,24 @@ struct HomeView: View {
         _viewModel = StateObject(wrappedValue: viewModel ?? HomeViewModel())
     }
 
-    private static let dateFormatter: DateFormatter = {
+    /// 2026-07-30改訂：日付の見せ方を「日」を大きく・「月」「曜日」を添える形に分割した
+    /// （単調な1行表示から、日記の見出しらしい強弱のあるレイアウトへ変更。ユーザー要望）
+    private static let dayFormatter: DateFormatter = {
         let formatter = DateFormatter()
         formatter.locale = Locale(identifier: "ja_JP")
-        formatter.dateFormat = "M月d日 EEEE"
+        formatter.dateFormat = "d"
+        return formatter
+    }()
+    private static let monthFormatter: DateFormatter = {
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "ja_JP")
+        formatter.dateFormat = "M月"
+        return formatter
+    }()
+    private static let weekdayFormatter: DateFormatter = {
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "ja_JP")
+        formatter.dateFormat = "EEEE"
         return formatter
     }()
 
@@ -64,7 +78,8 @@ struct HomeView: View {
                 header
                     .padding(.bottom, 20)
 
-                // 2026-07-24デザイン刷新：1件＝1枚の白いカードにし、一日の糸はカードの左脇に通す
+                // 2026-07-24デザイン刷新：1件＝1枚の白いカードに。2026-07-30：カード左脇の
+                // 「一日の糸」（時間帯色のグラデーション線）はユーザー要望により廃止した
                 VStack(spacing: 10) {
                     // 行は上から順に「日記が書き込まれる」ように時間差で現れる
                     ForEach(Array(viewModel.todaySchedules.enumerated()), id: \.element.id) { index, schedule in
@@ -72,8 +87,13 @@ struct HomeView: View {
                             schedule: schedule,
                             category: viewModel.category(for: schedule),
                             status: viewModel.status(for: schedule),
-                            delayBadge: viewModel.delayBadge(for: schedule),
-                            onToggle: { viewModel.toggleStatus(for: schedule) }
+                            actualStartAt: viewModel.actualStartAt(for: schedule),
+                            actualEndAt: viewModel.actualEndAt(for: schedule),
+                            scheduledEndDate: viewModel.scheduledEndDate(for: schedule),
+                            delayText: viewModel.delayText(for: schedule),
+                            onStart: { viewModel.startRecord(for: schedule) },
+                            onStop: { viewModel.stopRecord(for: schedule) },
+                            onCancel: { viewModel.cancelRecord(for: schedule) }
                         )
                         .softCard()
                         .opacity(pageAppeared ? 1 : 0)
@@ -85,22 +105,6 @@ struct HomeView: View {
                             value: pageAppeared
                         )
                     }
-                }
-                // 一日の糸：朝焼け→昼空→夕暮れ→夜へと色が移ろう縦の糸。
-                // カードの中を通すと白い面に隠れてしまうため、カードの左脇に寄せて通す
-                .padding(.leading, 16)
-                .background(alignment: .leading) {
-                    Capsule()
-                        .fill(
-                            LinearGradient(
-                                colors: [.appDawn, .appDay, .appDusk, .appNight],
-                                startPoint: .top,
-                                endPoint: .bottom
-                            )
-                        )
-                        .frame(width: 3)
-                        .padding(.vertical, 10)
-                        .offset(x: 4)
                 }
             }
             .padding(.horizontal, 20)
@@ -117,36 +121,20 @@ struct HomeView: View {
 
     private var header: some View {
         VStack(alignment: .leading, spacing: 10) {
-            // 件数表示は廃止し、日付とリングを横並びで画面中央に配置する（2026-07-22変更）
-            HStack(spacing: 14) {
-                Text(Self.dateFormatter.string(from: Date()))
-                    .font(.appFont(.title, weight: .bold))
-                    .foregroundStyle(Color.appInk)
-
-                // 誓いの時間の達成率を円相リングで示す（誓いの時間がない日は「-」）。
-                // 達成のたびに新しく描き直されるよう、値そのものをidにする
-                EnsoRateView(rate: viewModel.protectedTodayRate, diameter: 56)
-                    .id(viewModel.protectedTodayRate ?? -1)
-                    .accessibilityElement(children: .ignore)
-                    .accessibilityLabel(viewModel.protectedTodayRate.map { "誓いの時間の達成率\($0)パーセント" } ?? "誓いの時間はまだありません")
-            }
-            .frame(maxWidth: .infinity, alignment: .center)
-            .padding(.top, 14)
-            .padding(.bottom, 8)
-
-            // 今の空を貼った挿絵。「済」マークが付くごとに丘に3Dの花が1輪ずつ咲いていく
-            // （2026-07-22追加。2026-07-24の3D拡張・5回目で2Dの花から3D化し、`SkyScene`本体の
-            // 花描画（`bloomCount`）は削除した。代わりに`IllustrationBloomOverlay`を重ねる）
+            // 2026-08-01改訂：完了ごとに花が咲く演出（`IllustrationBloomOverlay`）を一旦廃止し、
+            // 独立していた日付欄（旧「巨大な数字＋縦アクセントバー」ブロック）を挿絵の中に統合した
+            // （ユーザー要望。花の演出は再検討まで保留のため`IllustrationBloomOverlay.swift`自体は
+            // 削除しない）
+            // 2026-08-01・4回目の追記：`dateOverlay`を`SkyScene`と同じZStack内（＝`TapedPicture`が
+            // 貼り絵演出のために掛けている`rotationEffect`の内側）に置いていたため、日付欄も挿絵ごと
+            // 斜めに傾いて見えていた（「斜めになっているので横並びにしてほしい」との指摘）。
+            // `TapedPicture`の外側に`overlay`として重ねる形に変更し、挿絵は傾いたまま日付欄だけ
+            // 水平を保つようにした
             TapedPicture(tapeColor: currentPhase.shapeColor) {
-                ZStack {
-                    SkyScene(phase: currentPhase)
-                    IllustrationBloomOverlay(
-                        bloomCount: viewModel.protectedDoneCount,
-                        achievementFlourishToken: viewModel.achievementFlourishToken
-                    )
-                }
-                .frame(height: 104)
+                SkyScene(phase: currentPhase)
             }
+            .frame(height: 104)
+            .overlay { dateOverlay }
             .padding(.top, 8)
             .padding(.bottom, 6)
 
@@ -155,6 +143,63 @@ struct HomeView: View {
                 .trim(from: 0, to: underlineProgress)
                 .stroke(Color.appInkFaint, style: StrokeStyle(lineWidth: 1.2, lineCap: .round))
                 .frame(height: 4)
+        }
+    }
+
+    /// 挿絵（`SkyScene`）の中央に重ねる日付欄（2026-08-01新設。2026-08-01・4回目の追記：
+    /// ①`TapedPicture`の傾きの影響を受けないよう挿絵の外側に重ねる構成に変更（`header`参照）、
+    /// ②日付と月/曜日の間の仕切り線（`Capsule`）を復活、③土曜日は青系・日曜日は赤系に曜日の
+    /// 文字色を変える（それ以外の曜日は白のまま）。
+    /// - 台紙：うっすら透ける白（0.16opacity）の角丸（3回目で追加した実験的な構成のまま）
+    /// - 日付の数字：`currentPhase.shapeColor`（時間帯の差し色。3回目で「元の色」に戻したまま）
+    ///
+    /// 2026-08-04・5回目の追記：4回目の対策（挿絵の傾きの外側に配置）を実機で確認しても
+    /// まだ「斜めに見える」との指摘。真の原因は`rotationEffect`ではなく、`HStack`の
+    /// `.firstTextBaseline`揃えだったと判明：「4」（`.largeTitle`、約34pt）と「8月／火曜日」の
+    /// 2行スタック（`.footnote`＋`.caption2`、13pt前後）の文字サイズ差が大きく、両者の
+    /// ベースラインを揃えると「4」の上端だけが大きく突き出た非対称な台形状のシルエットになり、
+    /// これが背後の挿絵自体の傾きと重なって余計に「斜め」に見えていた（挿絵の傾きが直接
+    /// 台紙に伝わっていたわけではない）。`.firstTextBaseline`→`.center`に変更し、「4」と
+    /// 「月／曜日」ブロックの中心を横一直線に揃えることで解消した
+    private var dateOverlay: some View {
+        HStack(alignment: .center, spacing: 10) {
+            Text(Self.dayFormatter.string(from: Date()))
+                .font(.appFont(.largeTitle, weight: .black))
+                .tracking(-1.5)
+                .foregroundStyle(currentPhase.shapeColor)
+
+            Capsule()
+                .fill(Color.white.opacity(0.7))
+                .frame(width: 2.5, height: 26)
+
+            VStack(alignment: .leading, spacing: 2) {
+                Text(Self.monthFormatter.string(from: Date()))
+                    .font(.appFont(.footnote, weight: .bold))
+                    .foregroundStyle(.white)
+                Text(Self.weekdayFormatter.string(from: Date()))
+                    .font(.appFont(.caption2, weight: .bold))
+                    .tracking(2)
+                    .foregroundStyle(weekdayAccentColor)
+            }
+        }
+        .padding(.horizontal, 18)
+        .padding(.vertical, 10)
+        .background(
+            RoundedRectangle(cornerRadius: 14, style: .continuous)
+                .fill(Color.white.opacity(0.16))
+        )
+        .shadow(color: .black.opacity(0.25), radius: 4, y: 1)
+        .accessibilityElement(children: .combine)
+    }
+
+    /// 曜日文字の色（2026-08-01・4回目追加）。土曜＝青系（`appDayText`）、日曜＝赤系
+    /// （`appDuskText`。既存パレットに純粋な赤トークンがないため最も近いコーラル系を採用）、
+    /// それ以外は白のまま
+    private var weekdayAccentColor: Color {
+        switch Calendar.current.component(.weekday, from: Date()) {
+        case 1: return Color.appDuskText
+        case 7: return Color.appDayText
+        default: return .white
         }
     }
 
@@ -199,9 +244,9 @@ struct HomeView: View {
     }
 
     /// 2026-07-24の3D拡張・3回目：晴れ・曇り・点線の＋マークだった2Dイラストを廃止し、
-    /// ミニ3D庭（芝＋じょうろ）に置き換えた。カード全体をタップすると「予定を追加する」操作になる
-    /// （FABと同じ導線）。2026-07-27：庭の上空に浮かべていた3Dの「＋」マークは撤回し、
-    /// 案内文は画面上部に配置し直した（ユーザー指摘を反映）。
+    /// ミニ3D庭（芝＋じょうろ）に置き換えていたが、2026-08-01：ユーザー要望により3D表現を撤去し
+    /// 元の2Dイラスト（`EmptyScheduleIllustration`。SCR-05カレンダー画面の空状態と共通）に戻した。
+    /// カード全体をタップすると「予定を追加する」操作になる（FABと同じ導線）。
     private var emptyState: some View {
         VStack(spacing: DesignTokens.spacingM) {
             Text("本日の予定はまだありません。＋から追加しましょう")
@@ -216,9 +261,7 @@ struct HomeView: View {
                 Haptics.impact()
                 showScheduleForm = true
             } label: {
-                EmptyGardenSceneView()
-                    // 2026-07-24（続報）：ユーザー指摘「もっと大きく」を受け、200×190から拡大
-                    .frame(width: 280, height: 266)
+                EmptyScheduleIllustration(size: 180)
             }
             .buttonStyle(.plain)
             .accessibilityLabel("新規追加")
@@ -236,61 +279,75 @@ private struct JournalEntryRow: View {
     let schedule: Schedule
     let category: Category?
     let status: RecordStatus
-    /// 済マークの左に表示する遅れ時間の状態（2026-07-24追加。`nil`なら非表示）
-    let delayBadge: HomeViewModel.DelayBadge?
-    let onToggle: () -> Void
+    /// 実際の開始・終了時刻とストップウォッチの色替え判定・遅れ文言（2026-07-29：
+    /// 開始・終了2段階記録への全面改訂に伴いdelayBadgeから置き換え）
+    let actualStartAt: Date?
+    let actualEndAt: Date?
+    let scheduledEndDate: Date?
+    let delayText: String?
+    let onStart: () -> Void
+    let onStop: () -> Void
+    let onCancel: () -> Void
 
     private var isDone: Bool { status == .done }
+    private var isExpanded: Bool { status != .notStarted }
     private var phase: DayPhase { DayPhase.from(timeString: schedule.startTime) }
 
     var body: some View {
-        HStack(alignment: .center, spacing: 12) {
-            VStack(alignment: .trailing, spacing: 2) {
-                Text(schedule.startTime)
-                    .font(.appFont(.title3).monospacedDigit())
-                    .foregroundStyle(phase.textColor)
-                Text(schedule.endTime)
-                    .font(.appFont(.footnote, weight: .regular).monospacedDigit())
-                    .foregroundStyle(Color.appInkMuted)
-            }
-            .frame(width: 58, alignment: .trailing)
-            .opacity(isDone ? 0.55 : 1)
-
-            // 糸の上に座る時間帯アイコン（朝焼け・昼空・夕暮れ・夜）
-            Image(systemName: phase.symbolName)
-                .font(.system(size: 11))
-                .foregroundStyle(phase.shapeColor)
-                .frame(width: 22, height: 22)
-                .background(Circle().fill(Color.appPaper))
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(alignment: .center, spacing: 12) {
+                VStack(alignment: .trailing, spacing: 2) {
+                    Text(schedule.startTime)
+                        .font(.appFont(.title3).monospacedDigit())
+                        .foregroundStyle(phase.textColor)
+                    Text(schedule.endTime)
+                        .font(.appFont(.footnote, weight: .regular).monospacedDigit())
+                        .foregroundStyle(Color.appInkMuted)
+                }
+                .frame(width: 58, alignment: .trailing)
                 .opacity(isDone ? 0.55 : 1)
 
-            NavigationLink(value: ScheduleOccurrence(schedule: schedule, date: Date())) {
-                VStack(alignment: .leading, spacing: 4) {
+                // 糸の上に座る時間帯アイコン（朝焼け・昼空・夕暮れ・夜）
+                Image(systemName: phase.symbolName)
+                    .font(.system(size: 11))
+                    .foregroundStyle(phase.shapeColor)
+                    .frame(width: 22, height: 22)
+                    .background(Circle().fill(Color.appPaper))
+                    .opacity(isDone ? 0.55 : 1)
+
+                NavigationLink(value: ScheduleOccurrence(schedule: schedule, date: Date())) {
                     HStack(spacing: 6) {
-                        if schedule.isProtectedTime {
-                            OathMark()
+                        if let category {
+                            categoryDot(category)
                         }
                         Text(schedule.title)
                             .font(.appFont(.title3))
                             .foregroundStyle(isDone ? Color.appInkMuted : Color.appInk)
                             .strikethrough(isDone, color: Color.appInkMuted)
                     }
-                    if let category {
-                        categoryTape(category)
-                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .contentShape(Rectangle())
                 }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
+                .buttonStyle(.plain)
 
-            // 済マークは「誓いの時間」のみ（それ以外の予定は実施記録の対象外という要望）
-            if schedule.isProtectedTime {
-                if let delayBadge {
-                    delayText(for: delayBadge)
-                        .fixedSize()
+                // スタート/ストップ/遅れバッジは「約束の時間」のみ（それ以外の予定は実施記録の対象外という要望）
+                if schedule.isProtectedTime {
+                    StartStopButton(status: status, delayText: delayText, onStart: onStart, onStop: onStop)
                 }
-                SealStampButton(isDone: isDone, onToggle: onToggle)
+            }
+
+            if schedule.isProtectedTime && isExpanded {
+                RecordDetailPanel(
+                    status: status,
+                    actualStartAt: actualStartAt,
+                    actualEndAt: actualEndAt,
+                    scheduledEndDate: scheduledEndDate,
+                    onCancel: onCancel,
+                    // 2026-07-30追加：「実績のやり直し」はonStartをそのまま再利用する
+                    // （FirestoreService.startRecordがactualEndAtも削除するため、完了済みからの
+                    // やり直しでも安全に使い回せる。JournalComponents.swift参照）
+                    onRestart: onStart
+                )
             }
         }
         .padding(.horizontal, 12)
@@ -298,33 +355,14 @@ private struct JournalEntryRow: View {
         .animation(DesignTokens.completionAnimation, value: status)
     }
 
-    /// 遅れ時間の表示。「12分遅れ」は数字部分だけ太字・朱色で強調し、「分遅れ」は控えめにする
-    /// （2026-07-24：数字部分のみ強調してほしいとの指摘）。「早め！」は数字がないため全体を強調する
-    private func delayText(for badge: HomeViewModel.DelayBadge) -> Text {
-        switch badge {
-        case .late(let minutes):
-            return Text("\(minutes)")
-                .font(.appFont(.callout, weight: .bold).monospacedDigit())
-                .foregroundColor(Color.appDuskText)
-            + Text("分遅れ")
-                .font(.appFont(.footnote, weight: .regular))
-                .foregroundColor(Color.appInkMuted)
-        case .early:
-            return Text(badge.text)
-                .font(.appFont(.callout, weight: .bold))
-                .foregroundColor(Color.appTeal)
-        }
-    }
-
-    /// カテゴリ名を書いたマスキングテープの切れ端。
-    private func categoryTape(_ category: Category) -> some View {
-        Text(category.name)
-            .font(.appFont(.caption2, weight: .regular))
-            .foregroundStyle(Color.appInk)
-            .padding(.horizontal, 8)
-            .padding(.vertical, 2)
-            .background(Color(hex: category.colorHex).opacity(0.3))
-            .rotationEffect(.degrees(-1.5))
+    /// カテゴリを表す小さな色ドット（2026-07-30改訂：マステ風タグ`categoryTape`から簡略化。
+    /// ユーザーが提案案「C. 色ドットのみに簡略化」を選択。色だけでは種類が分からないため
+    /// VoiceOver向けにカテゴリ名を`accessibilityLabel`で補う）
+    private func categoryDot(_ category: Category) -> some View {
+        Circle()
+            .fill(Color(hex: category.colorHex))
+            .frame(width: 8, height: 8)
+            .accessibilityLabel(category.name)
     }
 }
 

@@ -1,32 +1,24 @@
 import SwiftUI
 
 /// SCR-09 言い訳記録画面（FR-15）。
-/// デザイン：「絵日記帳」— 朱筆先生が問いかける形式。選択中の理由は朱で塗りつぶす。
+/// デザイン：「絵日記帳」— 朱書きで問いかける形式。選択中の理由は朱で塗りつぶす。
+/// 2026-08-12：マスコット「朱筆先生」（`SenseiFace`）とその名乗りキャッチは廃止した（下記参照）。
 struct ExcuseRecordView: View {
     @ObservedObject var viewModel: ExcuseViewModel
 
     var body: some View {
         if let target = viewModel.currentTarget {
             VStack(alignment: .leading, spacing: DesignTokens.spacingL) {
-                HStack(alignment: .top, spacing: 10) {
-                    SenseiFace(size: 32)
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text("朱筆先生から")
-                            .font(.appFont(.caption2))
-                            .foregroundStyle(Color.appLeafText)
-                            .tracking(2)
-                        Text("\(viewModel.scheduleTitle(for: target))（\(viewModel.displayDate(for: target))）ができなかった理由を教えてください")
-                            .font(.appFont(.body))
-                            .foregroundStyle(Color.appLeafText)
-                            .lineSpacing(4)
-                    }
+                Text("\(viewModel.scheduleTitle(for: target))（\(viewModel.displayDate(for: target))）ができなかった理由を教えてください")
+                    .font(.appFont(.body))
+                    .foregroundStyle(Color.appLeafText)
+                    .lineSpacing(4)
                     .padding(.leading, 8)
                     .overlay(alignment: .leading) {
                         Rectangle()
                             .fill(Color.appLeaf)
                             .frame(width: 2)
                     }
-                }
 
                 VStack(spacing: DesignTokens.spacingS) {
                     ForEach(ExcuseReason.allCases, id: \.self) { reason in

@@ -2,11 +2,13 @@ import Foundation
 import UserNotifications
 
 /// FR-06（リマインド）・FR-07（事前通知）・FR-08（フォローアップ）・FR-19共通ルール#7を担当する。
-/// 通知タップ時にSCR-08（スケジュール詳細画面）へ遷移させるため`UNUserNotificationCenterDelegate`を実装する。
+/// 通知タップ時にホーム画面（SCR-03）へ遷移させるため`UNUserNotificationCenterDelegate`を実装する
+/// （2026-08-12改訂：以前はスケジュール編集画面まで遷移していたが、ユーザー要望によりホーム画面表示のみに変更）。
 final class NotificationService: NSObject, ObservableObject, UNUserNotificationCenterDelegate {
     static let shared = NotificationService()
 
-    /// 通知タップで届いた識別子。`MainTabView`が購読し、`scheduleId`を解決してスケジュール詳細画面へ遷移する
+    /// 通知タップが届いたことを`MainTabView`に伝える（2026-08-12：ホーム画面への切替のみに
+    /// 使うため、識別子の値自体はもう解決しない。非nilになったことだけが合図）
     @Published var pendingTapIdentifier: String?
 
     private override init() {
@@ -78,12 +80,20 @@ final class NotificationService: NSObject, ObservableObject, UNUserNotificationC
             let endTimeString = exception?.overrideFields["endTime"] ?? schedule.endTime
             let title = exception?.overrideFields["title"] ?? schedule.title
             let isProtectedTime = exception?.overrideFields["isProtectedTime"].map { $0 == "true" } ?? schedule.isProtectedTime
-            let preNotifyEnabled = exception?.overrideFields["preNotifyEnabled"].map { $0 == "true" } ?? schedule.preNotifyEnabled
-            let preNotifyCount = exception?.overrideFields["preNotifyCount"].flatMap { Int($0) } ?? schedule.preNotifyCount
-            let preNotifyIntervalMinutes = exception?.overrideFields["preNotifyIntervalMinutes"].flatMap { Int($0) } ?? schedule.preNotifyIntervalMinutes
-            let followUpEnabled = exception?.overrideFields["followUpEnabled"].map { $0 == "true" } ?? schedule.followUpEnabled
-            let followUpCount = exception?.overrideFields["followUpCount"].flatMap { Int($0) } ?? schedule.followUpCount
-            let followUpIntervalMinutes = exception?.overrideFields["followUpIntervalMinutes"].flatMap { Int($0) } ?? schedule.followUpIntervalMinutes
+            let preNotifyMinutesList = exception?.overrideFields["preNotifyMinutesList"].map { raw in
+                raw.split(separator: ",").compactMap { Int($0) }
+            } ?? schedule.preNotifyMinutesList
+            let followUpMinutesList = exception?.overrideFields["followUpMinutesList"].map { raw in
+                raw.split(separator: ",").compactMap { Int($0) }
+            } ?? schedule.followUpMinutesList
+
+            // FR-08異常系「既に完了済みの場合、以降の予定済み通知は自動的にキャンセルされ送信されない」
+            // （2026-07-30バグ修正）：この関数はフォアグラウンド復帰のたびに全日程を無条件で再構築するため、
+            // stopRecordが一度キャンセルした当日分のfollowUp通知が次回フォアグラウンド復帰時に復活していた。
+            // 対象日のrecordが既にdoneならfollowUpを再登録しない
+            let isCompletedForDate = FirestoreService.shared.records.contains {
+                $0.scheduleId == schedule.id && $0.date == dateKey && $0.status == .done
+            }
 
             guard let startDate = Self.combine(date: date, timeString: startTimeString, calendar: calendar) else { continue }
 
@@ -96,11 +106,9 @@ final class NotificationService: NSObject, ObservableObject, UNUserNotificationC
                 requests.append(request)
             }
 
-            if isProtectedTime, preNotifyEnabled,
-               let preNotifyCount, preNotifyCount > 0,
-               let preNotifyIntervalMinutes, preNotifyIntervalMinutes > 0 {
-                for n in 1...preNotifyCount {
-                    let minutesBefore = preNotifyIntervalMinutes * n
+            if isProtectedTime, !preNotifyMinutesList.isEmpty {
+                for (index, minutesBefore) in preNotifyMinutesList.enumerated() {
+                    let n = index + 1
                     let preNotifyDate = startDate.addingTimeInterval(-Double(minutesBefore) * 60)
                     if let request = Self.makeRequest(
                         id: "\(schedule.id)_\(dateKey)_preNotify\(n)",
@@ -113,12 +121,11 @@ final class NotificationService: NSObject, ObservableObject, UNUserNotificationC
                 }
             }
 
-            if isProtectedTime, followUpEnabled,
-               let followUpCount, followUpCount > 0,
-               let followUpIntervalMinutes,
+            if isProtectedTime, !followUpMinutesList.isEmpty, !isCompletedForDate,
                let endDate = Self.combine(date: date, timeString: endTimeString, calendar: calendar) {
-                for n in 1...followUpCount {
-                    let followUpDate = endDate.addingTimeInterval(Double(n) * Double(followUpIntervalMinutes) * 60)
+                for (index, minutesAfter) in followUpMinutesList.enumerated() {
+                    let n = index + 1
+                    let followUpDate = endDate.addingTimeInterval(Double(minutesAfter) * 60)
                     if let request = Self.makeRequest(
                         id: "\(schedule.id)_\(dateKey)_followUp\(n)",
                         fireDate: followUpDate,
@@ -180,20 +187,6 @@ final class NotificationService: NSObject, ObservableObject, UNUserNotificationC
         return UNNotificationRequest(identifier: id, content: content, trigger: trigger)
     }
 
-    /// 識別子 "{scheduleId}_{date}_{種別}" から scheduleId部分を取り出す（scheduleId自体に"_"が
-    /// 含まれる可能性を考慮し、末尾2要素（date・種別）を除いた残りをscheduleIdとする）
-    static func scheduleId(fromIdentifier identifier: String) -> String? {
-        let parts = identifier.split(separator: "_")
-        guard parts.count >= 3 else { return nil }
-        return parts.dropLast(2).joined(separator: "_")
-    }
-
-    /// 識別子から対象日（date部分）を取り出す
-    static func date(fromIdentifier identifier: String) -> Date? {
-        let parts = identifier.split(separator: "_")
-        guard parts.count >= 3 else { return nil }
-        return Date.mockDateFormatter.date(from: String(parts[parts.count - 2]))
-    }
 
     // MARK: - UNUserNotificationCenterDelegate
 

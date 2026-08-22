@@ -15,7 +15,7 @@
 | カテゴリ | 採用技術 | 選定理由 |
 |---|---|---|
 | プラットフォーム | iOSネイティブアプリ（Web/サーバーなし） | requirements.mdでiOSのみに決定。Flutterではなくネイティブを選ぶことで、Live Activity（ActivityKit）・Time Sensitive通知・Sign in with Appleをプラットフォーム標準APIで直接扱え、プラグイン経由の実装コスト・不具合リスクを避けられる |
-| UIフレームワーク | SwiftUI | iOS 16.1以降を最小対応バージョンとするため、SwiftUIの機能が十分に成熟している。宣言的UIによりViewModelとの状態同期が素直に書ける |
+| UIフレームワーク | SwiftUI | iOS 16.2以降を最小対応バージョンとするため、SwiftUIの機能が十分に成熟している。宣言的UIによりViewModelとの状態同期が素直に書ける |
 | アーキテクチャパターン | MVVM | SwiftUIの`@Published`/`@StateObject`と自然に対応する。個人開発の1人体制でも見通しが良く、View・ビジネスロジックの責務分離ができる |
 | 言語 | Swift（Xcode最新安定版に対応するバージョン） | iOSネイティブ開発の標準言語 |
 | 認証 | Sign in with Apple（`AuthenticationServices`）→ Firebase Authentication（`OAuthProvider`経由でリンク） | requirements.md NF-02で確定。個人開発でパスワード管理を持たずに済む |
@@ -23,9 +23,10 @@
 | 依存関係管理 | Swift Package Manager（Xcode標準機能） | CocoaPodsより追加ツール不要でメンテナンスが容易。Firebase公式が新規プロジェクトに推奨する方式 |
 | ローカル通知 | `UserNotifications`フレームワーク（`UNUserNotificationCenter`） | FR-06〜FR-08のリマインド・事前・フォローアップ通知はすべて端末内スケジューリングで完結し、サーバー・FCMは不要 |
 | ロック画面常時表示 | `ActivityKit` + `WidgetKit`（Widget Extension） | FR-13のLive Activity実装に必須。Widget Extensionターゲットの追加が必要 |
+| アプリ利用制限（2026-07-28追加） | Apple標準フレームワーク `FamilyControls`（権限リクエスト・`FamilyActivityPicker`）／`ManagedSettings`（`ManagedSettingsStore`でのシールド適用）／`DeviceActivity`（`DeviceActivityEvent`のしきい値監視、`DeviceActivityMonitor`拡張ターゲットが必要） | requirements.md FR-22・NF-07で確定。サードパーティアプリが自分自身のデバイスの利用時間を制限できる唯一のApple公式手段。SPMパッケージではなくXcode SDK同梱のシステムフレームワークのため依存関係管理は不要。Development entitlementはApple個別審査不要（Distribution申請は配布時のみ必要）。iOS Simulatorでは動作せず実機確認が必須（worktree-desktopブランチで実機検証済み） |
 | AI連携 | Gemini API（Firebase AI Logic経由） | requirements.md NF-06で確定。FR-12（自然言語スケジュール登録）・FR-16（言い訳フィードバック）・FR-17（弱点分析レポート）・FR-18（誓いカード）で使用。Firebase AI Logicのプロキシ機能を使うことで、Gemini APIキーをアプリ内に埋め込まずに済む |
 | APIキー保護 | Firebase App Check（App Attestプロバイダ） | Gemini APIへのリクエストが正規のアプリインストールからのものであることを検証する。2026年7月からApp Checkの強制適用がFirebase側で標準化されている |
-| 最小対応OSバージョン | iOS 16.1以上 | Live Activity（ActivityKit）がiOS 16.1以降のみ対応のため、これが実質的な最小バージョンを決定する（Firebase iOS SDKの要求はiOS 15以上、Sign in with Appleはより古いバージョンから対応しており、いずれもボトルネックにならない） |
+| 最小対応OSバージョン | iOS 16.2以上（2026-07-30：16.1から引き上げ） | Live Activity（ActivityKit）の`Activity.request`自体はiOS 16.1以降で使えるが、FR-13実装時に`Activity.update(_:)`・`Activity.end(_:dismissalPolicy:)`が実機Xcodeのコンパイルエラーで**iOS 16.2以降限定**と判明したため、これが実質的な最小バージョンを決定する（Firebase iOS SDKの要求はiOS 15以上、Sign in with Appleはより古いバージョンから対応しており、いずれもボトルネックにならない） |
 | 配布方法 | App Store（TestFlightで検証後、本番リリース） | 個人開発iOSアプリの標準的な配布経路 |
 
 > 技術的実現可能性・エンティトルメント要件はrequirements.md NF-02で調査済み（Time Sensitive通知・Live Activityともに Apple個別審査は不要）。Gemini APIのデータ利用ポリシー・料金はNF-06で調査済み（Phase 1は無料枠を使用）。
@@ -73,79 +74,273 @@ TimeManagerはサーバーを持たず、iOSアプリからFirebaseへ直接ア�
 | リマインド通知（FR-06） | `NotificationService.rescheduleNotifications()` → `UNUserNotificationCenter.add()`（`interruptionLevel: .timeSensitive`） | 端末内処理（認証不要） |
 | 事前通知（FR-07） | 同上（`interruptionLevel: .active`） | 端末内処理 |
 | フォローアップ通知（FR-08） | 同上（`interruptionLevel: .timeSensitive`） | 端末内処理 |
-| 実施記録（FR-09） | `FirestoreService.setRecord()` → `db.collection("users").document(uid).collection("records").document("\(scheduleId)_\(date)").setData(merge:true)` | Firestoreセキュリティルール |
-| 振り返り表示（FR-10） | `FirestoreService.fetchRecords()` の結果を`ReviewViewModel`内で集計 | 同上 |
+| 実施記録（FR-09。2026-07-29改訂：開始・終了2段階。2026-07-30：実績のやり直し追加） | `FirestoreService.startRecord()`（`actualStartAt`記録・`status: inProgress`・`actualEndAt`削除）／`stopRecord()`（`actualEndAt`記録・`status: done`）／`cancelRecord()`（進行中→未着手の取り消し）→ いずれも`db.collection("users").document(uid).collection("records").document("\(scheduleId)_\(date)").setData(merge:true)`（詳細はdetailed_design.md 2-3参照）。完了後の「実績のやり直し」は`startRecord()`を再利用する（旧`resetRecord()`は呼び出し元がなくなり2026-07-30に削除）。遅れ時間`delayMinutes`の算出式は`Models/Record.swift`に共通関数として定義し、`GardenViewModel`（FR-10/FR-24）・`ScreenTimeService`（FR-22）双方から呼び出す | Firestoreセキュリティルール |
+| 振り返り表示（FR-10。2026-07-29：表示先をSCR-10下部に変更） | `FirestoreService.fetchRecords()` の結果を`GardenViewModel`内で集計（旧`ReviewViewModel`を統合。詳細はdetailed_design.md 3-2参照） | 同上 |
 | カテゴリ管理（FR-11） | `FirestoreService.addCategory()` / `updateCategory()` / `deleteCategory()` | 同上 |
-| 自然言語でのスケジュール登録（FR-12） | `ScheduleParserService.parse(inputText:)` → `GeminiClient`（`FirebaseAI`の`GenerativeModel.generateContent()`、構造化出力） → 結果をFR-03の保存処理に渡す | Firebase App Check（Gemini APIリクエスト保護） |
+| 自然言語でのスケジュール登録（FR-12） | ⚠️2026-08-12保留・`ScheduleParserService.swift`削除済み（フロント・バックとも撤去。理由・再開条件はrequirements.md FR-12参照） | - |
 | Live Activity常時表示（FR-13） | `LiveActivityService.start()` → `Activity<TimeManagerAttributes>.request(attributes:content:)` / `.end()` | 端末内処理（`ActivityAuthorizationInfo`で有効判定） |
 | ストリーク表示（FR-14） | `HomeViewModel`内で`FirestoreService.fetchRecords()`結果をもとにローカル計算 | Firestoreセキュリティルール |
-| 未達成時の言い訳記録（FR-15） | `FirestoreService.fetchUnrecordedFollowUps()` → `ExcuseViewModel` → `setRecord(reason:reasonNote:)` | 同上 |
+| 未達成時の言い訳記録（FR-15） | `FirestoreService.fetchUnrecordedFollowUps()` → `ExcuseViewModel` → `setExcuse(reason:reasonNote:)`（2026-07-29修正：旧`setRecord(reason:reasonNote:)`表記を実際のメソッド名に修正） | 同上 |
 | 言い訳へのAIフィードバック（FR-16） | `AIFeedbackService.generateExcuseComment()` → `GeminiClient`（構造化出力：`comment`フィールド） | Firebase App Check |
 | 弱点分析レポート（FR-17） | `AIFeedbackService.generateWeeklyReport()` → `GeminiClient`（構造化出力：`weakestDay`/`weakestCategory`/`summary`/`suggestion`） | Firebase App Check |
 | 自分への誓いカード（FR-18） | `PledgeService.generatePledge(motivationText:)` → `GeminiClient` → 結果を`FirestoreService`で`schedules`ドキュメントに保存 | Firebase App Check + Firestoreセキュリティルール |
 | 通知再スケジューリング（FR-19共通ルール#7） | `NotificationService.rescheduleNotifications(for:)`（FR-03/FR-04保存後、およびアプリのフォアグラウンド復帰時に呼び出す） | 端末内処理 |
+| アプリ利用制限（FR-22。2026-07-28追加。2026-08-05：複数「枠」対応） | `ScreenTimeService.requestAuthorizationIfNeeded()` → `AuthorizationCenter.requestAuthorization(for: .individual)`。`ScreenTimeService.recalculateAndReschedule()` → 枠（`AppLockFrame`）ごとに`DeviceActivityCenter.startMonitoring(_:during:events:)`（アプリのフォアグラウンド復帰時に呼び出す。下記2.1参照） | Family Controls entitlement（Development） |
+
+### 2.1 Screen Time連携の処理フロー（FR-22。2026-07-28追加。2026-08-05：複数「枠」対応で全面改訂）
+
+他のFRと異なり、①アプリのフォアグラウンド復帰時にメインアプリ側で行う「枠ごとの予算再計算・監視登録」と、
+②OSが独立したプロセス（App Extension）を起動して呼び出す「しきい値到達時のシールド適用」の
+2つの経路を持つ。`TimeManagerScreenTimeMonitor`拡張はメインアプリと別プロセスで動作し、
+Firebase非依存（`TimeManagerWidget`と同じ制約）のためFirestoreへ直接アクセスできない。
+
+> ⚠️ 2026-08-05：ロック対象を単一設定から、独立した複数の「枠」（`AppLockFrame`。最大10件）へ
+> 全面改訂した。枠ごとに専用の`DeviceActivityName`／名前付き`ManagedSettingsStore.Name`
+> （いずれも`"appLockFrame_\(frame.id.uuidString)"`）を割り当て、監視・シールドを完全に独立させる
+> （詳細はdetailed_design.md 2-10・7-1〜7-3参照）。
+
+```
+[アプリのフォアグラウンド復帰]（RootView.onChange(scenePhase)）
+      ↓
+[ScreenTimeService.recalculateAndReschedule()]
+      ├─ activeDateKeyが今日と異なればdraft→active昇格（新規追加のみ即時反映の例外あり。下記参照）
+      ├─ FirestoreServiceのschedules/recordsから前日の delayMinutes 合計を枠ごとに算出（Models/Record.swift）
+      ├─ 枠ごとの今日の許容時間 = max(0, baseBudgetMinutes − 前日の遅れ合計〔timeLimitWithDelayのみ〕)
+      ├─ 枠配列・枠ごとの今日の許容時間を App Group（group.com.hoshikenta.timemanager）へ書き出す
+      └─ 枠ごとに DeviceActivityCenter.stopMonitoring → startMonitoring(.forFrame(id), ...) で
+          しきい値イベントを（再）登録（同じ日には1回だけ。2026-08-18：再登録前のstopMonitoring追加）
+                                                            ↓
+                                        （ここから先はOSが監視。アプリのプロセスとは独立して動作）
+                                                            ↓
+                                [TimeManagerScreenTimeMonitor拡張（別プロセス）]
+                                DeviceActivityMonitor.eventDidReachThreshold(_:activity:)
+                                                            ↓
+                                発火元activityから対象の枠idを復元し、App Groupから
+                                その枠の FamilyActivitySelection を読み込み
+                                                            ↓
+                                その枠専用の ManagedSettingsStore.shield.applications に適用
+                                                            ↓
+                                [iOS標準のシールド画面が対象アプリの起動をブロック（枠単位）]
+```
+
+> 監視の停止（`DeviceActivityCenter.stopMonitoring`）とシールドの解除（`ManagedSettingsStore`）は
+> 独立したライフサイクルであり、片方の操作だけではもう片方は変化しない。`ScreenTimeService`が
+> 監視を停止する箇所では必ずシールド解除も同時に呼び出すこと（worktree-desktopブランチのスパイクで
+> 実際に発生した不具合。詳細はprogress.md 2026-07-28参照）。
+>
+> ⚠️ 2026-08-18：日をまたぐたびに同じ`DeviceActivityName`へ`startMonitoring`を無条件に呼び直して
+> いた点が、Appleフレームワーク側の既知の不安定さ（再登録によりしきい値発火が効かなくなる報告が
+> 複数のApple Developer Forumsスレッドにある）を誘発している疑いが持たれたため、`startMonitoring`の
+> 直前に`stopMonitoring`を挟むよう修正した（詳細はprogress.md 2026-08-18参照。Apple非公開の内部
+> 実装に起因するため、確実に直る保証のないベストエフォートの対応である点に注意）。
+
+### 2.2 ライブ残り時間表示の処理フロー（FR-22拡張。2026-07-29追加）
+
+2.1の`TimeManagerScreenTimeMonitor`（`DeviceActivityMonitor`拡張）とは別に、`DeviceActivityReport`
+拡張型の新規ターゲット`TimeManagerActivityReport`を追加する。この拡張は「計算結果の数値を
+持ち出す」のではなく「計算結果を描画したView自体をホストアプリの画面に埋め込む」ために使う点が
+2.1の拡張と根本的に異なる（requirements.md FR-22技術前提の2026-07-29追記参照）。
+
+```
+[AppLockView（ホストアプリ側）]
+      ├─ TimelineView(.periodic(from:by: 60秒)) で60秒ごとに DeviceActivityFilter を再構築
+      │    （segment.end を現在時刻に更新し、Viewの再描画を明示的にトリガー）
+      └─ DeviceActivityReport(context: .remainingScreenTime, filter: filter) を埋め込む
+                                                            ↓
+                                （ここから先は拡張のサンドボックス内で描画。値は外へ出ない）
+                                                            ↓
+                        [TimeManagerActivityReport拡張（DeviceActivityReportScene）]
+                        makeConfiguration(representing: DeviceActivityResults<DeviceActivityData>)
+                              ├─ App Groupから ScreenTimeSettings.todayAllowanceMinutes を読み込む
+                              │    （メインアプリ→拡張の方向のみ。この方向はApple制約の対象外）
+                              ├─ DeviceActivityResults から本日の対象アプリ・カテゴリの
+                              │    実使用時間（分）を集計する
+                              └─ 残り時間 = max(0, todayAllowanceMinutes − 本日の実使用時間)
+                                                            ↓
+                              残り時間を円形ゲージとして描画したSwiftUI Viewを返す
+                                                            ↓
+                        [AppLockViewの画面内にそのまま表示される（数値としては取得できない）]
+```
+
+> `DeviceActivityReport`は自動更新される保証がないため、ホストアプリ側（`AppLockView`）の
+> `TimelineView`によるフィルタ再構築が必須（requirements.md FR-22技術前提参照）。また拡張の描画が
+> 空白のまま表示される既知の不具合（Feedback ID `FB10754858`）があり、ホスト側から検知・回避する
+> 手段はない（既知の制約として受け入れる）。
 
 ---
 
 ## 3. ディレクトリ構成
 
+> ⚠️ 2026-07-28：以下のツリーは実装済みコードとの棚卸しを行い、実際のファイル構成に合わせて全面的に
+> 更新した（Phase 7の実装過程で追加・削除・移動されたファイルが多数あり、旧版とはかなり差分がある）。
+> `TimeManager/`はXcodeプロジェクトのアプリターゲットのフォルダであり、プロジェクトルートそのものでは
+> ない点も合わせて修正した（`firestore.rules`・`.gitignore`は`TimeManager/`の外、プロジェクトルート直下）。
+
 ```
-TimeManager/
-├── TimeManagerApp.swift                  # Appのエントリポイント。FirebaseApp.configure()の呼び出し、通知許可リクエスト
-├── Models/
-│   ├── Schedule.swift                    # schedulesドキュメントのCodableモデル（FR-03/FR-04）
-│   ├── ScheduleException.swift           # scheduleExceptionsドキュメントのCodableモデル（FR-04「この回のみ」）
-│   ├── Category.swift                    # categoriesドキュメントのCodableモデル（FR-11）
-│   ├── Record.swift                      # recordsドキュメントのCodableモデル（FR-09/FR-15、reason/reasonNote含む）
-│   └── UserProfile.swift                 # users/{uid}ドキュメントのCodableモデル（FR-01）
-├── Views/
-│   ├── Login/
-│   │   └── LoginView.swift               # SCR-01 ログイン画面（FR-01）
-│   ├── Onboarding/
-│   │   └── OnboardingView.swift          # SCR-02 オンボーディング画面（FR-02）
-│   ├── Home/
-│   │   ├── HomeView.swift                # SCR-03 ホーム画面（FR-04一覧・FR-14ストリーク表示）
-│   │   └── StreakBadgeView.swift         # ストリーク表示の部品（FR-14）
-│   ├── Schedule/
-│   │   ├── ScheduleFormView.swift        # SCR-04 スケジュール登録・編集画面（FR-03/FR-04）
-│   │   └── ScheduleDetailView.swift      # SCR-08 スケジュール詳細画面（FR-04/FR-09）
-│   ├── Calendar/
-│   │   └── CalendarView.swift            # SCR-05 カレンダー画面（FR-05）
-│   ├── Review/
-│   │   └── ReviewView.swift              # SCR-06 振り返り画面（FR-10）
-│   ├── Category/
-│   │   └── CategoryManagementView.swift  # SCR-07 カテゴリ管理画面（FR-11）
-│   └── Excuse/
-│       └── ExcuseRecordView.swift        # SCR-09 言い訳記録画面（FR-15）
-├── ViewModels/
-│   ├── AuthViewModel.swift               # FR-01ログイン状態管理・初回ログイン判定
-│   ├── HomeViewModel.swift               # FR-04一覧取得・FR-14ストリーク計算
-│   ├── ScheduleFormViewModel.swift       # FR-03登録・FR-04編集・FR-12自然言語解析呼び出し・FR-18誓いカード生成呼び出し・バリデーション
-│   ├── CalendarViewModel.swift           # FR-05月表示・日表示の切り替えロジック
-│   ├── ReviewViewModel.swift             # FR-10実施率集計・FR-16言い訳フィードバック・FR-17週次レポート生成ロジック
-│   ├── CategoryViewModel.swift           # FR-11カテゴリCRUD
-│   └── ExcuseViewModel.swift             # FR-15未記録分の抽出・記録ロジック
-├── Services/
-│   ├── FirebaseAuthService.swift         # Sign in with Apple → Firebase Authサインインのシングルトン（FR-01）
-│   ├── FirestoreService.swift            # schedules/categories/records/scheduleExceptionsのCRUD共通処理
-│   ├── NotificationService.swift         # FR-19共通ルール#7 通知再スケジューリング処理（FR-06/FR-07/FR-08）
-│   ├── LiveActivityService.swift         # FR-13 Live Activity開始・終了処理
-│   ├── GeminiClient.swift                # FirebaseAIの初期化・GenerativeModelのシングルトン管理（構造化出力スキーマの共通設定）
-│   ├── ScheduleParserService.swift       # FR-12 自然言語テキスト→スケジュール構造化データの解析
-│   ├── AIFeedbackService.swift           # FR-16言い訳フィードバック・FR-17週次弱点分析レポートの生成
-│   └── PledgeService.swift               # FR-18 誓いの言葉（pledge）の生成
-├── Extensions/
-│   └── Date+TimeManager.swift            # 曜日判定・時刻計算等の共通拡張（`repeatDays`判定等で使用）
-├── Resources/
-│   └── GoogleService-Info.plist          # Firebase設定ファイル（Gitにコミットしない。.gitignoreに追加）
-├── TimeManager.entitlements               # Sign in with Apple・Time Sensitive通知・Live Activityのエンティトルメント
-├── TimeManagerWidget/                     # Widget Extensionターゲット（Live Activity UI、FR-13）
-│   ├── TimeManagerWidgetBundle.swift     # WidgetBundle定義（Live Activityを含める）
-│   ├── TimeManagerLiveActivity.swift     # Live ActivityのUI・ActivityAttributes定義
+TimeManager-worktree/                       # プロジェクトルート
+├── project.yml                             # XcodeGenの設定ファイル。ターゲット・依存関係・署名設定を定義
+├── TimeManager.xcodeproj/                  # project.ymlから`xcodegen generate`で自動生成（Gitにコミットする）
+├── TimeManager/                            # メインアプリターゲット
+│   ├── TimeManagerApp.swift                # Appのエントリポイント。FirebaseApp.configure()の呼び出し
+│   ├── TimeManager.entitlements            # Sign in with Apple・Time Sensitive通知・Live Activity・
+│   │                                        #   App Groups・Family Controls（2026-07-28追加）
+│   ├── Models/
+│   │   ├── Schedule.swift                  # schedulesドキュメントのCodableモデル（FR-03/FR-04）
+│   │   ├── ScheduleException.swift         # scheduleExceptionsドキュメントのCodableモデル（FR-04「この回のみ」）
+│   │   ├── Category.swift                  # categoriesドキュメントのCodableモデル（FR-11）
+│   │   ├── Record.swift                    # recordsドキュメントのCodableモデル（FR-09/FR-15。2026-07-28：
+│   │   │                                    #   actualStartAt/actualEndAt追加、共通delayMinutes算出関数を保持）
+│   │   ├── UserProfile.swift               # users/{uid}ドキュメントのCodableモデル（FR-01）
+│   │   ├── Weekday.swift                   # 曜日のenum（FR-03の繰り返し曜日指定・FR-22の対象曜日で共用。
+│   │   │                                    #   2026-08-19追記：Schedule.swift内の定義から独立ファイルへ切り出し済み）
+│   │   ├── WidgetScheduleEntry.swift       # App Group共有用のウィジェット表示エントリ・共有キー定義（FR-20）
+│   │   ├── LiveActivityRecordIntents.swift # Live Activity内のスタート/ストップボタンのAppIntent実装
+│   │   │                                    #   （FR-13。iOS17以降限定。2026-08-19追記）
+│   │   ├── ScreenTimeSettings.swift        # App Group共有UserDefaults用のCodable値型（restrictedSelection・
+│   │   │                                    #   baseBudgetMinutes・missedPenaltyMinutes・todayAllowanceMinutes）。
+│   │   │                                    #   DeviceActivityName/DeviceActivityEvent.Name/
+│   │   │                                    #   DeviceActivityReport.Context.remainingScreenTimeの固定値も
+│   │   │                                    #   保持する（FR-22。2026-07-29追加。TimeManagerScreenTimeMonitor・
+│   │   │                                    #   TimeManagerActivityReport両拡張とも共有。2026-07-30：
+│   │   │                                    #   remainingScreenTime識別子を追加）
+│   │   └── TimeManagerActivityAttributes.swift  # Live Activity（FR-13）のActivityAttributes。
+│   │                                        #   TimeManagerとTimeManagerWidget両ターゲットで共有するため
+│   │                                        #   Models/に配置（2026-07-30追加。実機ビルドで
+│   │                                        #   TimeManagerWidget/TimeManagerLiveActivity.swiftにのみ
+│   │                                        #   定義されておりLiveActivityServiceから参照できない不具合が
+│   │                                        #   発覚したため移動）
+│   ├── Views/
+│   │   ├── RootView.swift                  # 起動時ルーティング（未ログイン/オンボーディング/メイン）の分岐（FR-01/FR-02）
+│   │   ├── MainTabView.swift               # タブバー（ホーム/カレンダー/振り返り/アプリロック/設定。2026-07-29改訂：
+│   │   │                                    #   「庭」→「振り返り」にラベル変更、「振り返り」の位置は新設の
+│   │   │                                    #   「アプリロック」に置換）とTabRouter
+│   │   ├── SettingsView.swift              # 設定画面。カテゴリ管理への導線のみ（FR-11の起点。2026-07-29：
+│   │   │                                    #   一時的に保持していたFR-22セクションはAppLock/へ完全移動し撤去）
+│   │   ├── Login/
+│   │   │   └── LoginView.swift             # SCR-01 ログイン画面（FR-01）
+│   │   ├── Onboarding/
+│   │   │   └── OnboardingView.swift        # SCR-02 オンボーディング画面（FR-02）
+│   │   ├── Home/
+│   │   │   ├── HomeView.swift              # SCR-03 ホーム画面（FR-04一覧・FR-09実施記録）
+│   │   │   └── IllustrationBloomOverlay.swift  # ホーム挿絵内の3D花演出（SceneKit、FR-09完了時）
+│   │   ├── Schedule/
+│   │   │   └── ScheduleFormView.swift      # SCR-04 スケジュール登録・編集画面（FR-03/FR-04。2026-07-22：
+│   │   │                                    #   SCR-08廃止に伴い削除・編集導線もここに統合済み）
+│   │   ├── Calendar/
+│   │   │   └── CalendarView.swift          # SCR-05 カレンダー画面（FR-05）
+│   │   ├── Category/
+│   │   │   └── CategoryManagementView.swift # SCR-07 カテゴリ管理画面（FR-11）
+│   │   ├── Excuse/
+│   │   │   └── ExcuseRecordView.swift      # SCR-09 言い訳記録画面（FR-15）
+│   │   ├── Garden/                          # SCR-10 振り返り画面。タブラベル「振り返り」（2026-07-29改訂）。
+│   │   │                                    #   ⚠️2026-08-01：旧SCR-10「誓いの庭」本体の3Dシーン（FR-21）は
+│   │   │                                    #   ユーザー要望により全面廃止し、FR-24（実施率・ワーストランキング
+│   │   │                                    #   等の集計ダッシュボード）に置き換えた（詳細は
+│   │   │                                    #   design/TimeManager_basic_design.md SCR-10参照）。
+│   │   │                                    #   FR-14ストリークに加えFR-10/16/17（旧SCR-06 振り返り画面）を
+│   │   │                                    #   統合。~~Review/ReviewView.swift~~（2026-07-29廃止・削除）
+│   │   │   ├── GardenView.swift            # 画面本体。ダッシュボード（実施率・ストリーク・未実施回数・
+│   │   │   │                                #   ワーストランキング・平均遅れ時間・言い訳傾向）＋
+│   │   │   │                                #   振り返りセクション（AIコメント・週次レポート）を`List`で表示
+│   │   │   └── GardenBuilder.swift         # ⚠️2026-08-01の2度の廃止（誓いの庭本体・SCR-03空状態のミニ庭）
+│   │   │                                    #   後に残った、SCR-03完了お祝いの挿絵内の花（`IllustrationBloom`）
+│   │   │                                    #   のみを組み立てるSceneKitコード（UIKit非依存）
+│   │   ├── AppLock/                         # 新規SCR（basic_design.mdで採番）。FR-22専用画面（2026-07-29新設。
+│   │   │                                    #   設定画面から移動）
+│   │   │   └── AppLockView.swift           # 権限リクエスト・対象アプリ選択・予算設定・ライブ残り時間の
+│   │                                    #   円形ゲージ表示（2026-07-29：DeviceActivityReportを埋め込み）
+│   │   └── Components/                      # 画面横断で使う共通部品
+│   │       ├── JournalVisuals.swift        # 見た目のみの部品（DayPhase・SkyScene・TapedPicture・OathMark）。
+│   │       │                                #   TimeManagerWidgetとソース共有するためHaptics非依存
+│   │       ├── JournalComponents.swift     # 操作系部品（タブ切替等。Haptics依存。2026-08-12：マスコット「朱筆先生」は廃止）
+│   │       ├── InkComponents.swift         # 手描き風シェイプ（罫線・円相・墨線）。Widgetとも共有
+│   │       │                                #   （⚠️2026-08-19：`InkPotIcon.swift`〔3Dインク壺アイコン〕と
+│   │       │                                #   `InkPotRenderer.swift`〔そのSceneKit描画基盤・163行〕は削除済み。
+│   │       │                                #   2026-07-30〜08-01にカテゴリ色の表現を3Dインク壺から
+│   │       │                                #   フラットな色ドットへ変更した際にInkPotIconが削除され、
+│   │       │                                #   InkPotRendererは呼び出し元のないデッドコードとして
+│   │       │                                #   残っていたものを整合性チェックで発見し撤去した）
+│   │       ├── WeekdaySelector.swift       # 7つの丸トグルチップ（2026-08-07：ScheduleFormView内の
+│   │       │                                #   privateな部品からSCR-04・SCR-12共用の部品として切り出し）
+│   │       └── EmptyScheduleIllustration.swift  # 予定0件時の手描き風イラスト（Canvas/Path）
+│   ├── ViewModels/
+│   │   ├── AuthViewModel.swift             # FR-01ログイン状態管理・初回ログイン判定
+│   │   ├── HomeViewModel.swift             # FR-04一覧取得・FR-09実施記録操作
+│   │   ├── ScheduleFormViewModel.swift     # FR-03登録・FR-04編集・FR-18誓いカード生成呼び出し・バリデーション
+│   │   │                                    #   （⚠️2026-08-12：FR-12自然言語解析呼び出しは撤去済み）
+│   │   ├── CalendarViewModel.swift         # FR-05月表示・日表示の切り替えロジック
+│   │   ├── CategoryViewModel.swift         # FR-11カテゴリCRUD
+│   │   ├── ExcuseViewModel.swift           # FR-15未記録分の抽出・記録ロジック
+│   │   ├── GardenViewModel.swift           # FR-14ストリーク計算・FR-10実施率集計・FR-16言い訳フィードバック・
+│   │   │                                    #   FR-17週次レポート生成に加え、FR-24（未実施回数・ワースト
+│   │   │                                    #   ランキング・平均遅れ時間・言い訳傾向）を統合（2026-07-29：旧
+│   │   │                                    #   ReviewViewModelを吸収。⚠️2026-08-01：旧FR-21〔誓いの庭〕は
+│   │   │                                    #   廃止済みで、periodTypeは現在FR-24と共通化している）
+│   │   └── AppLockViewModel.swift          # FR-22。新設AppLock画面用（2026-07-29新設。`ScreenTimeService`
+│   │                                        #   をラップする。2026-08-05：単一設定から`AppLockFrame`配列
+│   │                                        #   （最大10枠）を扱う枠単位APIへ全面改訂。詳細はdetailed_design.md参照）
+│   ├── Services/
+│   │   ├── FirebaseAuthService.swift       # Sign in with Apple → Firebase Authサインインのシングルトン（FR-01）
+│   │   ├── FirestoreService.swift          # schedules/categories/records/scheduleExceptionsのCRUD共通処理
+│   │   ├── NotificationService.swift       # FR-19共通ルール#7 通知再スケジューリング処理（FR-06/FR-07/FR-08）
+│   │   ├── LiveActivityService.swift       # FR-13 Live Activity開始・終了処理
+│   │   ├── GeminiClient.swift              # FirebaseAIの初期化・GenerativeModelのシングルトン管理
+│   │                                        #   （⚠️2026-08-12：FR-12〔自然言語解析〕は保留のため
+│   │                                        #   `ScheduleParserService.swift`は削除済み。GeminiClient自体は
+│   │                                        #   FR-16/17/18が引き続き利用するため維持）
+│   │   ├── AIFeedbackService.swift         # FR-16言い訳フィードバック・FR-17週次弱点分析レポートの生成
+│   │   ├── PledgeService.swift             # FR-18 誓いの言葉（pledge）の生成
+│   │   ├── AppLogger.swift                 # FR-19共通ルール#5 エラーログ出力（匿名化uidのハッシュのみ記録）
+│   │   ├── BackgroundTaskRunner.swift      # バックグラウンド遷移時もFirestore書込み・通知処理を完了させる保護ヘルパー
+│   │   ├── WidgetDataBridge.swift          # FR-20 当日分のスケジュールをApp Group経由でWidgetへ渡す
+│   │   ├── WidgetRecordSyncService.swift   # FR-20拡張・FR-13。ウィジェット／Live Activity内で記録した
+│   │   │                                    #   未同期分をフォアグラウンド復帰時にFirestoreへ反映する
+│   │   │                                    #   （2026-08-19追記）
+│   │   └── ScreenTimeService.swift         # FR-22。権限リクエスト・前日delayMinutes合計の算出・
+│   │                                        #   DeviceActivityCenterへの監視登録・FamilyActivitySelectionの
+│   │                                        #   App Group書き出しを担当（2026-07-28追加）
+│   ├── Extensions/
+│   │   ├── Date+TimeManager.swift          # 曜日判定・時刻計算等の共通拡張（`repeatDays`判定等で使用）
+│   │   ├── Color+Hex.swift                 # カラーコード文字列からColorを生成する拡張
+│   │   └── View+DesignSystem.swift         # ボタンスタイル・ハプティック・共通モディファイア
+│   └── Resources/
+│       ├── GoogleService-Info.plist        # Firebase設定ファイル（Gitにコミットしない。.gitignoreに追加）
+│       ├── DesignTokens.swift              # デザインシステムのトークン定義（色・角丸・スペーシング）
+│       ├── MockData.swift                  # 初期データ・固定AIレスポンス（実データはFirestoreServiceが保持）
+│       └── garden_daisy.usdz               # ⚠️2026-08-01のFR-21廃止で18点削除・1点のみ残置。
+│                                            #   SCR-03完了お祝いの挿絵（`GardenBuilder.IllustrationBloom`）
+│                                            #   専用（旧FR-21本体の3Dモデル一式ではない）
+├── TimeManagerWidget/                       # Widget Extensionターゲット（Live Activity・ホーム画面ウィジェット）
+│   ├── TimeManagerWidgetBundle.swift       # WidgetBundle定義（Live Activity・ホーム画面ウィジェット双方を含める）
+│   ├── TimeManagerLiveActivity.swift       # Live ActivityのUI定義（FR-13。ActivityAttributes自体は
+│   │                                        #   2026-07-30よりModels/TimeManagerActivityAttributes.swiftへ移動）
+│   ├── TodayScheduleWidget.swift           # WG-01 ホーム画面ウィジェット本体（FR-20。Medium/Large対応）
+│   ├── WidgetRecordIntents.swift           # ウィジェット内のスタート/ストップボタンのAppIntent実装
+│   │                                        #   （FR-20拡張。iOS17以降限定。2026-08-19追記）
+│   ├── TimeManagerWidget.entitlements      # App Groupsエンティトルメント
 │   └── Info.plist
-├── firestore.rules                        # Firestoreセキュリティルール（NF-02。Firebase CLIでデプロイ）
+├── TimeManagerScreenTimeMonitor/            # DeviceActivityMonitor拡張ターゲット（FR-22。2026-07-28追加）
+│   ├── DeviceActivityMonitorExtension.swift  # `DeviceActivityMonitor`のサブクラス。
+│   │                                          #   `eventDidReachThreshold`でApp Group経由の
+│   │                                          #   FamilyActivitySelectionを読み取りManagedSettingsStore
+│   │                                          #   でシールドを適用する。Firebase非依存（TimeManagerWidget
+│   │                                          #   と同じ制約）
+│   ├── TimeManagerScreenTimeMonitor.entitlements  # Family Controls・App Groupsエンティトルメント
+│   └── Info.plist                          # NSExtensionPointIdentifier: com.apple.deviceactivity.monitor-extension
+├── TimeManagerActivityReport/                # DeviceActivityReport拡張ターゲット（FR-22拡張。2026-07-29追加。
+│   │                                          #   TimeManagerScreenTimeMonitorとは別種の拡張。2.2節参照）
+│   ├── RemainingScreenTimeReport.swift      # `DeviceActivityReportScene`準拠。App Groupから
+│   │                                          #   todayAllowanceMinutesを読み込み、DeviceActivityResultsから
+│   │                                          #   集計した本日の実使用時間との差分（残り時間）を
+│   │                                          #   円形ゲージのSwiftUI Viewとして描画するmakeConfigurationを実装
+│   ├── TimeManagerActivityReportExtension.swift  # 拡張のエントリポイント（`@main`の
+│   │                                          #   `DeviceActivityReportExtension`。2026-08-19追記）
+│   ├── TimeManagerActivityReport.entitlements  # Family Controls・App Groupsエンティトルメント
+│   └── Info.plist                          # NSExtensionPointIdentifier: com.apple.deviceactivityui.report-extension
+│                                              #   （2026-07-30訂正。deviceactivity.ではなくdeviceactivityui.が正しい）
+├── firestore.rules                          # Firestoreセキュリティルール（NF-02。Firebase CLIでデプロイ）
 ├── .gitignore
-└── README.md
+└── README.md                                # デプロイ前（Phase 8）にreadme-writerスキルで作成予定。現時点では未作成
 ```
 
 ### 各ファイルの責務
@@ -157,12 +352,20 @@ TimeManager/
 | `Services/FirestoreService.swift` | Firestoreへの読み書きを1箇所に集約する。View・ViewModelがFirestore SDKを直接呼ばないようにし、オフラインキャッシュ・エラーハンドリング（FR-19共通ルール#3）を一元化する |
 | `Services/NotificationService.swift` | FR-19共通ルール#7の「7日先までの個別通知スケジューリング」ロジックを実装する（iOSのローカル通知保留上限64件のため60日から短縮。2026-07-22）。`scheduleExceptions`の反映もここで行う |
 | `Services/LiveActivityService.swift` | `ActivityKit`の`Activity`ライフサイクル（開始・更新・終了）を管理する。`isProtectedTime`スケジュールの開始・終了タイミングで呼び出される |
-| `Services/GeminiClient.swift` | `FirebaseAI`（Firebase AI Logic）の`GenerativeModel`をシングルトンで初期化する。Gemini APIキーはアプリ内に持たず、Firebase AI Logicのプロキシ経由でリクエストする。他のGemini関連Serviceはすべてこのクライアントを利用する |
-| `Services/ScheduleParserService.swift` | FR-12用。`GeminiClient`に自然言語テキストを渡し、JSON Schemaで指定した構造化出力（title/startTime/endTime/repeatType/repeatDays/categoryName）を受け取る。失敗時は呼び出し元にエラーを返しフォールバックを促す |
+| `Services/GeminiClient.swift` | `FirebaseAI`（Firebase AI Logic）の`GenerativeModel`をシングルトンで初期化する。Gemini APIキーはアプリ内に持たず、Firebase AI Logicのプロキシ経由でリクエストする。他のGemini関連Serviceはすべてこのクライアントを利用する（⚠️2026-08-12：FR-12用に使っていた`ScheduleParserService.swift`は削除済み。FR-16/17/18は引き続き利用） |
 | `Services/AIFeedbackService.swift` | FR-16（言い訳コメント）・FR-17（週次弱点分析）用。`FirestoreService`から取得した`records`データを整形してプロンプトを組み立て、`GeminiClient`経由で構造化出力を取得する |
 | `Services/PledgeService.swift` | FR-18用。`motivationText`を`GeminiClient`に渡し20文字程度の`pledge`を生成する。失敗時は`motivationText`をそのまま返すフォールバックを行う |
-| `TimeManagerWidget/TimeManagerLiveActivity.swift` | Live Activityのロック画面・Dynamic Island UIを定義する。メインアプリと`ActivityAttributes`の型を共有する。`pledge`（FR-18）の表示にも対応する |
-| `Models/*.swift` | 各Firestoreコレクションのドキュメント構造をCodableで表現する。`FirebaseFirestore`のCodableサポート（`FirebaseFirestoreSwift`は10.17.0以降`FirebaseFirestore`に統合済み）を利用してデコードする |
+| `Services/AppLogger.swift` | FR-19共通ルール#5用。`OSLog`の`Logger`のみを使い、エラー種別・発生時刻・匿名化uid（SHA256ハッシュ先頭12文字）のみを記録する。スケジュールタイトル等のユーザー入力データは一切記録しない |
+| `Services/BackgroundTaskRunner.swift` | アプリがバックグラウンドに回った直後でもFirestore書込み・通知の再スケジューリング／取消を中断されず完了させる`beginBackgroundTask`ラッパー。済マーク操作・カテゴリCRUD・スケジュール保存等、非構造化`Task`で書込みを行う箇所すべてで使用する |
+| `Services/WidgetDataBridge.swift` | FR-20用。当日分のスケジュールをApp Group共有コンテナ（`group.com.hoshikenta.timemanager`）へ書き出し、`WidgetCenter.reloadTimelines`でウィジェットの再読み込みを要求する |
+| `Services/ScreenTimeService.swift`（2026-07-28追加） | FR-22用。`AuthorizationCenter`への権限リクエスト、フォアグラウンド復帰時の前日`delayMinutes`合計算出（`Models/Record.swift`の共通関数を使用）、`DeviceActivityCenter.startMonitoring`/`stopMonitoring`の呼び出し、`FamilyActivitySelection`・今日の許容時間のApp Group書き出しを担当する。監視停止時は必ずシールド解除（`ManagedSettingsStore`）も同時に行う（2.1節の注意参照） |
+| `Views/RootView.swift` | 起動時ルーティング（未ログイン→SCR-01、初回ログイン→SCR-02、それ以外→メインタブ）を`AuthViewModel`の状態から分岐する。`scenePhase`監視によるFR-19通知再スケジューリング・FR-20ウィジェット更新のトリガーもここが起点 |
+| `Views/Garden/GardenBuilder.swift` | ⚠️2026-08-01：FR-21（誓いの庭本体の3Dシーン）は全面廃止済み（FR-24へ置き換え）。現在はSCR-03完了お祝いの挿絵内の花（`IllustrationBloom`）のみをSceneKit・UIKit非依存で構築する縮小版として残置。macOS上のスクリプトから同じコードでオフスクリーンレンダリングし構図を検証できる設計は維持している |
+| `TimeManagerWidget/TimeManagerLiveActivity.swift` | Live Activityのロック画面・Dynamic Island UIを定義する。`ActivityAttributes`型（`Models/TimeManagerActivityAttributes.swift`）はメインアプリと共有する。`pledge`（FR-18）の表示にも対応する |
+| `TimeManagerWidget/TodayScheduleWidget.swift` | FR-20用。`TimelineProvider`が`WidgetDataBridge`の書き出したApp Groupデータを読み込み、`TimelineEntry`を1件返す（`policy: .never`。更新はメインアプリからの`reloadTimelines`呼び出しにのみ依存）。Medium/Large両サイズに対応 |
+| `TimeManagerScreenTimeMonitor/DeviceActivityMonitorExtension.swift`（2026-07-28追加） | `DeviceActivityMonitor`のサブクラス。OSからしきい値到達時に呼び出される`eventDidReachThreshold`で、App Group経由の`FamilyActivitySelection`を読み取り`ManagedSettingsStore`でシールドを適用する。Firebase非依存（`TimeManagerWidget`と同じ制約）でメインアプリのFirestoreデータには直接アクセスしない |
+| `TimeManagerActivityReport/RemainingScreenTimeReport.swift`（2026-07-29追加） | `DeviceActivityReportScene`準拠。`makeConfiguration(representing:)`でApp Groupから`ScreenTimeSettings.todayAllowanceMinutes`を読み込み、渡された`DeviceActivityResults`から本日の対象アプリ・カテゴリの実使用時間を集計、`残り時間 = max(0, todayAllowanceMinutes − 実使用時間)`を算出して円形ゲージのSwiftUI Viewとして返す。計算結果の数値はこのプロセスの外へは一切持ち出さない（Firebase非依存。2.2節参照） |
+| `Models/*.swift` | 各Firestoreコレクションのドキュメント構造をCodableで表現する。`FirebaseFirestore`のCodableサポート（`FirebaseFirestoreSwift`は10.17.0以降`FirebaseFirestore`に統合済み）を利用してデコードする。`Record.swift`は`delayMinutes`算出の共通関数も持つ（FR-09/FR-10/FR-24/FR-22で共用）。`ScreenTimeSettings.swift`（2026-07-29追加）のみFirestoreドキュメントではなくApp Group共有UserDefaults専用のCodable値型（FR-22。詳細はdetailed_design.md 7-2参照） |
 | `firestore.rules` | `users/{uid}`配下の全ドキュメントについて、リクエスト元の`uid`と一致する場合のみ読み書きを許可するルールを定義する（NF-02） |
 
 ---
@@ -184,6 +387,9 @@ TimeManager/
 | Live Activities対応 | Live ActivitiesはXcode Signing & Capabilitiesに独立したCapability項目として存在しない。メインアプリのInfo.plistに `NSSupportsLiveActivities = YES` を設定し、ActivityKitを使うWidget Extensionターゲットを追加するだけで有効になる（本プロジェクトはproject.ymlの`INFOPLIST_KEY_NSSupportsLiveActivities: YES`で管理） | FR-13。Apple個別審査は不要（NF-02） |
 | Widget Extensionターゲット | Xcode → File → New → Target → Widget Extension（「Include Live Activity」を有効化） | FR-13のLive Activity UIを実装するために必須のターゲット追加 |
 | App Groups Capability（2026-07-22追加） | Xcode → Signing & Capabilities → 「+ Capability」→ App Groups → `group.com.hoshikenta.timemanager`を`TimeManager`・`TimeManagerWidget`両ターゲットに追加（Apple Developer Portalでの登録が必要。自動署名で初回ビルド時に登録される想定） | FR-20（ホーム画面ウィジェット）。Widget ExtensionはFirebase非依存のため、メインアプリとの共有コンテナ経由でデータを渡すために必須 |
+| Family Controls Capability（2026-07-28追加。2026-07-29：対象ターゲット追加） | Xcode → Signing & Capabilities → 「+ Capability」→ Family Controls（`com.apple.developer.family-controls`）を`TimeManager`・`TimeManagerScreenTimeMonitor`・`TimeManagerActivityReport`の3ターゲットに追加。**Development扱いなら申請不要**でこの追加だけで実機動作する（worktree-desktopブランチで実機検証済み）。**App Store等へ配布する場合のみ**、Apple Developer Portalから別途「Family Controls (Distribution)」の承認申請が必要（審査観点：デジタルウェルビーイング用途であること。承認まで4営業日〜数週間） | FR-22（アプリ利用制限）。個人利用のみのPhase 1ではDevelopment扱いのまま進める |
+| App Groups Capability（TimeManagerScreenTimeMonitor向け。2026-07-28追加。2026-07-29：TimeManagerActivityReportにも追加） | 既存の`group.com.hoshikenta.timemanager`を`TimeManagerScreenTimeMonitor`・`TimeManagerActivityReport`両ターゲットに追加（Apple Developer Portalへの追加登録は不要。既存App Group ID の再利用） | FR-22。`ScreenTimeService`（メインアプリ）と`DeviceActivityMonitorExtension`（拡張）間、および`RemainingScreenTimeReport`（Report拡張）がメインアプリの書き出した`todayAllowanceMinutes`を読み取るために必須 |
+| DeviceActivityReport Extensionターゲット（2026-07-29追加） | Xcode → File → New → Target → Device Activity Report Extension | FR-22拡張。ライブ残り時間表示用の`TimeManagerActivityReport`ターゲット追加に必須（2.2節参照） |
 | `firestore.rules` | Firebase CLI（`firebase deploy --only firestore:rules`）でデプロイ | NF-02のFirestoreセキュリティルール |
 | App Check（App Attestプロバイダ） | Xcode → Signing & Capabilities は不要（コード側で`AppCheck.setAppCheckProviderFactory()`を設定）。実機ではApp Attest、シミュレータ・開発中はDebug Providerを使用 | Gemini API（FR-12/FR-16/FR-17/FR-18）へのリクエストを保護する（NF-06） |
 | Gemini API（Firebase AI Logic）の有効化 | Firebase Console → 構築 → AI Logic から有効化 | Firebase無料枠でのGemini API利用を開始する（NF-06：Phase 1は無料枠を使用） |
@@ -215,6 +421,7 @@ Dependency Rule：Exact Version、11.9.0固定
 | Time Sensitive Notifications Capability | Xcode → プロジェクト → Signing & Capabilities |
 | Live Activities Capability | Xcode → プロジェクト → Signing & Capabilities |
 | App Groups Capability（2026-07-22追加） | Xcode → プロジェクト → Signing & Capabilities（Apple Developer Portalでの登録が必要） |
+| Family Controls Capability（2026-07-28追加） | Xcode → プロジェクト → Signing & Capabilities（Development扱いは外部ポータルでの登録・申請不要。Xcode内で完結する） |
 | Firebase Authentication の Sign in with Apple 有効化 | Firebase Console → Authentication → Sign-in method → Apple を有効化 |
 | Firestoreセキュリティルール | Firebase Console → Firestore Database → ルール（`firestore.rules`の内容をデプロイ） |
 | Gemini API（Firebase AI Logic）有効化 | Firebase Console → 構築 → AI Logic → 「使ってみる」から有効化（無料枠のGemini Developer APIを選択） |

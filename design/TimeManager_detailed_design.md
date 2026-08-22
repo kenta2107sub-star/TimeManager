@@ -82,12 +82,8 @@ Swiftの`Codable`自動合成では書き込み対象フィールドに含まれ
 | `date` | string (YYYY-MM-DD) \| null | ❌ | `null` | `repeatType`が`once`の場合のみ意味を持つ、単発予定の対象日（2026-07-24追加） |
 | `categoryId` | string | ✅ | - | `categories`コレクションへの参照（外部キー相当） |
 | `isProtectedTime` | boolean | ✅ | `false` | |
-| `preNotifyEnabled` | boolean | ✅ | `false` | 2026-07-22変更：旧`preNotifyMinutes`単一値を廃止しフォローアップ通知と同形式に統一 |
-| `preNotifyCount` | number \| null | ❌ | `null` | `preNotifyEnabled=true`の場合のみ1以上の整数 |
-| `preNotifyIntervalMinutes` | number \| null | ❌ | `null` | 同上。開始時刻の`interval×n`分前にn回目を送る |
-| `followUpEnabled` | boolean | ✅ | `false` | |
-| `followUpCount` | number \| null | ❌ | `null` | `followUpEnabled=true`の場合のみ1以上の整数 |
-| `followUpIntervalMinutes` | number \| null | ❌ | `null` | 同上 |
+| `preNotifyMinutesList` | array\<number\> | ✅ | `[]` | 2026-08-04改訂：旧`preNotifyEnabled`／`preNotifyCount`／`preNotifyIntervalMinutes`（3フィールド）を統合。各要素＝開始時刻の何分前か（例：`[30, 15]`）。空配列＝事前通知なし。既存Firestoreドキュメントとの後方互換は行わない（クリーンブレイク） |
+| `followUpMinutesList` | array\<number\> | ✅ | `[]` | 2026-08-04改訂：旧`followUpEnabled`／`followUpCount`／`followUpIntervalMinutes`を統合。各要素＝終了時刻の何分後か。空配列＝フォローアップ通知なし |
 | `motivationText` | string \| null | ❌ | `null` | 1〜200文字（FR-18） |
 | `pledge` | string \| null | ❌ | `null` | Gemini生成結果またはフォールバック値（FR-18） |
 | `createdAt` | Timestamp | ✅ | サーバータイムスタンプ | 2026-07-24：`Schedule`構造体（`createdAt: Date?`）に追加し実装済み。繰り返し予定が作成日より前の日に適用されないようにする判定に使う（FR-19共通ルール#8参照） |
@@ -102,16 +98,29 @@ Swiftの`Codable`自動合成では書き込み対象フィールドに含まれ
 | `colorHex` | string | ✅ | - | 例：`"#FF6B6B"` |
 | `isDefault` | boolean | ✅ | `false` | 初回ログイン時にデフォルト5件のみ`true`で一括作成（FR-11 Step1） |
 
-#### `users/{uid}/records/{scheduleId}_{date}`（Record、FR-09/FR-15/FR-10）
+#### `users/{uid}/records/{scheduleId}_{date}`（Record、FR-09/FR-15/FR-10/FR-21/FR-22。2026-07-29改訂）
+
+> ⚠️ 2026-07-29：FR-09全面改訂（開始・終了2段階記録）に伴い、`completedAt`（済タップ時刻のみ）を
+> `actualStartAt`/`actualEndAt`に置き換える。**Firestoreの既存フィールド名は極力変更しない方針**を
+> 取る（詳細は下表・Codable互換性の注記を参照）。
 
 | フィールド | 型 | 必須 | デフォルト | 説明 |
 |---|---|---|---|---|
 | `scheduleId` | string | ✅ | - | |
 | `date` | string (YYYY-MM-DD) | ✅ | - | |
-| `status` | string enum(`done`\|`notDone`) | ✅ | `notDone` | |
+| `status` | string enum(`done`\|`notDone`\|`inProgress`) | ✅ | `notDone` | 2026-07-29：`inProgress`を追加（3値化）。**Firestore上の文字列値は`notDone`のまま変更しない**（Swift側のcase名のみ`notStarted`に改称し`rawValue`で吸収する。下記4-1参照）。理由：既存ドキュメントを無変換で読み続けるため（移行スクリプト不要） |
+| `actualStartAt` | Timestamp \| null | ❌ | サーバータイムスタンプ（スタートタップ時に設定） | 2026-07-29追加。`status`が`inProgress`/`done`の場合のみ値を持つ |
+| `actualEndAt` | Timestamp \| null | ❌ | サーバータイムスタンプ（ストップタップ時に設定） | 2026-07-29追加。`status`が`done`の場合のみ値を持つ。旧`completedAt`を置き換える |
 | `reason` | string enum(`busy`\|`forgot`\|`notMotivated`\|`other`) \| null | ❌ | `null` | FR-15 |
 | `reasonNote` | string \| null | ❌ | `null` | `reason=other`の場合のみ1〜100文字 |
-| `completedAt` | Timestamp \| null | ❌ | サーバータイムスタンプ（`status`が`done`に変わるたび更新） | 2026-07-23：`Record`構造体に`Date?`として追加した（FR-21「誓いの庭」の遅れ算出で使用）。`Date`はプレーンなFoundation型のため`Record.swift`にFirebase importは不要で、Widget Extension共有制約に抵触しない |
+
+**`completedAt`の扱い（2026-07-29、ユーザー判断確定）**：新方式では`completedAt`フィールドへの書き込みを
+停止する（`Record`構造体からも削除する）。2026-07-29以前に「済」1回タップ方式で記録済みの
+既存ドキュメント（`completedAt`のみを持ち`actualStartAt`/`actualEndAt`を持たない）については、
+**遅れの復元・フォールバック計算は行わない**（ユーザー承認済み。過去分は振り返り・誓いの庭の
+遅れ集計上「未実施」と同様に扱われる。詳細は2-3・3-2「`Record.delayMinutes`」参照）。Firestore上に
+残った`completedAt`フィールド自体は削除しない（無害な未使用フィールドとして放置してよい。
+個人利用規模のドキュメント数のため、クリーンアップの費用対効果がない）。
 
 #### `users/{uid}/scheduleExceptions/{originalScheduleId}_{date}`（ScheduleException、FR-04）
 
@@ -231,10 +240,11 @@ publicメソッド契約をここで確定する。全メソッドはFirebase Au
 | `FirestoreService` | FR-03/04/09/10/11/14/15 | インメモリ配列 | 各メソッドを`async throws`化、Firestore接続、`isOffline`追加 |
 | `NotificationService` | FR-06/07/08、FR-19 #7 | 空実装 | `UNUserNotificationCenter`への実登録 |
 | `LiveActivityService` | FR-13 | 空実装 | `ActivityKit`への実接続 |
-| `GeminiClient` | FR-12/16/17/18 | 空のシングルトン | `FirebaseAI`初期化＋構造化出力の共通呼び出しメソッド追加 |
-| `ScheduleParserService` | FR-12 | 固定レスポンス | `GeminiClient`経由の実呼び出し |
+| `GeminiClient` | FR-16/17/18 | 空のシングルトン | `FirebaseAI`初期化＋構造化出力の共通呼び出しメソッド追加。2026-08-12：FR-12撤去に伴い利用元から外れた |
+| ~~`ScheduleParserService`~~ | ~~FR-12~~ | ~~固定レスポンス~~ | 2026-08-12：FR-12自体を撤去したため削除（本節末尾のノート参照） |
 | `AIFeedbackService` | FR-16/17 | 固定レスポンス | 同上 |
 | `PledgeService` | FR-18 | 固定レスポンス | 同上 |
+| `ScreenTimeService`（2026-07-29新規） | FR-22 | 存在しない（モックフェーズなし。新規実装） | Family Controls権限リクエスト・`DeviceActivityCenter`監視登録・App Group書き出しを担当。Firebaseに依存せず`FirestoreService`から渡された`[Schedule]`/`[Record]`のみを引数で受け取る（責務分離。2-10参照） |
 
 ### 2-2. `FirebaseAuthService`（FR-01）
 
@@ -315,14 +325,27 @@ final class FirestoreService: ObservableObject {
     /// FR-11 Step1：初回ログイン時にデフォルト5件をWriteBatchで一括作成する
     func seedDefaultCategories(uid: String) async throws
 
-    // MARK: - Records（FR-09/FR-15/FR-10）
+    // MARK: - Records（FR-09。2026-07-29全面改訂：開始・終了2段階記録。旧`setRecord`を4メソッドに分割）
 
-    /// users/{uid}/records/{scheduleId}_{date} に setData(merge: true)
-    /// statusがdoneに変わる場合はcompletedAtにサーバータイムスタンプを設定し、
-    /// NotificationService.cancelFollowUpNotifications(scheduleId:date:) を呼び出す（FR-08 Step3・FR-09 Step5）
-    func setRecord(scheduleId: String, date: String, status: RecordStatus) async throws
+    /// FR-09 Step1「スタート」：users/{uid}/records/{scheduleId}_{date} に
+    /// setData(merge: true)し、actualStartAtにサーバータイムスタンプ・statusにinProgressを設定する。
+    /// 2026-07-30追加：FR-09新Step7「実績のやり直し」でもこのメソッドをそのまま再利用するため、
+    /// actualEndAtも明示的にFieldValue.delete()する（完了済みからの再スタートで前回の終了時刻が
+    /// 持ち越されないようにするため）
+    func startRecord(scheduleId: String, date: String) async throws
 
-    /// 同上のreason/reasonNoteをmerge（FR-15 Step4）
+    /// FR-09 Step4「ストップ」：actualEndAtにサーバータイムスタンプ・statusにdoneを設定する。
+    /// FR-08 Step3・FR-09 Step4の未発火フォローアップ通知キャンセル
+    /// （NotificationService.cancelFollowUpNotifications(scheduleId:date:)）をここから呼び出す
+    func stopRecord(scheduleId: String, date: String) async throws
+
+    /// FR-09 Step3「キャンセル」（進行中→未着手）：actualStartAtをFieldValue.delete()し、
+    /// statusにnotStartedを設定する
+    func cancelRecord(scheduleId: String, date: String) async throws
+
+    /// 同上のreason/reasonNoteをmerge（FR-15 Step4）。2026-08-12改訂：`status`も明示的に
+    /// 書き込む（既存レコードがあれば現在のstatusを維持、無ければ`.notStarted`。理由は本節末尾の
+    /// 2026-08-12バグ修正ノート参照）
     func setExcuse(scheduleId: String, date: String, reason: ExcuseReason, reasonNote: String?) async throws
 
     func record(scheduleId: String, date: String) -> Record?
@@ -331,7 +354,7 @@ final class FirestoreService: ObservableObject {
     /// クライアント側フィルタ（モックの実装ロジックをそのまま踏襲する）
     func schedules(on date: Date) -> [Schedule]
 
-    /// FR-15：前日以前でfollowUpEnabled=true・当日分status!=done・reason未記録の(scheduleId, date)組を抽出する
+    /// FR-15：前日以前でfollowUpMinutesListが空でない・当日分status!=done・reason未記録の(scheduleId, date)組を抽出する（2026-08-04：followUpEnabled廃止に伴い条件変更）
     func unrecordedFollowUpTargets(asOf date: Date) -> [(scheduleId: String, date: String)]
 }
 
@@ -340,6 +363,58 @@ enum FirestoreServiceError: Error {
     case writeFailed(Error) // オフライン以外の書込み失敗（セキュリティルール違反等）
 }
 ```
+
+**`startRecord`/`stopRecord`/`cancelRecord`の実装（2026-07-29追加。2026-07-30改訂）**：
+いずれも旧`setRecord`と同じ`setData(merge: true)`パターンを踏襲し、フィールド単位で
+`FieldValue.serverTimestamp()`（設定）／`FieldValue.delete()`（削除）を使い分ける。
+
+```swift
+func startRecord(scheduleId: String, date: String) async throws {
+    guard let uid = currentUserId else { return }
+    try await logged("startRecord") {
+        let ref = db.collection("users").document(uid).collection("records").document("\(scheduleId)_\(date)")
+        try await ref.setData([
+            "scheduleId": scheduleId,
+            "date": date,
+            "status": RecordStatus.inProgress.rawValue,
+            "actualStartAt": FieldValue.serverTimestamp(),
+            "actualEndAt": FieldValue.delete()
+        ], merge: true)
+    }
+}
+```
+
+`stopRecord`は`status: RecordStatus.done.rawValue`・`actualEndAt: FieldValue.serverTimestamp()`を
+mergeしたうえで、成功後に`NotificationService.shared.cancelFollowUpNotifications(scheduleId:date:)`を
+呼び出す（旧`setRecord`の`if status == .done`分岐と同じ位置づけ）。
+
+`cancelRecord`は`status: RecordStatus.notStarted.rawValue`・`actualStartAt: FieldValue.delete()`を
+merge（`completedAt`は書き込み対象から完全に外す。1-3参照）。
+
+> ⚠️ 2026-07-30廃止：旧`resetRecord`（`status: RecordStatus.notStarted.rawValue`・
+> `actualStartAt`/`actualEndAt`とも`FieldValue.delete()`）は、完了状態バッジの再タップで
+> 未着手に戻す操作（旧FR-09 Step7）専用のメソッドだった。ユーザー要望によりその操作自体を
+> 廃止し「実績のやり直し」（`RecordDetailPanel`のリロードアイコン＋確認モーダル経由で
+> `startRecord`を直接呼び出す）に統一したため、他に呼び出し元がなくなり完全に削除した。
+
+> ✅ 2026-07-30解消：2026-07-29発見時点では実際の`FirestoreService.setExcuse`が本書の記載と異なり
+> ローカルの`records`配列（`upsertRecord`という既存のprivateヘルパー経由）を直接書き換えるだけで
+> Firestoreへの書込みを行っておらず、次のスナップショット反映で変更が消える実装ドリフトがあった
+> （2026-07-30のコードレビューで再発見）。本書の記載どおり`async throws`でのFirestore
+> `setData(merge:)`書込みに置き換え、`upsertRecord`自体（`setExcuse`専用の未使用ヘルパーに
+> なったため）も削除した。あわせて`unrecordedFollowUpTargets(asOf:)`（FR-15 Step1）もコードに
+> 存在しなかったため新規実装し、`ExcuseViewModel`・`MainTabView`をFirestoreの実データに接続した
+> （3-2参照）。
+
+> ⚠️ 2026-08-12バグ修正：上記の書込みは`scheduleId`/`date`/`reason`/`reasonNote`のみで、
+> `status`フィールドを含めていなかった。一度も`startRecord`が呼ばれていない対象（＝Firestore上に
+> ドキュメント自体がまだ無い対象）に対して呼ぶと、`status`を持たない不完全なドキュメントが
+> 新規作成される。`Record`（4-1参照）の`status`は非Optionalのため、`recordListener`の
+> `try? $0.data(as: Record.self)`が当該ドキュメントのデコードに失敗して`records`配列から
+> 静かに除外され、`unrecordedFollowUpTargets`が「まだ記録されていない」と判定し続けて
+> 言い訳登録画面がアプリ再起動のたびに再表示される不具合になっていた（ユーザー報告により発覚）。
+> `record(scheduleId:date:)`でローカルキャッシュ上の既存レコードを確認し、既存なら現在の`status`を
+> そのまま書き込み（値を変えない）、存在しなければ`.notStarted`を明示的に書き込むよう修正した。
 
 ### 2-4. `NotificationService`（FR-06/07/08、FR-19共通ルール#7）
 
@@ -369,27 +444,143 @@ final class NotificationService {
 | 種別 | 識別子サフィックス | `interruptionLevel` | 本文 |
 |---|---|---|---|
 | リマインド（FR-06） | `_reminder` | `.timeSensitive` | `"{title}の時間です"` |
-| 事前通知（FR-07） | `_preNotify{n}` | `.active` | `"まもなく{title}の時間です（{preNotifyIntervalMinutes×n}分前）"` |
+| 事前通知（FR-07） | `_preNotify{n}` | `.active` | `"まもなく{title}の時間です（{preNotifyMinutesList[n-1]}分前）"` |
 | フォローアップ（FR-08） | `_followUp{n}` | `.timeSensitive` | `"{title}はまだ完了していません（{n}回目のお知らせ）"` |
 
 通知タイトルは全種別共通で `"TimeManager"`（FR-19共通ルール#1）。
 
-### 2-5. `LiveActivityService`（FR-13）
+> ⚠️ 2026-08-04改訂：`preNotifyCount`×`preNotifyIntervalMinutes`（等間隔の繰り返し）から
+> `preNotifyMinutesList`（個別に選べる時刻の配列）への刷新に伴い、`_preNotify{n}`・
+> `_followUp{n}`の`n`は「配列のインデックス+1」を意味するようになった（等間隔である前提は
+> なくなった）。`followUp`側も同様に`followUpMinutesList`の配列インデックスを使う
+
+> ⚠️ 2026-07-30（バグ修正）：`rescheduleNotifications`はFR-19共通ルール#7のトリガー③
+> （フォアグラウンド復帰）のたびに対象スケジュールの全日程を無条件で再構築していたため、
+> FR-09で「完了」にした当日のfollowUp通知（`cancelFollowUpNotifications`で一度キャンセル
+> 済み）が、次にアプリを開いた瞬間に復活して再送されてしまう不具合があった
+> （FR-08異常系「既に完了済みの場合、以降の予定済み通知は自動的にキャンセルされ送信され
+> ない」に反する）。`rescheduleNotifications`内で対象日の`FirestoreService.shared.records`
+> を参照し、`status == .done`の日はfollowUpを再登録しないよう修正した。
+
+### 2-5. `LiveActivityService`（FR-13。2026-07-30実装。2026-08-11：実施記録状態の反映を追加。
+2026-08-12：「実績の記録し直し」がLive Activityへ反映されない不具合を修正。同日2回目：
+再記録時のストップ未反映バグ修正＋旧Activityの即時消去を追加）
 
 ```swift
 final class LiveActivityService {
     static let shared: LiveActivityService
     private init()
 
-    /// FR-13 Step1：isProtectedTime=trueのスケジュールのstartTime到達時に呼び出す。
-    /// pledgeが存在する場合はTimeManagerActivityAttributes.ContentStateに含める
-    func start(for schedule: Schedule) async throws
-
-    /// FR-13 Step3：endTime到達時に呼び出す
-    func end(for schedule: Schedule) async
+    /// schedule.idごとに起動中のActivityを保持する（FR-13 Step7：同時間帯の複数スケジュールに
+    /// 個別対応するため）
+    private var activities: [String: Activity<TimeManagerActivityAttributes>] = [:]
 
     /// FR-13 Step5：ActivityAuthorizationInfo().areActivitiesEnabled
     var areActivitiesEnabled: Bool { get }
+
+    /// FR-13 Step1：isProtectedTime=trueのスケジュールのstartTime到達時に呼び出す。
+    /// pledgeが存在する場合はTimeManagerActivityAttributes.ContentStateに含める。
+    /// 2026-08-11追加：ContentStateのrecordStatus/actualStartAt/actualEndAtは
+    /// currentRecordState(scheduleId:dateKey:)（下記）から初期値を設定する
+    /// （既にウィジェット/アプリ側で記録済み・進行中の場合、その状態を引き継ぐため）。
+    /// 残り時間は`scheduledStartAt`/`scheduledEndAt`（絶対時刻）としてContentStateへ渡す
+    /// （表示側がText/ProgressView(timerInterval:)でライブ更新するため。旧remainingMinutes: Intは廃止）。
+    ///
+    /// ⚠️ 2026-08-11バグ修正：`activities`辞書はこのクラスのインスタンスの生存期間中しか
+    /// 保持されないメモリ上のキャッシュのため、アプリが一度完全終了して再起動すると空になる。
+    /// Live Activity自体はアプリのプロセスと独立してロック画面に表示され続けるため、この辞書だけを
+    /// 見て「まだ無いから新規作成」と判断すると、既に表示中のLive Activityに対して重複して
+    /// Activity.requestしてしまい、2つのLive Activityが同時に表示される不具合になっていた
+    /// （片方だけがスタート/ストップ操作を反映し、もう片方は古い状態のまま残る。ユーザー報告により
+    /// 発覚）。プロセスをまたいで共有されるActivityKitのグローバルな一覧
+    /// （`Activity<Attributes>.activities`）に既存のActivityがないか必ず先に確認し、あれば
+    /// それを辞書へ復元して再利用する（新規作成しない）よう修正した。2026-08-12改訂：この
+    /// 「既存のActivityがあるか」の判定を`activeActivity(for:)`（下記）経由に変更した。
+    ///
+    /// 2026-08-12追加：`activeActivity(for:)`が「既存Activityなし」と判定した直後（＝新規作成が
+    /// 確定した直後）、`dismissLingeringActivity(for:)`（下記）を呼び、同じscheduleIdの前回完了分
+    /// （`.ended`。5分後の自動消去待ち）が残っていれば即座に消去を試みる。「実績の記録し直し」時に
+    /// 旧・新2枚のLive Activityが並んで見えるのを防ぐため（ユーザー要望。ただし`end()`済み
+    /// Activityへの再度の`end()`呼び出しの効果はApple公式ドキュメントで明確に文書化されておらず、
+    /// ベストエフォートの対応）
+    func start(for schedule: Schedule) async throws
+
+    /// 記録状態（recordStatus/actualStartAt/actualEndAt）のみを再取得して反映する（2026-08-11改訂：
+    /// 残り時間はText(timerInterval:)等により端末側で自動更新されるようになったため、このメソッドが
+    /// 担う役割ではなくなった。旧updateRemainingTimeから改名）。完了（.done）を検知した場合は
+    /// 単なるupdateではなくendActivity(_:state:)（下記）で完了5分後の自動消去を設定して終了する。
+    /// 2026-08-11バグ修正：start(for:)と同じくActivityKitのグローバルな一覧もフォールバックとして確認する。
+    /// 2026-08-12改訂：`activeActivity(for:)`経由にした
+    func refreshRecordState(for schedule: Schedule, now: Date = Date()) async
+
+    /// FR-13 Step3：endTime到達時に呼び出す。2026-08-11追加：recordStatusが.inProgressの間は
+    /// 終了させない（ストップボタンを消してしまうと記録を終えられなくなるため。requirements.md
+    /// FR-13「Live Activity内での実施記録」Step6参照）。2026-08-11バグ修正：グローバルな一覧も
+    /// フォールバックとして確認する。2026-08-12改訂：`activeActivity(for:)`経由にした
+    func end(for schedule: Schedule) async
+
+    /// 2026-08-11新設：記録済み（.done）の場合は実際の終了時刻から5分後に自動的に消えるよう
+    /// dismissalPolicyを設定して終了する（ActivityUIDismissalPolicy.after(_:)）。それ以外は即座に終了する
+    private func endActivity(_ activity: Activity<TimeManagerActivityAttributes>, state: TimeManagerActivityAttributes.ContentState) async
+
+    /// フォアグラウンド復帰のたびに呼び出す追いつき処理（2026-07-30追加）。プッシュ通知・
+    /// BGTaskScheduler等のサーバー基盤を持たないため、startTime/endTime到達の正確な検知は
+    /// アプリ実行中の間しか保証できない（requirements.md FR-13の2026-07-30注記・ユーザー承認済み）。
+    /// バックグラウンドで見逃した分をここでまとめて開始・更新・終了する。
+    /// `protectedSchedulesToday`は呼び出し元が`FirestoreService.schedules(on:)`
+    /// （scheduleExceptions反映済み）で絞り込んだ本日の`isProtectedTime`スケジュールを渡す
+    /// （FR-13 Step6：`RootView.onForegroundActive()`から呼ばれる。3-3参照ではなくRootView自体）。
+    /// 2026-08-12改訂：内部実装をprivateの`syncActivity(for:now:)`（新設）へ委譲し、下記
+    /// `syncAfterRecordChange(for:now:)`と処理を共有するようにした
+    func reconcile(protectedSchedulesToday: [Schedule], now: Date = Date()) async
+
+    /// 2026-08-12新設：`HomeViewModel.startRecord/stopRecord/cancelRecord`から、Firestore書き込み
+    /// 直後に呼び出す。以前は`HomeView`（アプリ内）での記録操作がLive Activityへ一切伝わらず、
+    /// 次のフォアグラウンド復帰（`reconcile`）まで反映されなかった。内部的には`reconcile`と同じ
+    /// `syncActivity(for:now:)`を1件だけ呼ぶ（`protectedTime`でないスケジュールは何もしない）
+    func syncAfterRecordChange(for schedule: Schedule, now: Date = Date()) async
+
+    /// 2026-08-12新設：`reconcile`・`syncAfterRecordChange`が共有する内部実装（時間帯に応じて
+    /// start/refreshRecordState/endのいずれかを呼ぶ、旧`reconcile`のループ本体そのもの）
+    private func syncActivity(for schedule: Schedule, now: Date) async
+
+    /// ⚠️ 2026-08-12新設・バグ修正：「予定の実績を記録し直す」操作（完了済み→`startRecord`の
+    /// 再利用によるやり直し）をしても、Live Activityが取り直しされない不具合が報告された。
+    /// 原因は2点。①`LiveActivityRecordIntents.swift`の`LiveActivityRecordUpdater.applyStop`は
+    /// ActivityKitのグローバル一覧を直接操作するため、このクラスの`activities`辞書は同期されず、
+    /// 完了後も「既にendしたActivityへの参照」が辞書に残り続けていた。②WebSearchでApple公式
+    /// ドキュメント・Developer Forumsを確認したところ、一度`.end()`したActivityは`ActivityState.ended`
+    /// になり、それ以降`.update()`を呼んでも表示内容は変わらない（endから復活させる方法はなく、
+    /// 再開するには`Activity.request()`で新規作成するしかない）。従来の`start(for:)`
+    /// （2026-08-11修正時点）は`.ended`かどうかを見ずにscheduleId一致だけで「既存Activityあり」と
+    /// 判断していたため、完了済み（`.ended`）のActivityを誤って「再利用可能」とみなし、
+    /// `refreshRecordState`経由で`.update()`を呼ぶだけで終わり、新規Activityが作られていなかった。
+    /// `activeActivity(for:)`は状態が`.active`のActivityのみを返すようにし、ローカル辞書に
+    /// `.active`でない参照が残っていた場合はここで取り除く（副作用）。これにより`start(for:)`が
+    /// 「既存Activityなし」と正しく判定し、`Activity.request()`で新規Activityを作成するようになる
+    private func activeActivity(for scheduleId: String) -> Activity<TimeManagerActivityAttributes>?
+
+    /// ⚠️ 2026-08-12新設：`start(for:)`が新規Activity作成を確定した直後に呼ぶ。同じscheduleIdの
+    /// 残存Activity（この時点で`.active`でないことは呼び出し元で確認済み＝前回完了時の`.ended`）が
+    /// あれば`dismissalPolicy: .immediate`で即座に消去を試みる。WebSearchでApple公式ドキュメント・
+    /// Developer Forumsを確認したが「既にendしたActivityへ再度end()を呼んだ場合の挙動」は
+    /// 明確に文書化されておらず、確実に効くという保証はない（`end`は非throwingのため、効かなかった
+    /// 場合もクラッシュ・エラーにはならず、単に元々の5分後の自動消去がそのまま働く。実機での
+    /// 効果確認が必要）
+    private func dismissLingeringActivity(for scheduleId: String) async
+
+    /// 2026-08-11新設：指定スケジュールの「現在の記録状態」を判定する。`WidgetRecordStore`
+    /// （FR-20と共有。ウィジェット/Live Activity内操作で未同期の分）を`FirestoreService.shared.records`
+    /// より優先する（タップ直後の見た目を優先し、フォアグラウンド復帰での同期完了を待たない）
+    private func currentRecordState(scheduleId: String, dateKey: String) -> (status: RecordStatus, start: Date?, end: Date?) {
+        if let pending = WidgetRecordStore.pendingRecord(scheduleId: scheduleId, dateKey: dateKey) {
+            return (pending.actualEndAt == nil ? .inProgress : .done, pending.actualStartAt, pending.actualEndAt)
+        }
+        if let record = FirestoreService.shared.record(scheduleId: scheduleId, date: dateKey) {
+            return (record.status, record.actualStartAt, record.actualEndAt)
+        }
+        return (.notStarted, nil, nil)
+    }
 }
 
 enum LiveActivityServiceError: Error {
@@ -398,10 +589,230 @@ enum LiveActivityServiceError: Error {
 }
 ```
 
-`TimeManagerActivityAttributes`／`ContentState`は`TimeManagerWidget/TimeManagerLiveActivity.swift`に
-定義済み（モックのまま変更不要）。
+`TimeManagerActivityAttributes`／`ContentState`は`Models/TimeManagerActivityAttributes.swift`に定義する
+（2026-07-30訂正：当初`TimeManagerWidget/TimeManagerLiveActivity.swift`に定義していたが、実機ビルドで
+`LiveActivityService`（`TimeManager`本体ターゲット）から「Cannot find type 'TimeManagerActivityAttributes'
+in scope」というエラーが発生した。`TimeManagerWidget/`はWidget拡張ターゲット専用のソースパスで
+メインアプリのターゲットには含まれないため、両ターゲットで使う型は既存の`WidgetScheduleEntry.swift`
+等と同じく`Models/`に置く必要があった。`TimeManagerWidget`のソース設定は元々`Models/`フォルダ全体を
+共有する構成のため、project.yml自体の変更は不要だった）。
 
-### 2-6. `GeminiClient`（FR-12/16/17/18の共通基盤）
+#### 2-5-1. Live Activity内での実施記録（2026-08-11新設）
+
+requirements.md FR-13「Live Activity内での実施記録」の技術設計。FR-20（ウィジェット内実施記録）と
+同じ`WidgetRecordStore`（`Models/WidgetScheduleEntry.swift`）・`WidgetRecordSyncService`をそのまま
+再利用する。iOS17以降限定（`AppIntent`を使うインタラクティブLive Activityの最小要件）。
+
+```swift
+// Models/TimeManagerActivityAttributes.swift（既存ファイルを拡張）
+struct TimeManagerActivityAttributes: ActivityAttributes {
+    public struct ContentState: Codable, Hashable {
+        // 2026-08-11・2回目改訂：remainingMinutes: Intを廃止し、絶対時刻の範囲に変更した。
+        // Int方式はフォアグラウンド復帰時にしか更新されず、Live Activity表示中にアプリが
+        // バックグラウンドのままだと数字が固定されたまま進まない不具合があった（ユーザー指摘で発覚）。
+        // scheduledStartAt/scheduledEndAtを持たせることで、表示側がText(timerInterval:)/
+        // ProgressView(timerInterval:)（iOS16以降の公式ライブ更新API）を使い、アプリの介入なしに
+        // 端末側だけで正確にカウントダウンできるようにした
+        var scheduledStartAt: Date
+        var scheduledEndAt: Date
+        var pledge: String?
+        var recordStatus: RecordStatus
+        var actualStartAt: Date?
+        var actualEndAt: Date?
+    }
+    var title: String
+    var scheduleId: String   // 記録操作の対象特定に必要
+    var dateKey: String      // Record.dateと同じ形式（YYYY-MM-DD）
+}
+```
+
+`LiveActivityService`（2-5参照）は`start(for:)`で`scheduledStartAt`/`scheduledEndAt`を
+`schedule.startTime`/`endTime`から算出してセットする。旧`updateRemainingTime(for:now:)`は
+残り時間を扱わなくなったため`refreshRecordState(for:now:)`に改名し、`recordStatus`/
+`actualStartAt`/`actualEndAt`のみを再取得して反映する役割に変更した。
+
+```swift
+// Models/LiveActivityRecordIntents.swift（新規。TimeManager・TimeManagerWidget両ターゲットで共有）
+import AppIntents
+import ActivityKit
+
+/// ⚠️ Apple Developer Forums #735382で確認済み：AppIntent.perform()がWidget Extensionの
+/// プロセスで実行された場合、Activity<Attributes>.activitiesが常に空配列を返し、表示中の
+/// Activityを直接更新できない。perform()をメインアプリのプロセスで実行させるには、同じ
+/// AppIntent型をメインアプリのターゲットにも含める必要がある（FR-20のWidgetRecordStoreへの
+/// 保存はプロセスに依存せず動作するため、こちらは従来どおり実行される）
+@available(iOS 17.0, *)
+struct StartLiveActivityRecordIntent: AppIntent {
+    static var title: LocalizedStringResource = "記録を開始"
+    @Parameter(title: "scheduleId") var scheduleId: String
+    @Parameter(title: "dateKey") var dateKey: String
+
+    init() {}
+    init(scheduleId: String, dateKey: String) {
+        self.scheduleId = scheduleId
+        self.dateKey = dateKey
+    }
+
+    func perform() async throws -> some IntentResult {
+        let now = Date()
+        WidgetRecordStore.upsertStart(scheduleId: scheduleId, dateKey: dateKey, at: now)
+        await LiveActivityRecordUpdater.applyStart(scheduleId: scheduleId, at: now)
+        return .result()
+    }
+}
+
+@available(iOS 17.0, *)
+struct StopLiveActivityRecordIntent: AppIntent {
+    static var title: LocalizedStringResource = "記録を終了"
+    @Parameter(title: "scheduleId") var scheduleId: String
+    @Parameter(title: "dateKey") var dateKey: String
+
+    init() {}
+    init(scheduleId: String, dateKey: String) {
+        self.scheduleId = scheduleId
+        self.dateKey = dateKey
+    }
+
+    func perform() async throws -> some IntentResult {
+        let now = Date()
+        WidgetRecordStore.markStop(scheduleId: scheduleId, dateKey: dateKey, at: now)
+        await LiveActivityRecordUpdater.applyStop(scheduleId: scheduleId, at: now)
+        return .result()
+    }
+}
+
+/// 表示中のActivityを直接検索し即座にContentStateを更新する（タップ直後の見た目を更新するため。
+/// Firestoreへの永続化はWidgetRecordSyncService.reconcilePendingRecords()が別途行う）
+@available(iOS 17.0, *)
+enum LiveActivityRecordUpdater {
+    static func applyStart(scheduleId: String, at date: Date) async {
+        guard let activity = matchingActivity(scheduleId: scheduleId) else { return }
+        var state = activity.content.state
+        state.recordStatus = .inProgress
+        state.actualStartAt = date
+        state.actualEndAt = nil
+        await activity.update(ActivityContent(state: state, staleDate: nil))
+    }
+
+    // 2026-08-11追加：完了5分後にLive Activityが自動的に消えるようユーザーから要望があり、
+    // updateではなくend(_:dismissalPolicy:)を呼ぶよう変更した。ActivityUIDismissalPolicy.after(_:)は
+    // 「指定日時」と「終了から4時間後」のいずれか早い方で消去される公式仕様（Apple Developer
+    // Documentationで確認済み）
+    static func applyStop(scheduleId: String, at date: Date) async {
+        guard let activity = matchingActivity(scheduleId: scheduleId) else { return }
+        var state = activity.content.state
+        state.recordStatus = .done
+        state.actualEndAt = date
+        await activity.end(
+            ActivityContent(state: state, staleDate: nil),
+            dismissalPolicy: .after(date.addingTimeInterval(5 * 60))
+        )
+    }
+
+    // ⚠️ 2026-08-19修正（Phase 7ループ2周目・コードレビュー🟡）：`LiveActivityService.activeActivity(for:)`
+    // （2-5節参照）は「`.ended`のActivityへ`update()`しても表示が反映されない」不具合（2026-08-12発覚）
+    // への対応として`.active`状態のみを返すよう改修済みだが、このメソッドは同じ不具合クラスを
+    // 再現し得る書き方のまま残っていた（現状はView側のガードにより実害はないが、再発防止のため揃える）
+    private static func matchingActivity(scheduleId: String) -> Activity<TimeManagerActivityAttributes>? {
+        Activity<TimeManagerActivityAttributes>.activities.first {
+            $0.attributes.scheduleId == scheduleId && $0.activityState == .active
+        }
+    }
+}
+```
+
+project.ymlの変更は不要（`Models/`フォルダ全体が`TimeManager`本体ターゲット・`TimeManagerWidget`
+ターゲットの双方に既に共有されているため、新規ファイルを`Models/`に置くだけで両ターゲットに含まれる）。
+
+```swift
+// TimeManagerWidget/TimeManagerLiveActivity.swift（2026-08-11・3回目改訂：3案のモックアップ比較を
+// 経て「タイマー中心・円環プログレス」案を採用。円環プログレスはiOS16以降のAPIのため
+// @availableゲート不要〔全ユーザーに提供〕。ボタンのみiOS17以降でゲートする）
+@ViewBuilder
+private func liveActivityRing(state: TimeManagerActivityAttributes.ContentState) -> some View {
+    if state.recordStatus == .done {
+        Image(systemName: "checkmark.circle.fill")
+            .resizable()
+            .foregroundStyle(Color.appLeafText)
+    } else {
+        ProgressView(
+            timerInterval: state.scheduledStartAt...state.scheduledEndAt,
+            countsDown: true
+        ) {
+            EmptyView()
+        } currentValueLabel: {
+            EmptyView()
+        }
+        .progressViewStyle(.circular)
+        .tint(state.recordStatus == .inProgress ? Color.appDuskText : Color.appLeaf)
+    }
+}
+
+// 主表示（LockScreenView内）。記録中はストップウォッチ（実際の経過時間）を主役にし、
+// 予定終了までの残り時間は小さく併記する（ユーザーがAskUserQuestionで選択した方針）
+@ViewBuilder
+private var primaryContent: some View {
+    switch state.recordStatus {
+    case .notStarted:
+        HStack(spacing: 4) {
+            Text("残り").foregroundStyle(Color.appInkMuted)
+            Text(timerInterval: state.scheduledStartAt...state.scheduledEndAt, countsDown: true)
+        }
+        .font(.appFont(.title3, weight: .bold).monospacedDigit())
+    case .inProgress:
+        VStack(alignment: .leading, spacing: 2) {
+            if let start = state.actualStartAt {
+                Text(timerInterval: start...start.addingTimeInterval(24 * 60 * 60), countsDown: false)
+                    .font(.appFont(.title, weight: .bold).monospacedDigit())
+                    .foregroundStyle(Color.appDuskText)
+            }
+            HStack(spacing: 4) {
+                Text("経過中・残り")
+                Text(timerInterval: state.scheduledStartAt...state.scheduledEndAt, countsDown: true)
+            }
+            .font(.appFont(.caption2, weight: .regular).monospacedDigit())
+            .foregroundStyle(Color.appInkMuted)
+        }
+    case .done:
+        if let start = state.actualStartAt, let end = state.actualEndAt {
+            HStack(spacing: 6) {
+                Text("実績").font(.appFont(.caption2, weight: .bold)).tracking(1.5).foregroundStyle(Color.appInkMuted)
+                Text(start.formatted(.dateTime.hour().minute()))
+                Image(systemName: "arrow.right").font(.system(size: 11, weight: .semibold)).foregroundStyle(Color.appInkFaint)
+                Text(end.formatted(.dateTime.hour().minute()))
+            }
+            .font(.appFont(.title3, weight: .bold).monospacedDigit())
+            .foregroundStyle(Color.appInk)
+        }
+    }
+}
+
+// スタート/ストップボタン（iOS17以降のみ）。実装本体はTimeManagerWidget/TimeManagerLiveActivity.swift参照
+@available(iOS 17.0, *)
+@ViewBuilder
+private var actionButton: some View {
+    switch state.recordStatus {
+    case .notStarted:
+        Button(intent: StartLiveActivityRecordIntent(scheduleId: attributes.scheduleId, dateKey: attributes.dateKey)) {
+            Text("スタート").font(.appFont(.footnote, weight: .bold))
+        }
+        .tint(Color.appLeaf)
+    case .inProgress:
+        Button(intent: StopLiveActivityRecordIntent(scheduleId: attributes.scheduleId, dateKey: attributes.dateKey)) {
+            Text("ストップ").font(.appFont(.footnote, weight: .bold))
+        }
+        .tint(Color.appDuskText)
+    case .done:
+        EmptyView()
+    }
+}
+```
+
+Dynamic Islandの`.leading`／`compactLeading`／`minimal`には`liveActivityRing`の縮小版
+（旧「誓」の位置）を、`.trailing`／`compactTrailing`には常時`Text(timerInterval:)`のライブ
+カウントダウンを配置する（実装詳細は同ファイル参照）。
+
+### 2-6. `GeminiClient`（FR-16/17/18の共通基盤。2026-08-12：FR-12撤去に伴いFR-16/17/18の3件に変更）
 
 ```swift
 final class GeminiClient {
@@ -425,40 +836,15 @@ enum GeminiClientError: Error {
 }
 ```
 
-`ScheduleParserService`・`AIFeedbackService`・`PledgeService`はすべてこの
-`generateStructuredContent`経由でGemini APIを呼び出す（`architecture.md`の設計方針どおり）。
+`AIFeedbackService`・`PledgeService`はこの`generateStructuredContent`経由でGemini APIを
+呼び出す（`architecture.md`の設計方針どおり）。
 
-### 2-7. `ScheduleParserService`（FR-12）
-
-```swift
-final class ScheduleParserService {
-    static let shared: ScheduleParserService
-    private init()
-
-    /// - Parameter inputText: 1〜200文字の自然言語入力
-    /// - Parameter existingCategoryNames: プロンプトに含める登録済みカテゴリ名一覧（FR-12 Step2）
-    /// - Throws: `ScheduleParseError.failed`（ERR-06。Gemini呼び出し失敗・スキーマ不一致・App Check失敗を包括する）
-    func parse(inputText: String, existingCategoryNames: [String]) async throws -> ParsedScheduleResponse
-}
-
-enum ScheduleParseError: Error {
-    case failed
-}
-
-/// FR-12 Step3のGemini構造化出力スキーマ（JSON Schema：object、6フィールド）
-struct ParsedScheduleResponse: Decodable {
-    var title: String
-    var startTime: String            // "HH:mm"。読み取れない場合は空文字（FR-12 Step6）
-    var endTime: String?             // 読み取れない場合はnil
-    var repeatType: String           // "daily" | "weekly"
-    var repeatDays: [String]         // Weekday.rawValueの配列（例："mon"）
-    var categoryName: String?        // 既存カテゴリ名のいずれとも一致しない場合はnil（FR-12 Step5）
-}
-```
-
-`ParsedScheduleResponse`は`ScheduleFormViewModel`側で`RepeatType(rawValue:)`・
-`Weekday(rawValue:)`・`categories.first(where: { $0.name == categoryName })`によって
-既存のドメイン型（`RepeatType`・`Weekday`・`categoryId`）に変換する（モックの`parseWithAI()`実装と同一ロジック）。
+> ⚠️ 2026-08-12撤去：本節にはかつて`ScheduleParserService`（FR-12。自然言語解析）の型定義を
+> 記載していたが、Gemini API未接続のモックスタブ（固定レスポンスを返すのみ）のまま放置されて
+> いたため、ユーザー要望によりフロント（`ScheduleFormView`の自然言語入力欄・「AIで解析」ボタン、
+> `ScheduleFormViewModel.parseWithAI()`等）・バック（`ScheduleParserService.swift`自体）とも
+> 削除した。FR-12の仕様（`ParsedScheduleResponse`のJSON Schema等）自体はrequirements.md側に
+> 残してあるため、将来Gemini連携を再開する際はそちらを参照して本節相当のコードを再実装する。
 
 ### 2-8. `AIFeedbackService`（FR-16/17）
 
@@ -495,8 +881,9 @@ struct WeeklyReportResponse: Decodable {
 ```
 
 モックの`generateExcuseComment()`は引数なしで`Bool`を返す設計だが、本実装では呼び出し元
-（`ReviewViewModel`）が`FirestoreService`から取得済みの`records`/`schedules`を引数で渡す形に変更する
-（`AIFeedbackService`自身がFirestoreに依存しないようにするため。責務分離）。
+（`GardenViewModel`。2026-07-29：旧`ReviewViewModel`を統合）が`FirestoreService`から取得済みの
+`records`/`schedules`を引数で渡す形に変更する（`AIFeedbackService`自身がFirestoreに依存しない
+ようにするため。責務分離）。
 
 ### 2-9. `PledgeService`（FR-18）
 
@@ -516,6 +903,447 @@ struct PledgeResponse: Decodable {
 }
 ```
 
+### 2-10. `ScreenTimeService`（FR-22。2026-07-29新規。2026-08-05：複数枠対応で全面改訂）
+
+`FamilyControls`/`ManagedSettings`/`DeviceActivity`（いずれもAppleのシステムフレームワークで、
+Firebase同様追加のパッケージ依存は不要）を扱う。他のServiceと異なり**Firestoreに直接依存しない**
+（`TimeManagerWidget`・`TimeManagerScreenTimeMonitor`拡張と同じFirebase非依存方針。architecture.md
+2.1参照）。呼び出し元（`RootView`）が`FirestoreService`から取得済みの`schedules`/`records`を
+引数で渡す。
+
+**永続化方針（2026-07-29決定）**：ユーザーが作成した「枠」（`AppLockFrame`）の配列一式を
+**すべてApp Group共有のUserDefaultsに保存する**（Firestoreには保存しない）。`restrictedSelection`
+（`FamilyActivitySelection`。Apple独自の不透明型でFirestoreへ直接送信できない）を含む以上、
+枠を構成する他のフィールド（`baseBudgetMinutes`・`missedPenaltyMinutes`等）だけ切り出して
+Firestore同期する構成は複雑さの割にメリットが薄い（個人利用・単一端末が前提のPhase 1）。
+
+> ⚠️ 2026-08-05（複数枠対応・全面改訂）：単一の`DailyConfig`（対象アプリ・予算・ペナルティの
+> 1セットのみ）から、**`AppLockFrame`の配列**（`active`/`draft`とも`[AppLockFrame]`）へ構造変更する。
+> `DailyConfig`は`AppLockFrame`に置き換わり、新たに`id: UUID`（枠の識別子）・`mode`
+> （`timeLimitOnly`/`timeLimitWithDelay`）を持つ。`missedPenaltyMinutes`は`mode`が
+> `timeLimitOnly`の場合`nil`を許容する`Int?`に変更する（requirements.md FR-22入力セクション参照）。
+> 「今日ぶんの設定は変更不可・編集は翌日から反映」（2026-07-30決定）という挙動自体は維持し、
+> **`active`/`draft`の2セット構造は配列まるごと単位で昇格する**（個々の枠だけを先行して
+> activeへ昇格させる仕組みは持たない）。
+>
+> **既存データへの影響**：`ScreenTimeSettings`のJSON構造が変わるため、既存にApp Group保存済みの
+> 設定は初回読込時にデコードに失敗し`nil`扱いとなり、デフォルト値（空配列）へ一度リセットされる
+> （個人利用のみのPhase 1のため移行コードは書かず、2026-07-30の前例と同じ方針でユーザー承認の
+> うえ許容する）。
+
+```swift
+/// UserDefaults(suiteName: "group.com.hoshikenta.timemanager")にJSON encodeして保存する
+/// 永続化用の値型（4-1参照）。ScreenTimeServiceとTimeManagerScreenTimeMonitor/
+/// TimeManagerActivityReport拡張の全てが読む（2026-08-05：frames配列構成に変更）
+struct ScreenTimeSettings: Codable {
+    /// 今日ロック中の確定設定。監視・シールド・残り時間ゲージのfilterはすべてこちらを参照する
+    var active: [AppLockFrame]
+    /// 編集中の下書き設定。SCR-12の枠一覧・枠追加/編集モーダルの操作はすべてこちらを更新する
+    var draft: [AppLockFrame]
+    /// activeがどの日付（YYYY-MM-DD）向けに確定したものか。nilは初回未確定（初回起動時は
+    /// 必ずdraft→activeの昇格が発生し、初期設定がそのまま当日から有効になる）
+    var activeDateKey: String?
+    /// ScreenTimeService.applyTodayAllowances()が直近に計算した「枠ごとの今日の許容時間」。
+    /// TimeManagerActivityReport拡張（7-5参照）がここから読み込み、本日の実使用時間との
+    /// 差分（残り時間）を枠ごとに計算する（2026-08-05：単一Int?から枠ごとの配列に変更）
+    var todayAllowanceByFrameId: [FrameAllowance]
+    /// `DeviceActivityCenter.startMonitoring`を最後に全枠分登録した日付キー（YYYY-MM-DD）。2026-07-31新設。
+    /// 同じ日には1回だけ全枠まとめて登録するためのガードに使う（下記`applyTodayAllowances()`の⚠️参照。
+    /// 2026-08-05：全体で1つのガードのまま維持する。枠単位のガードにはしない）
+    var monitoringRegisteredDateKey: String?
+
+    static let `default` = ScreenTimeSettings(
+        active: [], draft: [], activeDateKey: nil,
+        todayAllowanceByFrameId: [], monitoringRegisteredDateKey: nil
+    )
+}
+
+/// 「1. 時間制限のみ」「2. 時間制限−遅れ時間」（2026-08-05新設）
+enum AppLockMode: String, Codable {
+    case timeLimitOnly
+    case timeLimitWithDelay
+}
+
+/// 対象アプリ・モード・予算・ペナルティの1セット＝「枠」（2026-08-05新設。旧`DailyConfig`を
+/// 置き換える）。active/draftどちらの配列要素にも共通の形。`Equatable`（2026-08-07追加）：
+/// `AppLockViewModel.pendingChange(for:)`が同idのactive/draft枠を比較するために使う
+struct AppLockFrame: Codable, Identifiable, Equatable {
+    var id: UUID
+    var mode: AppLockMode
+    var restrictedSelection: FamilyActivitySelection  // FamilyControlsがCodable準拠を提供する
+    var baseBudgetMinutes: Int
+    /// modeが.timeLimitWithDelayの場合のみ使用する（.timeLimitOnlyの場合はnil）
+    var missedPenaltyMinutes: Int?
+    /// この枠が制限を適用する曜日（2026-08-07新設）。`Weekday`はFR-03で既に定義済みの型を
+    /// そのまま再利用する（新規の曜日型は作らない）。1件以上必須（ERR-19）。
+    /// デフォルトは全曜日（毎日ロック、既存挙動と後方互換）
+    ///
+    /// ⚠️ 2026-08-08修正（実機ビルドで発覚）：`Weekday`はもともと`Models/Schedule.swift`にのみ
+    /// 定義されていたが、`TimeManagerScreenTimeMonitor`/`TimeManagerActivityReport`の各拡張
+    /// ターゲットはproject.ymlで`Schedule.swift`全体ではなく`ScreenTimeSettings.swift`のみを
+    /// 共有していたため、`activeWeekdays: Set<Weekday>`を追加した時点で拡張側が`Weekday`を
+    /// 解決できず「Cannot find type 'Weekday' in scope」でビルド失敗した（`AppLockFrame`の
+    /// `Codable`/`Equatable`合成も連鎖的に失敗）。`RepeatType`・`Schedule`本体等の不要な依存を
+    /// 拡張側に持ち込まないよう、`Weekday`単体を`Models/Weekday.swift`へ切り出し、project.ymlの
+    /// 両拡張ターゲットのsourcesに追加して解消した（`WeekdaySelector`の共有と同じ考え方）
+    var activeWeekdays: Set<Weekday>
+
+    /// 「枠を追加」モーダルの初期値生成（2026-08-05新設。2026-08-07：activeWeekdaysのデフォルトを追加）
+    static func makeNew(mode: AppLockMode) -> AppLockFrame {
+        AppLockFrame(
+            id: UUID(),
+            mode: mode,
+            restrictedSelection: FamilyActivitySelection(),
+            baseBudgetMinutes: 60,
+            missedPenaltyMinutes: mode == .timeLimitWithDelay ? 60 : nil,
+            activeWeekdays: Set(Weekday.allCases)
+        )
+    }
+}
+
+/// 枠ごとの「今日の許容時間」計算結果（2026-08-05新設）。前日の遅れ計算はFirestoreの
+/// `schedules`/`records`に依存するため`AppLockFrame`自体には持たせず、計算結果のみを
+/// 別配列として`ScreenTimeSettings`に保持する
+struct FrameAllowance: Codable {
+    var frameId: UUID
+    var todayAllowanceMinutes: Int
+}
+
+/// 前日の「約束の時間」1件ぶんの遅れ内訳（2026-07-30新設。SCR-12の各枠カードの表示専用）。
+/// Firestoreの`schedules`/`records`から導出する main app 専用の値のため、App Groupへの
+/// 永続化は行わない（`ScreenTimeService`の`@Published`のみで保持し、毎回のフォアグラウンド
+/// 復帰時に再計算すればよい。拡張側は参照しないため`Codable`不要）
+struct DelayBreakdownItem: Identifiable {
+    var id: String { scheduleId }
+    var scheduleId: String
+    var title: String
+    var isCompleted: Bool
+    /// 完了時：実際の遅れ分数（0以上）。未完了時：計上されたmissedPenaltyMinutes
+    var delayMinutes: Int
+}
+
+> ⚠️ 2026-07-30（実機確認で発見・バグ修正）：実機で①権限を「拒否」してもアプリロック画面が
+> 「未リクエスト」画面（`notDetermined`）のまま切り替わらない、②一度「許可」した後でもアプリを
+> 1回落として再起動すると再び「権限をリクエスト」ボタンが表示される、という2つの不具合が
+> 見つかった。WebSearchで調査した結果、[Apple Developer Forums #747915「Family Controls:
+> authorizationStatus and requestAuthorization beyond dysfunctional」](https://developer.apple.com/forums/thread/747915)で同一の不具合が複数報告されており、
+> `AuthorizationCenter.authorizationStatus`が決定後も正しく更新されないApple側の既知の不具合
+> （2025年時点で未修正）と判明した。requirements.md NF-07に制約として追記済み。以下3点の回避策で
+> 対応する：①`requestAuthorizationIfNeeded()`の成功/例外という自分自身の呼び出し結果を正として
+> `authorizationStatus`を直接設定する（`AuthorizationCenter.shared.authorizationStatus`の
+> 再読み込みには依存しない）、②`AuthorizationCenter.shared`自体が`@Published var
+> authorizationStatus`を持つ`ObservableObject`であることを利用し継続購読する、③過去に一度でも
+> リクエスト済みなのに`.notDetermined`を示している場合、フォアグラウンド復帰のたびにサイレントに
+> 再リクエストして自己修復を試みる（`RootView.onForegroundActive()`から
+> `refreshAuthorizationStatusIfNeeded()`を呼ぶ。7-4節参照）。**教訓**：Apple公式フォーラムの検索が
+> 今回もWeb検索で一次情報にたどり着けたケースで、フレームワーク自体の既知の不具合を実装の不具合と
+> 誤診しないよう、まず公式フォーラムで同一症状の報告がないか確認すべきだった。
+
+@MainActor
+final class ScreenTimeService: ObservableObject {
+    static let shared = ScreenTimeService()
+    private let deviceActivityCenter = DeviceActivityCenter()
+    private var authorizationStatusCancellable: AnyCancellable?
+    /// 過去に一度でも「権限をリクエスト」を実行済みか（2026-07-30追加。下記の既知の不具合対応でのみ
+    /// 使う。App Groupではなく端末ローカルのUserDefaults.standardでよい）
+    private static let hasRequestedAuthorizationKey = "hasRequestedScreenTimeAuthorization"
+
+    private init() {
+        settings = ScreenTimeSettings.loadFromAppGroup() ?? .default
+        authorizationStatus = AuthorizationCenter.shared.authorizationStatus
+        // 継続購読のセットアップ（下記の2026-07-30追記参照）
+        authorizationStatusCancellable = AuthorizationCenter.shared.$authorizationStatus
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] status in self?.authorizationStatus = status }
+    }
+
+    /// FamilyControlsのAuthorizationStatus（.notDetermined/.denied/.approved）
+    @Published private(set) var authorizationStatus: AuthorizationStatus
+    /// SCR-12が読み書きする現在の設定値（UserDefaultsとミラーする）
+    @Published private(set) var settings: ScreenTimeSettings
+    /// SCR-12の各枠カードが表示する前日の遅れ内訳。枠id→内訳（2026-08-05：単一枠から辞書に変更。
+    /// App Group非経由。DelayBreakdownItemはFirestore由来の値のため引き続き非Codable）
+    @Published private(set) var yesterdayDelayBreakdownByFrameId: [UUID: [DelayBreakdownItem]] = [:]
+
+    /// SCR-12「権限をリクエスト」タップ時
+    func requestAuthorizationIfNeeded() async {
+        UserDefaults.standard.set(true, forKey: Self.hasRequestedAuthorizationKey)
+        // AuthorizationCenter.shared.requestAuthorization(for: .individual) を呼び、
+        // 成功なら.approved・例外なら.deniedを直接authorizationStatusへ設定する（下記の
+        // 既知の不具合対応で`AuthorizationCenter.shared.authorizationStatus`の再読み込みには
+        // 依存しない）
+    }
+
+    /// アプリのフォアグラウンド復帰のたび（RootView.onForegroundActive()）に呼ぶ（2026-07-30追加）。
+    /// 過去に一度でもリクエスト済みなのに現在`.notDetermined`を示している場合のみサイレントに
+    /// `requestAuthorizationIfNeeded()`を再実行する（初回ユーザーには自動でシステムダイアログを
+    /// 出さないよう、hasRequestedAuthorizationKeyのフラグで確実にガードする）
+    func refreshAuthorizationStatusIfNeeded() async {
+        guard UserDefaults.standard.bool(forKey: Self.hasRequestedAuthorizationKey),
+              authorizationStatus == .notDetermined else { return }
+        await requestAuthorizationIfNeeded()
+    }
+
+    /// SCR-12「枠を追加/編集」モーダルの「確定」タップ時（2026-08-05新設）。idが既存のdraft枠と
+    /// 一致すれば更新、しなければ新規追加として末尾に追加する。draftのみ更新しUserDefaultsへ
+    /// 即書き出す。今日のactive・監視には一切影響しない（2026-07-30の既存方針を踏襲）
+    func upsertDraftFrame(_ frame: AppLockFrame) {
+        if let index = settings.draft.firstIndex(where: { $0.id == frame.id }) {
+            settings.draft[index] = frame
+        } else {
+            settings.draft.append(frame)
+        }
+        settings.saveToAppGroup()
+    }
+
+    /// SCR-12「枠を追加/編集」モーダルの「削除」タップ時（2026-08-05新設）
+    func deleteDraftFrame(id: UUID) {
+        settings.draft.removeAll { $0.id == id }
+        settings.saveToAppGroup()
+    }
+
+    /// ERR-17の重複判定（2026-08-05新設）。`FamilyActivityPicker`が返した選択を、編集中の枠
+    /// （`excludingFrameId`。新規追加中はnil）以外のdraft枠のトークン集合と突き合わせる。
+    /// 技術前提「名前付きManagedSettingsStoreの上限」参照。ピッカー自体は事前フィルタできないため
+    /// 選択後にこの判定を呼び、trueならERR-17を表示し「確定」ボタンを無効化する（呼び出し元＝
+    /// AppLockViewModel／SCR-12「枠を追加/編集」モーダル）
+    func hasDuplicateTokens(_ selection: FamilyActivitySelection, excludingFrameId: UUID?) -> Bool {
+        let otherFrames = settings.draft.filter { $0.id != excludingFrameId }
+        let otherApps = otherFrames.reduce(into: Set<ApplicationToken>()) {
+            $0.formUnion($1.restrictedSelection.applicationTokens)
+        }
+        let otherCategories = otherFrames.reduce(into: Set<ActivityCategoryToken>()) {
+            $0.formUnion($1.restrictedSelection.categoryTokens)
+        }
+        return !selection.applicationTokens.isDisjoint(with: otherApps)
+            || !selection.categoryTokens.isDisjoint(with: otherCategories)
+    }
+
+    /// 前日の「約束の時間」1件ぶんの完了/未完了と実際の遅れ分数（2026-08-07新設）。
+    /// `recalculateAndReschedule`が算出し、`computeAllowance(for:)`/`computeDelayBreakdown(for:)`
+    /// が枠ごとの計算に再利用する（`missedPenaltyMinutes`は枠固有のため、ここでは未完了時の
+    /// 代入値そのものではなく「未完了だった」という事実のみを保持する）
+    private struct YesterdayScheduleOutcome {
+        var scheduleId: String
+        var title: String
+        /// 完了時：実際の遅れ分数（0以上）。未完了時：nil（呼び出し側が枠固有のmissedPenaltyMinutesを充てる）
+        var completedDelayMinutes: Int?
+    }
+    /// 直近の`recalculateAndReschedule`で算出した前日の実施結果（2026-08-07新設）。
+    /// 新規追加した枠を即座にactiveへ反映する際（`addFrameImmediately`）、RootViewから
+    /// Firestoreデータを再度受け取らずに同じ「前日の遅れ」計算を再利用するためのキャッシュ
+    private var yesterdayScheduleOutcomes: [YesterdayScheduleOutcome] = []
+
+    /// FR-22 Step4：RootViewのscenePhase復帰時に呼び出す（7-4参照）。
+    /// Step4.0のdraft→active昇格判定 → 前日の実施結果をキャッシュ → 枠ごとに今日の許容時間・
+    /// 内訳を算出 → applyTodayAllowances()に委譲（2026-08-05：単一セットのループから枠単位の
+    /// ループへ全面改訂。2026-08-07：前日データのキャッシュ化・枠ごとの計算を
+    /// `computeAllowance(for:)`/`computeDelayBreakdown(for:)`に切り出し、新規追加時の
+    /// 即時反映（`addFrameImmediately`）と処理を共通化）
+    /// - Parameter yesterday: 前日の`Date`。`Record.delayMinutes(on:)`に渡し、実際の記録（前日）と
+    ///   同じ暦日で予定時刻を組み立てる（2026-07-30バグ修正の経緯は変更なし。`on:`省略＝今日の
+    ///   日付で呼び出すと完了済みの回の遅れが常に負値になり`max(0, ...)`で常に0扱いにクランプ
+    ///   される不具合があったため、`yesterday`を明示的に渡す）
+    func recalculateAndReschedule(yesterdaysProtectedSchedules: [Schedule], yesterday: Date, records: [Record]) async {
+        // 0.（2026-07-30追加）settings.activeDateKey != 今日のdateKey の場合（初回起動でnilの場合を
+        //    含む）、settings.active = settings.draft（配列まるごとコピー）とし、
+        //    settings.activeDateKey = 今日のdateKey に更新する。一致する場合は何もしない
+        //
+        // 1.（2026-08-07新設）yesterdaysProtectedSchedulesの各回についてRecord.delayMinutes(...,
+        //    on: yesterday)（4-1参照）を算出し、YesterdayScheduleOutcomeとしてyesterdayScheduleOutcomesに
+        //    キャッシュする（枠に依存しない共通データ。missedPenaltyMinutesが枠固有のため、この時点では
+        //    未完了時の代入値は決めずcompletedDelayMinutes=nilのままにする）
+        //
+        // 2.（2026-08-05改訂。2026-08-07：曜日ゲートを追加）settings.active の各枠について、
+        //    computeDelayBreakdown(for:)（下記）で前日の遅れ内訳を算出する（曜日に関わらず常に算出。
+        //    前日の実施結果を示す情報のため）。そのうえで、今日の曜日（Date().weekday。既存の
+        //    Date+TimeManager.swift拡張を再利用）がframe.activeWeekdaysに含まれる場合のみ、
+        //    computeAllowance(for:)で今日の許容時間を算出しFrameAllowanceに追加する。含まれない
+        //    場合はFrameAllowanceを追加しない（＝今日は監視対象外。7-5のゲージ拡張が自動的に
+        //    その枠のゲージを描画しなくなる）
+        // 3. 2の結果をFrameAllowanceの配列としてsettings.todayAllowanceByFrameIdへ、
+        //    DelayBreakdownItemの辞書としてyesterdayDelayBreakdownByFrameIdへ反映しsaveToAppGroup()を呼ぶ
+        // 4. applyTodayAllowances() を呼ぶ
+    }
+
+    /// 枠1件ぶんの「今日の許容時間」を算出する（2026-08-07新設。recalculateAndReschedule()の
+    /// ループとaddFrameImmediately()の両方から呼ばれる共通ロジック）
+    private func computeAllowance(for frame: AppLockFrame) -> Int {
+        switch frame.mode {
+        case .timeLimitOnly:
+            return frame.baseBudgetMinutes
+        case .timeLimitWithDelay:
+            let penalty = frame.missedPenaltyMinutes ?? 0
+            let totalDelayMinutes = yesterdayScheduleOutcomes.reduce(0) { sum, outcome in
+                sum + (outcome.completedDelayMinutes ?? penalty)
+            }
+            return max(0, frame.baseBudgetMinutes - totalDelayMinutes)
+        }
+    }
+
+    /// 枠1件ぶんの「前日の遅れ内訳」を算出する（2026-08-07新設。timeLimitOnlyの枠には内訳がないため
+    /// 空配列を返す）
+    private func computeDelayBreakdown(for frame: AppLockFrame) -> [DelayBreakdownItem] {
+        guard frame.mode == .timeLimitWithDelay else { return [] }
+        let penalty = frame.missedPenaltyMinutes ?? 0
+        return yesterdayScheduleOutcomes.map { outcome in
+            DelayBreakdownItem(
+                scheduleId: outcome.scheduleId,
+                title: outcome.title,
+                isCompleted: outcome.completedDelayMinutes != nil,
+                delayMinutes: outcome.completedDelayMinutes ?? penalty
+            )
+        }
+    }
+
+    /// 枠ごとに算出済みの今日の許容時間に基づき、DeviceActivityCenterへの監視登録を枠ごとに
+    /// 一括で行う共通処理。recalculateAndReschedule()からのみ呼ばれる（2026-08-05：単一セットの
+    /// 処理から枠単位ループへ全面改訂。同日内の再登録ガードは既存どおり全体で1つのまま維持する）
+    ///
+    /// > ⚠️ 2026-07-31修正の経緯は複数枠対応後も変わらず有効：フォアグラウンド復帰のたびに
+    /// > ガードなしで`startMonitoring`を呼び直すと、Apple Developer Forums（thread #710410等）で
+    /// > 複数報告されている既知の挙動により、同じアクティビティ名での再登録がDeviceActivityの
+    /// > 内部しきい値カウンタをリセットしてしまい、実際に許容時間を使い切ってもシールドが
+    /// > 適用されない不具合が発生していた。`settings.monitoringRegisteredDateKey`に最後に
+    /// > 全枠分をまとめて登録した日付を保存し、同じ日（`activeDateKey`）に対しては1回だけ
+    /// > 全枠分の`startMonitoring`を呼ぶ（枠単位のガードにはしない。requirements.md Step4.3参照）。
+    private func applyTodayAllowances() async {
+        guard authorizationStatus == .approved else { return }
+        guard settings.monitoringRegisteredDateKey != settings.activeDateKey else { return }
+        for frame in settings.active {
+            // 2026-08-07追加：今日がactiveWeekdaysに含まれない枠は、そもそもrecalculateAndReschedule()の
+            // Step2でFrameAllowanceを追加していないため、この検索は自然にnilを返し監視を開始しない。
+            // ここでは念のため既存のシールドが残っていないか明示的に解除する
+            guard let allowance = settings.todayAllowanceByFrameId.first(where: { $0.frameId == frame.id })?.todayAllowanceMinutes
+            else {
+                stopMonitoringAndRemoveShield(frameId: frame.id)
+                continue
+            }
+            registerMonitoring(for: frame, todayAllowanceMinutes: allowance)
+        }
+        settings.monitoringRegisteredDateKey = settings.activeDateKey
+        settings.saveToAppGroup()
+    }
+
+    /// 枠1件ぶんの監視登録（2026-08-07新設。旧applyTodayAllowances()内のループ本体を切り出し、
+    /// addFrameImmediately()の即時登録と共通化した）。対象アプリが空の枠は監視せずシールドを
+    /// 解除する
+    ///
+    /// > ⚠️ 2026-08-18修正：ユーザーから「時間制限に達してもシールドがかからない」不具合の報告。
+    /// > 「新規登録直後は起きないが、既存枠を編集した後（＝翌日0:00の`applyTodayAllowances()`
+    /// > 経由の再登録を経た後）に起きる」という再現条件から、`applyTodayAllowances()`が日をまたぐ
+    /// > たびに同じ`DeviceActivityName`（`frame.id`は編集しても不変）へ`stopMonitoring`を挟まず
+    /// > `startMonitoring`を呼び直している点を疑った。2026-07-31修正時点の調査（Apple Developer
+    /// > Forums thread #710410）では「再登録がしきい値カウンタをリセットする」という報告のみ
+    /// > 確認していたが、今回さらにWebSearchで確認したところ、`DeviceActivityMonitor`が時間経過や
+    /// > 再登録を経て`eventDidReachThreshold`が発火しなくなる「無効化」報告が複数の独立した
+    /// > スレッドで見つかった（Apple Developer Forums thread #801035「DeviceActivityMonitor will
+    /// > automatically become invalid」、thread #743007「DeviceActivityMonitor unreliable」等）。
+    /// > いずれも決定的な原因はApple非公開のまま未解決だが、複数の開発者コミュニティ記事が
+    /// > 「既存の監視を`stopMonitoring`で明示的に停止してから`startMonitoring`で登録し直す」方式を
+    /// > 採用している（`stopMonitoring`は監視されていない名前に対しても安全に呼べる）。**確実に
+    /// > 直る保証はない**（Apple非公開の内部実装に起因するベストエフォートの対応）が、「登録済みの
+    /// > activity名の上に無条件で再度startMonitoringを重ねる」という現状のコードが唯一の疑わしい
+    /// > 導線であり、`stopMonitoring`を挟むことで少なくともこの導線由来のリスクは除去できるため
+    /// > 実施する
+    private func registerMonitoring(for frame: AppLockFrame, todayAllowanceMinutes: Int) {
+        let hasTargets = !frame.restrictedSelection.applicationTokens.isEmpty
+            || !frame.restrictedSelection.categoryTokens.isEmpty
+        guard hasTargets else {
+            stopMonitoringAndRemoveShield(frameId: frame.id)
+            return
+        }
+        // 2026-08-18追加：deviceActivityCenter.stopMonitoring([.forFrame(frame.id)]) を先に呼び、
+        // 同じactivity名への再登録が既存の監視状態と衝突しないようにしてから
+        // DeviceActivitySchedule(当日0時〜24時, repeats: true) と
+        // DeviceActivityEvent(applications: frame.restrictedSelection.applicationTokens,
+        // categories: frame.restrictedSelection.categoryTokens,
+        // threshold: DateComponents(minute: todayAllowanceMinutes)) を
+        // deviceActivityCenter.startMonitoring(.forFrame(frame.id), ...) で登録する
+    }
+
+    /// requirements.md FR-22 Step2.3（2026-08-07改訂）：「枠を追加」モーダルで**新規**の枠を
+    /// 確定したときに呼ぶ。既存枠の編集・削除（`upsertDraftFrame`/`deleteDraftFrame`）とは異なり、
+    /// `draft.frames`だけでなく`active.frames`にも即座に追加し、その場で今日の許容時間を算出して
+    /// 監視登録まで行う（他の既に登録済みの枠には一切影響しない）。制限を**増やすだけ**の操作の
+    /// ため、翌日0:00までの反映待ちにしない（既存枠の編集・削除は制限を緩める／外しうるため、
+    /// 引き続き`upsertDraftFrame`/`deleteDraftFrame`のみを使いdraftへの反映に留める）。
+    /// `applyTodayAllowances()`の全体ガード（`monitoringRegisteredDateKey`）とは独立した経路のため、
+    /// 同じ日に他の枠が既に登録済みかどうかに関わらず必ず実行される
+    func addFrameImmediately(_ frame: AppLockFrame) {
+        settings.draft.append(frame)
+        settings.active.append(frame)
+        yesterdayDelayBreakdownByFrameId[frame.id] = computeDelayBreakdown(for: frame)
+        // 2026-08-07追加：今日がactiveWeekdaysに含まれない場合は許容時間の算出・監視登録を行わない
+        // （＝今日は監視対象外のまま追加される。明日以降、対象曜日になった日から自動的に監視が始まる）
+        guard frame.activeWeekdays.contains(Date().weekday) else {
+            settings.saveToAppGroup()
+            return
+        }
+        let allowance = computeAllowance(for: frame)
+        settings.todayAllowanceByFrameId.append(FrameAllowance(frameId: frame.id, todayAllowanceMinutes: allowance))
+        settings.saveToAppGroup()
+        guard authorizationStatus == .approved else { return }
+        registerMonitoring(for: frame, todayAllowanceMinutes: allowance)
+    }
+
+    /// 指定した1枠分の監視停止とシールド解除を必ず同時に行う（architecture.md 2.1で確定した
+    /// 既知の不具合対策を枠単位に適用したもの。2026-08-05：単一メソッドから枠id引数化）
+    private func stopMonitoringAndRemoveShield(frameId: UUID) {
+        // deviceActivityCenter.stopMonitoring([.forFrame(frameId)])
+        // let store = ManagedSettingsStore(named: .forFrame(frameId))
+        // store.shield.applications = nil
+        // store.shield.applicationCategories = nil
+    }
+
+    /// active全枠分の監視停止とシールド解除。権限が取り消された場合等に使う
+    /// （2026-08-05新設。旧`stopMonitoringAndRemoveShield()`の全枠版）
+    func stopMonitoringAndRemoveAllShields() {
+        for frame in settings.active {
+            stopMonitoringAndRemoveShield(frameId: frame.id)
+        }
+    }
+}
+```
+
+**枠ごとの`DeviceActivityName`・`ManagedSettingsStore.Name`の生成規則（2026-08-05：単一固定値から
+枠ごとの生成方式へ全面改訂）**：
+
+```swift
+extension DeviceActivityName {
+    /// 2026-08-05：単一固定値screenTimeRestrictionを廃止し、枠idから一意に生成する方式へ変更
+    static func forFrame(_ id: UUID) -> Self { Self("appLockFrame_\(id.uuidString)") }
+    /// 逆変換。DeviceActivityMonitorExtension（7-3参照）が発火元のactivityから対象の枠idを
+    /// 復元するために使う
+    var frameId: UUID? {
+        guard rawValue.hasPrefix("appLockFrame_") else { return nil }
+        return UUID(uuidString: String(rawValue.dropFirst("appLockFrame_".count)))
+    }
+}
+
+extension DeviceActivityEvent.Name {
+    /// 変更なし。枠をまたいで共通のイベント名でよい（発火元の枠はDeviceActivityName側で判別できる）
+    static let budgetExceeded = Self("budgetExceeded")
+}
+
+extension ManagedSettingsStore.Name {
+    /// 2026-08-05新設：枠ごとに専用の名前付きストアを割り当てる（技術前提「名前付き
+    /// ManagedSettingsStoreの上限」参照。上限50に対し枠は最大10のため余裕がある）
+    static func forFrame(_ id: UUID) -> Self { Self("appLockFrame_\(id.uuidString)") }
+}
+```
+
+これらは`ScreenTimeService`と`DeviceActivityMonitorExtension`（7章参照）の双方から参照できる場所
+（`Models/`配下、Firebase非依存）に定義する。
+
+**（2026-07-30追加）`DeviceActivityReport.Context`の固定値**：同じ理由で
+`extension DeviceActivityReport.Context { static let remainingScreenTime = Self("remainingScreenTime") }`も
+同ファイル（`Models/ScreenTimeSettings.swift`）に定義する。`AppLockView`（メインアプリ）と
+`RemainingScreenTimeReport`（`TimeManagerActivityReport`拡張。7-5参照）の双方から参照するため。
+`DeviceActivityReport.Context`は「`DeviceActivity`と`SwiftUI`を両方importしたときだけ見える
+クロスインポート・オーバーレイAPI」（実機ビルドで判明。7-5参照）のため、
+このファイルにも`import SwiftUI`の追加が必要。
+
 ---
 
 ## 3. View / ViewModel 構成
@@ -532,13 +1360,15 @@ struct PledgeResponse: Decodable {
 | SCR-01 | `LoginView` | `AuthViewModel` | FR-01 |
 | SCR-02 | `OnboardingView` | （なし。`ScheduleFormViewModel`を内包） | FR-02 |
 | SCR-03 | `HomeView` | `HomeViewModel` | FR-04/FR-09/FR-14 |
-| SCR-04 | `ScheduleFormView` | `ScheduleFormViewModel` | FR-03/FR-04/FR-12/FR-18 |
+| SCR-04 | `ScheduleFormView` | `ScheduleFormViewModel` | FR-03/FR-04/FR-18（2026-08-12：FR-12は撤去） |
 | SCR-05 | `CalendarView` | `CalendarViewModel` | FR-05 |
-| SCR-06 | `ReviewView` | `ReviewViewModel` | FR-10/FR-16/FR-17 |
+| ~~SCR-06~~ | ~~`ReviewView`~~ | （2026-07-29廃止。`ReviewViewModel`ごとSCR-10`GardenViewModel`に統合） | - |
 | SCR-07 | `CategoryManagementView` | `CategoryViewModel` | FR-11 |
-| SCR-08 | `ScheduleDetailView` | （なし。`FirestoreService`を直接購読） | FR-04（2026-07-22：FR-09の過去分実施記録UIはこの画面から廃止） |
+| ~~SCR-08~~ | ~~`ScheduleDetailView`~~ | （2026-07-22廃止。`FirestoreService`を直接購読していたが`ScheduleFormView.swift`の編集モードに統合済み） | - |
 | SCR-09 | `ExcuseRecordView` | `ExcuseViewModel` | FR-15 |
-| SCR-10 | `GardenView` | `GardenViewModel` | FR-21（2026-07-23追加。タブバーに新設） |
+| SCR-10 | `GardenView`（タブラベルは2026-07-29より「振り返り」） | `GardenViewModel` | FR-21（2026-07-23追加。タブバーに新設）・FR-14・FR-10/FR-16/FR-17（2026-07-29：旧SCR-06`ReviewView`/`ReviewViewModel`を統合） |
+| SCR-11 | `SettingsView` | （なし。`AuthViewModel`をEnvironmentObjectとして参照。遅れ計算方法の選択は`@State`＋確認モーダル経由で`DelayCalculationMode.draft`を更新する。2026-08-01・2回目改訂：当初`@AppStorage`直結だったが確認モーダルを挟むため`@State`＋`.onChange`方式に変更） | FR-11（導線のみ。2026-07-29：FR-22セクションをSCR-12へ移動し元の最小構成に戻る）・FR-23（2026-08-01追加：遅れ時間の計算方法設定） |
+| SCR-12 | `AppLockView`（2026-07-29新設） | `AppLockViewModel`（2026-07-29新規。旧`SettingsViewModel`を改名） | FR-22（2026-07-29：SCR-11から移動） |
 | LA-01 | `TimeManagerLiveActivity`（Widget Extension） | - | FR-13/FR-18 |
 | - | `MainTabView` | `TabRouter` | タブ構成・言い訳記録の自動表示 |
 | - | `RootView` | `AuthViewModel` | 起動時ルーティング（FR-01 Step1） |
@@ -555,25 +1385,126 @@ struct PledgeResponse: Decodable {
 それ以外は`errorMessage`にERR-01文言を設定する。成功時は`FirestoreService.shared.startListening(uid:)`を
 呼び出してから`isSignedIn = true`にする。
 
-#### `HomeViewModel`
+#### `HomeViewModel`（2026-07-29改訂：FR-09開始・終了2段階記録に対応）
 
 ```swift
 @Published private(set) var isOffline: Bool = false                    // FirestoreService.isOfflineを購読して反映
 @Published private(set) var notificationPermissionDenied: Bool = false // 新規追加。ERR-13バナー用（下記参照）
 ```
 
-`toggleStatus(for:)`は`Task { try? await firestoreService.setRecord(...) }`に変更する
-（オフライン時も例外を投げない設計のため、`try?`で十分。1-6参照）。
-
 `init`または`onAppear`相当のタイミングで`NotificationService.shared.authorizationStatus`
 （2-4）を確認し、`.denied`の場合に`notificationPermissionDenied = true`とする。`HomeView`は
 既存の`showOfflineBanner`と同じ表示位置で、このプロパティに応じてERR-13のバナー
 （「通知が許可されていないため、リマインドは届きません。設定アプリから許可してください」）を表示する。
 
+**旧`toggleStatus(for:)`・`delayBadge(for:)`を廃止し、以下に置き換える**（2-3の`FirestoreService`
+4メソッド分割に対応）。いずれも既存の`BackgroundTaskRunner.run(name:)`パターン（バックグラウンド
+遷移中も書込み・通知処理を完了させる）を踏襲する。
+
+```swift
+func startRecord(for schedule: Schedule) {
+    BackgroundTaskRunner.run(name: "startRecord") { [firestoreService] in
+        let now = Date()
+        WidgetRecordStore.upsertStart(scheduleId: schedule.id, dateKey: now.dateKey, at: now)
+        try? await firestoreService.startRecord(scheduleId: schedule.id, date: now.dateKey)
+        await LiveActivityService.shared.syncAfterRecordChange(for: schedule)
+    }
+}
+
+func stopRecord(for schedule: Schedule) {
+    BackgroundTaskRunner.run(name: "stopRecord") { [firestoreService] in
+        let dateKey = Date().dateKey
+        try? await firestoreService.stopRecord(scheduleId: schedule.id, date: dateKey)
+        WidgetRecordStore.remove(scheduleId: schedule.id, dateKey: dateKey)
+        await LiveActivityService.shared.syncAfterRecordChange(for: schedule)
+    }
+}
+
+func cancelRecord(for schedule: Schedule) {
+    BackgroundTaskRunner.run(name: "cancelRecord") { [firestoreService] in
+        let dateKey = Date().dateKey
+        try? await firestoreService.cancelRecord(scheduleId: schedule.id, date: dateKey)
+        WidgetRecordStore.remove(scheduleId: schedule.id, dateKey: dateKey)
+        await LiveActivityService.shared.syncAfterRecordChange(for: schedule)
+    }
+}
+```
+
+> ⚠️ 2026-07-30廃止：旧`resetRecord(for:)`（完了済みバッジの再タップで未着手に戻す用）は、
+> 呼び出し元だった`StartStopButton`のタップ操作自体が廃止されたため削除した。FR-09新Step7
+> 「実績のやり直し」（`RecordDetailPanel`）は既存の`startRecord(for:)`をそのまま再利用する
+> （`onRestart: onStart`としてクロージャを使い回すだけで、`HomeViewModel`への追加は不要）。
+
+> ⚠️ 2026-08-12・2回目のバグ修正：アプリ側（本メソッド群）でスタートした記録をLive Activity
+> 自身のストップボタンで止めても、Firestoreに反映されない不具合が発覚した。`StopLiveActivityRecordIntent`
+> は`WidgetRecordStore.markStop(...)`経由でFirestoreへの反映をキューイングするが、`markStop`は
+> 「対応する`upsertStart`済みの一時保存がある場合のみ」動作する仕様のため（6-5-3節`WidgetRecordStore`
+> 参照）、アプリ側から直接Firestoreへ書き込むだけだった従来の`startRecord`では一時保存が作られず、
+> Live Activity側のストップが常に空振りしていた。`startRecord`で`WidgetRecordStore.upsertStart`も
+> 呼び、`stopRecord`/`cancelRecord`ではアプリ側で完結したことを示すため同じキーを消去するよう
+> 修正した（この不具合は「実績の記録し直し」に限らず、通常の初回スタートをアプリ側で行った
+> 場合にも同様に発生していたと考えられる）。
+
+> ⚠️ 2026-08-12バグ修正：上記3メソッドは元々Firestoreへの書き込みのみで、`LiveActivityService`を
+> 一切呼んでいなかった。そのため対応するLive Activityは次のフォアグラウンド復帰（`reconcile`）まで
+> 更新されず、特に「実績を記録し直す」操作では完了済み（`.ended`）のLive Activityが取り残される
+> 不具合になっていた（`LiveActivityService`2-5節の`activeActivity(for:)`関連ノート参照。
+> ユーザー報告により発覚）。Firestore書き込み後に`LiveActivityService.shared.syncAfterRecordChange(for:)`
+> （2-5節で新設）を呼び、フォアグラウンド復帰を待たずに即座に反映するよう修正した。
+
+```swift
+/// RecordDetailPanel（HomeView）がストップウォッチ表示に使う、今日のactualStartAt
+func actualStartAt(for schedule: Schedule) -> Date? {
+    firestoreService.record(scheduleId: schedule.id, date: Date().dateKey)?.actualStartAt
+}
+
+/// RecordDetailPanelが実際の終了時刻表示・「予定終了時刻を過ぎたら色を変える」判定に使う
+func actualEndAt(for schedule: Schedule) -> Date? {
+    firestoreService.record(scheduleId: schedule.id, date: Date().dateKey)?.actualEndAt
+}
+
+/// 予定の終了時刻（Date）。ストップウォッチの色替え判定にViewが使う
+func scheduledEndDate(for schedule: Schedule) -> Date? {
+    Self.combine(date: Date(), timeString: schedule.endTime, calendar: .current)
+}
+
+/// 完了済みの行に表示する遅れ時間の文言。「遅れなし」または「N分の遅れ」（2026-07-29：
+/// 旧DelayBadge「早め！」表記を廃止しFR-09 Step5の文言に統一）。未完了・過去データ
+/// （actualStartAt/actualEndAtを持たない旧completedAt方式の記録）の場合はnil（何も表示しない）
+func delayText(for schedule: Schedule) -> String? {
+    guard let record = firestoreService.record(scheduleId: schedule.id, date: Date().dateKey),
+          let minutes = record.delayMinutes(scheduleStartTime: schedule.startTime, scheduleEndTime: schedule.endTime)
+    else { return nil }
+    return minutes > 0 ? "\(minutes)分の遅れ" : "遅れなし"
+}
+```
+
+**経過時間（ストップウォッチ）・「予定終了時刻超過で色を変える」の実装方針（2026-07-29決定）**：
+`HomeViewModel`にTimer/TimelineViewのポーリング処理は持たせず、**View層（`HomeView`）が
+`TimelineView(.periodic(from: actualStartAt, by: 1))`で1秒ごとに再描画する**方式を採る。
+この方針は既存コードの`GardenView.swift`・`JournalVisuals.swift`が`TimelineView(.animation(...))`を
+View層でのみ使っている既存パターンと一致し、ViewModelに新たな状態・タイマー破棄処理を
+持ち込まずに済む。
+
+```swift
+// HomeView（該当行のRecordDetailPanel）
+if let start = viewModel.actualStartAt(for: schedule) {
+    TimelineView(.periodic(from: start, by: 1)) { context in
+        let elapsed = context.date.timeIntervalSince(start)
+        let isOverdue = viewModel.scheduledEndDate(for: schedule).map { context.date >= $0 } ?? false
+        Text(Self.formatElapsed(elapsed))   // "00:14:32"（HH:mm:ss、DateComponentsFormatterで整形）
+            .foregroundStyle(isOverdue ? Color.appDuskText : Color.appInk)
+    }
+}
+```
+
+`status`が`done`になった後は`actualEndAt`が確定するため、`TimelineView`の代わりに
+`viewModel.actualStartAt(for:)`と`viewModel.actualEndAt(for:)`の差分を1回だけ計算した
+静的なテキスト表示に切り替える（無駄な1秒ごとの再描画をしない）。
+
 #### `ScheduleFormViewModel`
 
-- `parseWithAI()`：`ScheduleParserService.parse(inputText:existingCategoryNames:)`の`async throws`に対応し、
-  失敗時に`naturalLanguageErrorMessage`へERR-06文言を設定する処理は現行のまま維持する
+- ~~`parseWithAI()`~~：2026-08-12：FR-12撤去に伴い`parseWithAI()`・`naturalLanguageInput`等ごと削除した
 - `save(scope:)`：`firestoreService.addSchedule`/`updateSchedule`/`addScheduleException`が
   `async throws`になるため、失敗時（`FirestoreServiceError.writeFailed`）の扱いを追加する。
   ただしNF-04方針上、通常のオフラインでは例外が発生しないため、UIへのエラー表示は行わず
@@ -581,40 +1512,18 @@ struct PledgeResponse: Decodable {
 - 保存成功後、`NotificationService.rescheduleNotifications(for:scope:)`を呼び出す（現行の
   `NotificationService.shared.rescheduleNotifications(for:)`から引数`scope`を追加）
 
-#### `ReviewViewModel`
+#### `GardenViewModel`（FR-21「誓いの庭」。2026-07-23追加。SCR-10専用ViewModel。タブラベルは
+2026-07-29より「振り返り」。同日、旧`ReviewViewModel`のFR-10/FR-16/FR-17ロジックを統合）
 
-- `loadAIComment()`：`AIFeedbackService.generateExcuseComment(records:schedules:)`に
-  `firestoreService.records`・`firestoreService.schedules`を渡す形に変更する
-- `loadWeeklyReport()`：同様に`generateWeeklyReport(records:schedules:categories:)`を呼び出す
-- `overallRate`/`categoryRates`/`scheduleRates`：モックでは`MockData`の固定値を直接束縛しているが、
-  本実装では`FirestoreService`の`records`/`schedules`購読から`FR-10`の集計ロジック（1-5参照）で
-  算出する`@Published`プロパティに変更する
-- **AI利用の説明ダイアログ（NF-06・FR-16 Step6、basic_design.md SCR-06に追記済み）**：以下を新規追加する
+> ⚠️ 2026-07-29（画面構成変更）：旧SCR-06`ReviewView`の廃止に伴い、それを支えていた
+> `ReviewViewModel`を廃止し、本ViewModelに統合した（ユーザー承認済み。理由はbasic_design.md
+> SCR-10の「2026-07-29改訂」参照）。`periodType`も統合し、**1つの状態**で3Dシーンの表示と
+> 下部の実施率・AIコメント・週次レポートの両方を駆動する（旧仕様の「`ReviewViewModel`とは
+> 独立した`periodType`を持つ」は廃止）。
 
-```swift
-@Published var shouldShowAIDisclosure: Bool = false
-
-private static let aiDisclosureShownKey = "hasShownAIDisclosure"  // UserDefaults（@AppStorage相当）
-
-func checkAIDisclosure() {
-    guard hasExcuseRecords, !UserDefaults.standard.bool(forKey: Self.aiDisclosureShownKey) else { return }
-    shouldShowAIDisclosure = true
-}
-
-func acknowledgeAIDisclosure() {
-    UserDefaults.standard.set(true, forKey: Self.aiDisclosureShownKey)
-    shouldShowAIDisclosure = false
-}
-```
-
-`ReviewView`は`.task`で`checkAIDisclosure()`を呼び、`shouldShowAIDisclosure`を`.alert`のバインディングに
-使う。「表示済みか」をFirestoreではなく`UserDefaults`に持つのは、端末ローカルの一度きりの確認事項であり
-アカウント間・端末間で同期する必要がないため（basic_design.md SCR-06参照）。
-
-#### `GardenViewModel`（FR-21「誓いの庭」。2026-07-23追加。SCR-10専用の新規ViewModel）
-
-`ReviewViewModel`とは独立した`periodType`（週/月）を持つ。花は**一輪**のため、対象期間内の
-`isProtectedTime`の**全該当回**の遅れを1つに集約し、単一の`PlantHealth`・平均遅れ分数を返す。
+花は**一輪**のため、対象期間内の`isProtectedTime`の**全該当回**の遅れを1つに集約し、単一の
+`PlantHealth`・平均遅れ分数を返す（FR-21）。同じ`periodType`・対象期間で、FR-10の実施率集計
+（全体・カテゴリ別）も算出する（basic_design.md SCR-10「実施率集計ロジック」参照）。
 
 ```swift
 enum PlantHealth { case bud, thriving, wilting, withered
@@ -633,6 +1542,22 @@ final class GardenViewModel: ObservableObject {
     /// 予定自体が存在すれば庭を表示し、つぼみ＝budにする）
     @Published private(set) var hasProtectedSchedule = false
 
+    // 2026-07-29追加（旧ReviewViewModelを統合。FR-10）
+    /// 全体実施率（%）。対象期間内の約束の時間が1件もない場合はnil（「-」表示。basic_design.md
+    /// SCR-10「実施率集計ロジック」参照）
+    @Published private(set) var overallRate: Int?
+    /// カテゴリ別実施率（%）。`firestoreService.categories`の全件をキーに持つ（対象期間中に
+    /// 該当回が無いカテゴリは値なし＝「-」表示）
+    @Published private(set) var categoryRates: [String: Int] = [:]
+
+    // 2026-07-29追加（旧ReviewViewModelを統合。FR-16）
+    @Published private(set) var aiComment: String?
+    @Published private(set) var isLoadingAIComment = false
+
+    // 2026-07-29追加（旧ReviewViewModelを統合。FR-17）
+    @Published private(set) var weeklyReport: WeeklyReportResponse?
+    @Published private(set) var isLoadingWeeklyReport = false
+
     private static let maxDelayPenaltyMinutes: Double = 180
 
     private func recalculate() {
@@ -646,8 +1571,12 @@ final class GardenViewModel: ObservableObject {
                 guard let startDate = Self.combine(date: date, timeString: schedule.startTime, calendar: calendar),
                       startDate < now else { continue }
                 let record = firestoreService.record(scheduleId: schedule.id, date: date.dateKey)
-                if record?.status == .done, let completedAt = record?.completedAt {
-                    delays.append(max(0, completedAt.timeIntervalSince(startDate)) / 60)
+                // 2026-07-29：completedAtベースの算出をRecord.delayMinutes(...)（4-1参照）に置き換え。
+                // actualStartAt/actualEndAtが揃わない場合（未実施、または2026-07-29以前の旧方式で
+                // 記録された完了済みレコード）はnilが返り、固定ペナルティ扱いになる（ユーザー承認済み。
+                // 過去分の遅れ復元は行わない方針）
+                if let minutes = record?.delayMinutes(scheduleStartTime: schedule.startTime, scheduleEndTime: schedule.endTime, calendar: calendar, on: date) {
+                    delays.append(Double(minutes))
                 } else {
                     delays.append(Self.maxDelayPenaltyMinutes)
                 }
@@ -657,6 +1586,14 @@ final class GardenViewModel: ObservableObject {
         hasProtectedSchedule = firestoreService.schedules.contains { $0.isProtectedTime }
         averageDelayMinutes = delays.isEmpty ? nil : delays.reduce(0, +) / Double(delays.count)
         health = Self.health(for: averageDelayMinutes)
+        recalculateReviewRates(days: days)  // 2026-07-29追加：FR-10実施率も同じ対象期間で算出する
+    }
+
+    /// FR-10実施率集計（basic_design.md SCR-10「実施率集計ロジック」参照）。約束の時間のみを
+    /// 分母・分子とし、分母0の場合はnil（「-」表示）
+    private func recalculateReviewRates(days: [Date]) {
+        // firestoreService.categories の全件をキーに、対象期間内の isProtectedTime 該当回に対する
+        // status: done の割合を算出する（詳細ロジックはbasic_design.md参照）
     }
 
     private static func health(for avg: Double?) -> PlantHealth {
@@ -665,16 +1602,45 @@ final class GardenViewModel: ObservableObject {
         if avg <= 30 { return .wilting }
         return .withered
     }
+
+    // 2026-07-29追加（旧ReviewViewModelを統合。FR-16）
+    func loadAIComment() async {
+        // AIFeedbackService.generateExcuseComment(records:schedules:) に
+        // firestoreService.records・firestoreService.schedules を渡す
+    }
+
+    // 2026-07-29追加（旧ReviewViewModelを統合。FR-17）
+    func loadWeeklyReport() async {
+        // AIFeedbackService.generateWeeklyReport(records:schedules:categories:) を呼び出す
+    }
+
+    // 2026-07-29追加（旧ReviewViewModelを統合。AI利用の説明ダイアログ。NF-06・FR-16 Step6）
+    @Published var shouldShowAIDisclosure: Bool = false
+
+    private static let aiDisclosureShownKey = "hasShownAIDisclosure"  // UserDefaults（@AppStorage相当）
+
+    func checkAIDisclosure() {
+        guard hasExcuseRecords, !UserDefaults.standard.bool(forKey: Self.aiDisclosureShownKey) else { return }
+        shouldShowAIDisclosure = true
+    }
+
+    func acknowledgeAIDisclosure() {
+        UserDefaults.standard.set(true, forKey: Self.aiDisclosureShownKey)
+        shouldShowAIDisclosure = false
+    }
 }
 ```
 
 `gardenCalendar`・`periodDays(for:referenceDate:calendar:)`・`combine(date:timeString:calendar:)`は
-`ReviewViewModel`にある同名private staticメソッドと同じ実装を`GardenViewModel`内に複製する
-（2画面共通の小さな日付ユーティリティのため、共有化はせず既存の重複方針を踏襲する）。
+`ReviewViewModel`（2026-07-29廃止）にあった同名private staticメソッドと同じ実装を、統合後も
+`GardenViewModel`内にそのまま残す。`GardenView`は`.task`で`checkAIDisclosure()`を呼び、
+`shouldShowAIDisclosure`を`.alert`のバインディングに使う。「表示済みか」をFirestoreではなく
+`UserDefaults`に持つのは、端末ローカルの一度きりの確認事項でありアカウント間・端末間で同期する
+必要がないため（basic_design.md SCR-10参照）。
 
 #### `FlowerSceneView`（SCR-10の3D描画。SceneKit）
 
-`SCNView`を`UIViewRepresentable`で包む。iOS 16.1ターゲットのため`RealityView`（iOS 18+）は使えず
+`SCNView`を`UIViewRepresentable`で包む。iOS 16.2ターゲット（2026-07-30：16.1から引き上げ）のため`RealityView`（iOS 18+）は使えず
 SceneKitを採用する（FR-21「技術前提」参照）。構成：
 
 - **カメラ**：`SCNNode`＋`SCNCamera`。`scnView.allowsCameraControl = true`で指ドラッグ回転・
@@ -691,16 +1657,304 @@ SceneKitを採用する（FR-21「技術前提」参照）。構成：
   なめらかに補間する
 - **`updateUIView`**：`health`が変わったら花ノードを差し替え／マテリアルを更新する
 
+#### `AppLockViewModel`（FR-22。2026-07-29新規。2026-08-05：複数枠対応で全面改訂。SCR-12専用ViewModel）
+
+`ScreenTimeService.shared`をラップし、`AppLockView`をイベントハンドラだけの薄いViewに保つ
+（他画面の`CategoryViewModel`が`FirestoreService`をラップする既存パターンと同じ構成）。
+
+> ⚠️ 2026-07-29：当初SCR-11（設定画面）専用として設計した`SettingsViewModel`を、SCR-12
+> （アプリロック画面）新設に伴いそのまま`AppLockViewModel`に改名したもの。
+
+> ⚠️ 2026-08-05（複数枠対応・全面改訂）：単一の`restrictedSelection`/`baseBudgetMinutes`/
+> `missedPenaltyMinutes`を編集する`onDraftPickerSelectionChanged`/`updateDraftBudget`は廃止し、
+> 「枠を追加/編集」モーダル（`AppLockFrameEditSheet`。basic_design.mdのコンポーネント名を踏襲）
+> 用の枠単位API（`beginAddingFrame`/`selectMode`/`beginEditing`/`confirmEditingFrame`/
+> `deleteEditingFrame`）に置き換える。2026-08-01・2回目改訂で導入した「常に読み取り専用の要約＋
+> 編集ボタンでモーダルを開く」という構成自体は踏襲し、②設定ブロック（単一の要約）を①のカード
+> 一覧＋カードタップでの編集に置き換える（basic_design.md SCR-12参照）。予算・ペナルティ用の
+> 5〜300分・5分刻みホイールピッカー（2026-07-29導入。`ERR-16`不要の経緯含む）は枠単位のまま踏襲する。
+
+```swift
+@MainActor
+final class AppLockViewModel: ObservableObject {
+    private let screenTimeService: ScreenTimeService
+
+    init(screenTimeService: ScreenTimeService = .shared) {
+        self.screenTimeService = screenTimeService
+        screenTimeService.$authorizationStatus.assign(to: &$authorizationStatus)
+        screenTimeService.$settings.assign(to: &$settings)
+        screenTimeService.$yesterdayDelayBreakdownByFrameId.assign(to: &$yesterdayDelayBreakdownByFrameId)
+    }
+
+    @Published private(set) var authorizationStatus: AuthorizationStatus = .notDetermined
+    @Published private(set) var settings: ScreenTimeSettings = .default
+    /// SCR-12の各枠カードが表示する前日の遅れ内訳（2026-08-05：単一配列から辞書に変更）
+    @Published private(set) var yesterdayDelayBreakdownByFrameId: [UUID: [DelayBreakdownItem]] = [:]
+    /// 「枠を追加/編集」モーダルの表示制御・編集対象。nilなら非表示（2026-08-05新設）
+    @Published var editingFrame: AppLockFrame?
+    /// 「枠を追加」モーダルを開いた直後、まだモードを選んでいない状態（2026-08-05新設。
+    /// requirements.md Step2.1「初期状態は未選択。選択するまで以降のフィールドは表示しない」）
+    @Published var isSelectingModeForNewFrame = false
+    /// FamilyActivityPickerの表示制御（SwiftUIの`.familyActivityPicker(isPresented:selection:)`に渡す）
+    @Published var isPickerPresented = false
+    /// ERR-17：ピッカーが返した選択が他の枠と重複していた場合にtrue（2026-08-05新設）
+    @Published private(set) var hasDuplicateSelectionError = false
+
+    var isAuthorized: Bool { authorizationStatus == .approved }
+    var isDenied: Bool { authorizationStatus == .denied }
+
+    /// ①今日の状態ブロック：今日ロック中の枠一覧（2026-08-05：単一設定の参照から配列に変更）
+    var activeFrames: [AppLockFrame] { settings.active }
+    /// 枠一覧・枠追加モーダルが参照する編集中の枠一覧
+    var draftFrames: [AppLockFrame] { settings.draft }
+    /// 「＋ 枠を追加」ボタンの表示可否（ERR-18：10件到達で非表示。2026-08-05新設）
+    var canAddFrame: Bool { settings.draft.count < 10 }
+    /// モーダルの「確定」ボタンの活性化条件（2026-08-05新設）。ERR-15（対象アプリ未選択）・
+    /// ERR-17（重複）・ERR-19（対象曜日未選択。2026-08-07追加）のいずれにも該当しない場合のみtrue
+    var canConfirmEditingFrame: Bool {
+        guard let frame = editingFrame else { return false }
+        let hasTargets = !frame.restrictedSelection.applicationTokens.isEmpty
+            || !frame.restrictedSelection.categoryTokens.isEmpty
+        return hasTargets && !frame.activeWeekdays.isEmpty && !hasDuplicateSelectionError
+    }
+
+    /// この枠カードに翌日反映待ちの変更があるかどうか（2026-08-07新設）。draft側の同idの枠と
+    /// 比較する：draftに存在しなければ削除待ち、内容が異なれば編集待ち。`AppLockFrameCard`が
+    /// `PendingChangeBadge`（「翌日反映予定」／「翌日削除予定」）を表示するかどうかの判定に使う。
+    /// `AppLockFrame`は`Equatable`（`Models/ScreenTimeSettings.swift`。2026-08-07追加）
+    func pendingChange(for activeFrame: AppLockFrame) -> PendingFrameChange? {
+        guard let draftFrame = draftFrames.first(where: { $0.id == activeFrame.id }) else {
+            return .pendingDeletion
+        }
+        return draftFrame == activeFrame ? nil : .edited
+    }
+
+    /// この枠が今日制限対象かどうか（2026-08-07新設）。`Date().weekday`（既存の
+    /// `Date+TimeManager.swift`拡張）が`frame.activeWeekdays`に含まれるかで判定する。
+    /// `AppLockFrameCard`が`OffDayBadge`（「本日は対象外」）を表示するかどうかの判定に使う
+    func isActiveToday(_ frame: AppLockFrame) -> Bool {
+        frame.activeWeekdays.contains(Date().weekday)
+    }
+
+    func requestAuthorization() {
+        Task { await screenTimeService.requestAuthorizationIfNeeded() }
+    }
+
+    /// 「＋ 枠を追加」タップ時（2026-08-05新設）。モード未選択の状態でモーダルを開く
+    func beginAddingFrame() {
+        editingFrame = nil
+        isSelectingModeForNewFrame = true
+    }
+
+    /// モーダルでモードを選択した時（新規追加のみ。requirements.md Step2.1→2.2）
+    func selectMode(_ mode: AppLockMode) {
+        editingFrame = .makeNew(mode: mode)
+        isSelectingModeForNewFrame = false
+    }
+
+    /// 既存の枠カードタップ時（2026-08-05新設。requirements.md Step3）。draft側の枠をそのまま
+    /// モーダルへ渡す
+    func beginEditing(_ frame: AppLockFrame) {
+        editingFrame = frame
+        isSelectingModeForNewFrame = false
+        hasDuplicateSelectionError = false
+    }
+
+    /// モーダル内でmodeを変更した時（編集中も変更可能。requirements.md Step3参照）。
+    /// timeLimitOnlyへ変更した場合はmissedPenaltyMinutesをnilに戻す
+    func changeEditingMode(_ mode: AppLockMode) {
+        editingFrame?.mode = mode
+        if mode == .timeLimitOnly {
+            editingFrame?.missedPenaltyMinutes = nil
+        } else if editingFrame?.missedPenaltyMinutes == nil {
+            editingFrame?.missedPenaltyMinutes = 60
+        }
+    }
+
+    /// モーダル内で`WeekdaySelector`の選択が変わった時（2026-08-07新設）
+    func changeEditingWeekdays(_ weekdays: Set<Weekday>) {
+        editingFrame?.activeWeekdays = weekdays
+    }
+
+    // ⚠️ 2026-08-07追加：`WeekdaySelector`（7つの丸トグルチップ）はもともとFR-03の
+    // `ScheduleFormView.swift`内に`private struct`として実装されていた（`@Binding var
+    // selectedDays: Set<Weekday>`のみを受け取る単純な部品）。今回`AppLockFrameEditSheet`でも
+    // 同じ見た目・同じ`Weekday`型を使う必要があるため、`private`を外して
+    // `Views/Components/WeekdaySelector.swift`（新規ファイル）へ切り出し、両画面から共有する。
+    // ロジックの変更は一切なく、ファイル移動と可視性変更のみ
+
+    /// FamilyActivityPicker確定時（2026-08-05新設）。ERR-17の重複判定を行い、重複があれば
+    /// hasDuplicateSelectionErrorをtrueにして「確定」を無効化する（選択自体は反映する。
+    /// ユーザーがピッカーを開き直して修正できるようにするため。requirements.md 技術前提
+    /// 「重複禁止の実現方法について」参照）
+    func onPickerSelectionChanged(_ selection: FamilyActivitySelection) {
+        guard var frame = editingFrame else { return }
+        frame.restrictedSelection = selection
+        editingFrame = frame
+        hasDuplicateSelectionError = screenTimeService.hasDuplicateTokens(selection, excludingFrameId: frame.id)
+    }
+
+    /// モーダルの「確定」タップ時（2026-08-05新設）。Viewは`canConfirmEditingFrame`が`false`の間
+    /// ボタン自体を無効化するため、ここでも同条件を再ガードする。
+    ///
+    /// 2026-08-07改訂：`draft.frames`にまだ存在しないid（＝新規追加）の場合は
+    /// `screenTimeService.addFrameImmediately(_:)`を呼び、`active.frames`にも即座に反映する。
+    /// 既にdraft側に存在するid（＝既存枠の編集）の場合は従来どおり`upsertDraftFrame(_:)`のみを
+    /// 呼び、翌日0:00の昇格判定を待つ（requirements.md FR-22 Step2.3/Step3参照）
+    ///
+    /// ⚠️ 2026-08-19修正（Phase 7ループ2周目・コードレビュー🔴1件目）：上記の「draftに存在するか」
+    /// だけを見る判定には、「翌日削除予定」（`deleteDraftFrame`でdraftからのみ削除済み・activeには
+    /// まだ残っている）枠を**同日中に再度開いて確定し直す**と、`isNewFrame`が誤って`true`になり
+    /// `addFrameImmediately`が呼ばれ、`active`配列に同一idの枠が重複するバグがあった
+    /// （`AppLockFrameInfoCard`一覧・`RemainingScreenTimeReport`のゲージ一覧はどちらも`active`の
+    /// 件数・順序が1:1で一致する前提のため、表示崩れとDeviceActivityCenter監視の二重登録を招く）。
+    /// 「新規追加か」の判定を「draftにもactiveにも存在しないか」（和集合の否定）に修正した。
+    /// これにより「翌日削除予定」の枠を開いて確定すると、`isNewFrame`は`false`となり
+    /// `upsertDraftFrame`経由でdraftへ再追加され、削除自体が取り消される（＝再確定＝削除の取り消し、
+    /// という直感的な結果になる）
+    func confirmEditingFrame() {
+        guard canConfirmEditingFrame, let frame = editingFrame else { return }
+        let isNewFrame = !screenTimeService.settings.draft.contains(where: { $0.id == frame.id })
+            && !screenTimeService.settings.active.contains(where: { $0.id == frame.id })
+        if isNewFrame {
+            screenTimeService.addFrameImmediately(frame)
+        } else {
+            screenTimeService.upsertDraftFrame(frame)
+        }
+        closeEditSheet()
+    }
+
+    /// モーダルの「削除」タップ時（2026-08-05新設）
+    func deleteEditingFrame() {
+        guard let frame = editingFrame else { return }
+        screenTimeService.deleteDraftFrame(id: frame.id)
+        closeEditSheet()
+    }
+
+    // ⚠️ 2026-08-07追加：`confirmEditingFrame()`/`deleteEditingFrame()`自体のロジックは
+    // 変更していない。かわりに`AppLockFrameEditSheet`（View側）に確認ダイアログ
+    // （`PendingChangeConfirmationAlert`）を追加し、**既存枠の編集・削除の場合のみ**この2メソッドの
+    // 呼び出しをダイアログの「保存する」／「削除する」ボタン押下まで遅延させる。新規追加
+    // （`addFrameImmediately`経由）は即座に反映されるため、ダイアログを経由しない。
+    // 編集直後にリスト画面へ戻っても見た目が変わらず「保存されたか分からない」というユーザー
+    // 指摘を受けた対応（`pendingChange(for:)`によるカード側の`PendingChangeBadge`と対で運用）
+
+    /// モーダルの「キャンセル」タップ時、および確定・削除後のクローズ処理
+    func closeEditSheet() {
+        editingFrame = nil
+        isSelectingModeForNewFrame = false
+        hasDuplicateSelectionError = false
+    }
+}
+```
+
+> ⚠️ 2026-08-01改訂：「次回反映：{翌日の日付}から」という特定日付の文言（`nextReflectionDateText`）は
+> 廃止し、SCR-11（FR-23）のfooterと表現を揃えた常時表示の静的文言「変更は翌日0:00から反映されます」
+> に変更した。日付計算自体が不要になったため`AppLockView`から該当のcomputed varも削除した
+> （2026-08-05：`AppLockFrameEditSheet`のfooterとして踏襲）。
+
+`AppLockView`は「＋ 枠を追加」ボタン（`viewModel.canAddFrame`の間のみ表示）と、各枠カードの
+タップの2箇所から`AppLockFrameEditSheet`（private struct。`Form`＋`.listRowBackground(Color.appCard)`、
+SCR-07の`CategoryFormSheet`と同構成）を`.sheet`表示する（2026-08-05：②設定ブロック単体の
+「編集」ボタンから、カード一覧＋追加ボタンの2導線に置き換え）。`viewModel.editingFrame != nil`
+（既存枠の編集）または`viewModel.isSelectingModeForNewFrame`（新規追加のモード選択中）のいずれかが
+`true`の間表示する。モーダル内の表示は`editingFrame`の有無で出し分ける：
+`isSelectingModeForNewFrame`中はモード選択（`Picker`または2つの選択ボタン）のみを表示し、
+`viewModel.selectMode(_:)`呼び出し後（＝`editingFrame`が生成された後）に対象アプリ・予算・
+（`timeLimitWithDelay`のみ）ペナルティのフィールドを表示する（requirements.md Step2.1〜2.2）。
+モーダルの「確定」（`.confirmationAction`。`viewModel.canConfirmEditingFrame`が`false`の間は
+無効化）で`confirmEditingFrame()`を呼ぶ。「削除」（既存枠の編集時のみ表示。新規追加中は
+まだdraftに存在しないため表示しない）で`deleteEditingFrame()`を呼ぶ。「キャンセル」
+（`.cancellationAction`）は`closeEditSheet()`のみを呼ぶ（draftは変化しない）。
+`FamilyActivityPicker`はモーダル側の`.familyActivityPicker(isPresented:selection:)`に置き、
+`viewModel.isPickerPresented`と`viewModel.editingFrame?.restrictedSelection`相当のバインディング
+（`.onChange`で`viewModel.onPickerSelectionChanged(_:)`を呼ぶ）を使う。重複エラー
+（`viewModel.hasDuplicateSelectionError`）はモーダル内にERR-17文言（Section 7参照）で表示する。
+
+`AppLockView`のエラー状態のうちERR-14（権限が許可されていない）は`authorizationStatus`から
+直接算出する`computed property`でよい。ERR-15（対象アプリ未選択）・ERR-17（重複）は
+`AppLockFrameEditSheet`内で`viewModel.canConfirmEditingFrame`／`viewModel.hasDuplicateSelectionError`
+から算出する。ERR-18（枠数上限）はエラーメッセージではなく`viewModel.canAddFrame`による
+ボタン非表示で予防する。いずれも`AppLockViewModel`に追加の`@Published`エラー型は不要。
+
+> ⚠️ 2026-07-30（実機確認で発見・文言修正）：ERR-14の文言は当初「設定アプリの『スクリーンタイム』
+> から許可してください」だったが、ユーザーが実機で確認したところ、Family Controlsの権限
+> オン/オフのトグルは設定アプリの「スクリーンタイム」セクションではなく**設定アプリ内の
+> このアプリ自身のページ**（設定 > TimeManager）に表示されると判明した。`AppLockView.deniedView`
+> の文言を「設定アプリの『TimeManager』からスクリーンタイムのアクセスを許可してください」に
+> 訂正し、`UIApplication.openSettingsURLString`（`URL(string:)`で生成し`UIApplication.shared.open(_:)`
+> に渡す。iOS標準の「アプリ自身の設定ページへの直接ディープリンク」パターン）でその画面へ
+> 直接遷移する「設定を開く」ボタンを追加した。アプリ内から`requestAuthorizationIfNeeded()`を
+> 再度呼び出すボタンにしなかった理由：`AuthorizationCenter`の既知の不具合（2-10節参照）により
+> 一度`.denied`になった後にシステムのダイアログが確実に再表示されるとは限らないため、標準的で
+> 確実な設定アプリへのディープリンクを採用した。
+
+`baseBudgetMinutes`／`missedPenaltyMinutes`用の5〜300分・5分刻みのプリセット配列
+（`stride(from: 5, through: 300, by: 5)`）は`AppLockFrameEditSheet`側で保持し、
+モーダル内に常時表示する`Picker(...).pickerStyle(.wheel)`から選択する（2026-08-01・2回目：
+行タップで展開する方式から、モーダル内では最初から表示する方式に変更。モーダルを開くこと
+自体が「編集の意図」を表しているため、モーダル内でさらに展開操作を挟む必要がないと判断した。
+2026-08-05：枠単位のモーダルに引き継ぐ）。選択は`viewModel.editingFrame`（`@Published`）に
+バインディング経由で直接反映し、`confirmEditingFrame()`呼び出し時にまとめて`draft`へ書き込まれる
+（2026-08-05：単一のView側`@State`一時保持から、`editingFrame`自体を一時状態として使う構成に
+簡略化した。「確定」を押すまで`draft`へ反映されない、という既存の設計意図は変わらない）。
+`AppLockFrame.makeNew(mode:)`のデフォルト値は`baseBudgetMinutes: 60`
+（`missedPenaltyMinutes`は`timeLimitWithDelay`のときのみ`60`、`timeLimitOnly`のときは`nil`）
+（`Models/ScreenTimeSettings.swift`、2-10参照）。
+
 #### `CalendarViewModel`／`CategoryViewModel`／`ExcuseViewModel`
 
 Firestore接続化に伴うメソッドの`async throws`化以外の構造変更はない。
 `ExcuseViewModel`の`init`は`unrecordedFollowUpTargets(asOf:)`（2-3）の結果を`pendingTargets`の初期値として使う
 （モックの`MockData.unrecordedExcuseTargets`固定値から置き換える）。
 
+> ⚠️ 2026-08-07追加（FR-05予定フィルター）：`CalendarViewModel`に`scheduleFilter: ScheduleFilter`
+> （`@Published`。画面のローカル状態。既定値`.all`）を追加する。
+>
+> ```swift
+> /// SCR-05の予定フィルタリング（2026-08-07新設）
+> enum ScheduleFilter: CaseIterable {
+>     case all
+>     case protectedOnly
+>     case nonProtectedOnly
+>
+>     func matches(_ schedule: Schedule) -> Bool {
+>         switch self {
+>         case .all: return true
+>         case .protectedOnly: return schedule.isProtectedTime
+>         case .nonProtectedOnly: return !schedule.isProtectedTime
+>         }
+>     }
+> }
+> ```
+>
+> 月表示のマーカー判定（`schedules(on:)`の結果に対する「1件以上あるか」の判定）・日表示の一覧
+> （`schedules(on: targetDate)`の結果）の両方に、既存のフィルタ処理へ`.filter { scheduleFilter.matches($0) }`
+> を1段追加するだけで実現できる（`FirestoreService.schedules(on:)`自体は変更しない。あくまで
+> ViewModel側で表示直前に絞り込む）。`scheduleFilter`はFirestoreに保存しない画面ローカル状態のため、
+> 画面を離れる（`CalendarView`が破棄される）と次回開いたときは`.all`にリセットされる
+
 ### 3-3. `TabRouter` / `MainTabView`
 
-変更なし。`ExcuseViewModel.pendingTargets`が1件以上ある間、`SCR-09`をモーダル表示する現行の
-仕組み（`.sheet(isPresented: .constant(!excuseViewModel.pendingTargets.isEmpty))`）をそのまま使う。
+`ExcuseViewModel.pendingTargets`が1件以上ある間、`SCR-09`をモーダル表示する現行の仕組み
+（`.sheet(isPresented: .constant(!excuseViewModel.pendingTargets.isEmpty))`）は変更なし。
+
+> ⚠️ 2026-08-12改訂：通知タップ時の遷移先を変更した。以前は`NotificationService.scheduleId(fromIdentifier:)`
+> ／`date(fromIdentifier:)`で識別子を解析し、`TabRouter.navigateToScheduleFromNotification(_:)`が
+> `homePath`へ`ScheduleOccurrence`をpushしてSCR-04（編集モード）まで自動遷移していた（この2つの
+> 静的ヘルパーは2026-07-22に廃止されたSCR-08〔スケジュール詳細画面〕時代の名残で、実際にはSCR-04の
+> 編集モードへ飛ばしていた）。ユーザー要望により、`TabRouter.navigateHomeFromNotification()`
+> （引数なしに変更）が`selectedTab = .home; homePath = NavigationPath()`のみを行うよう変更した。
+> `NotificationService`側の2つの静的ヘルパーは呼び出し元が無くなったため削除した。
+
+**タブ構成（2026-07-29改訂）**：`TabItem`列挙体のラベル・遷移先Viewを以下のとおり変更する
+（`TabRouter`自体の選択状態管理ロジックに変更はない）。
+
+| タブの位置 | 旧ラベル・遷移先 | 新ラベル・遷移先 |
+|---|---|---|
+| 3番目（ホーム・カレンダーの次） | 「庭」→`GardenView`（SCR-10） | 「振り返り」→`GardenView`（SCR-10。画面自体は同じ。3-2参照） |
+| 4番目 | 「振り返り」→`ReviewView`（SCR-06） | 「アプリロック」→`AppLockView`（SCR-12。新規） |
+| 5番目 | 「設定」→`SettingsView`（SCR-11） | 「設定」→`SettingsView`（SCR-11。変更なし） |
 
 ---
 
@@ -715,14 +1969,129 @@ Firestore接続化に伴うメソッドの`async throws`化以外の構造変更
 // Models/Schedule.swift に追加
 var createdAt: Date
 var updatedAt: Date
-
-// Models/Record.swift に追加
-var completedAt: Date?
 ```
 
-いずれも既存の初期化箇所（`MockData.swift`・各ViewModelでの`Schedule(...)`/`Record(...)`生成）に
+いずれも既存の初期化箇所（`MockData.swift`・各ViewModelでの`Schedule(...)`生成）に
 デフォルト値なしで追加すると呼び出し側がすべてビルドエラーになるため、追加時は
-`MockData.swift`のダミーデータ生成箇所（`schedules`・`records`）にも値を補うこと。
+`MockData.swift`のダミーデータ生成箇所（`schedules`）にも値を補うこと。
+
+**`Record.swift`（2026-07-29、FR-09全面改訂に伴い変更）**：
+
+```swift
+// Models/Schedule.swift（RecordStatusはここに定義されている。定義場所は変更しない）
+enum RecordStatus: String, Codable {
+    /// Firestore上の既存ドキュメントとの後方互換のため、rawValueは"notDone"のまま変更しない
+    /// （Swift側のcase名のみ新しい用語"notStarted"に改称する。1-3参照。移行スクリプト不要）
+    case notStarted = "notDone"
+    case inProgress
+    case done
+}
+
+// Models/Record.swift（2026-08-01：FR-23追加に伴い`DelayCalculationMode`を新設。同日中に改訂）
+
+/// FR-23：遅れ時間の算出方法。設定画面（SCR-11）でユーザーが選択し`UserDefaults.standard`に
+/// ローカル保存する（Firestore同期なし。個人利用のみのPhase 1のため）。
+///
+/// ⚠️ 2026-08-01改訂：初版は単一の値（即時反映）だったが、ユーザー要望により
+/// FR-22の`ScreenTimeSettings`と同じ`active`（＝`current`）/`draft`/`activeDateKey`パターンに
+/// 変更した（今日ぶんは変更不可・編集は翌日0:00から反映）。
+enum DelayCalculationMode: String, Codable, CaseIterable {
+    case endTimeOnly   // 終了時刻のみ（デフォルト）
+    case startAndEnd   // 開始・終了の合計（2026-07-28〜2026-08-01改訂までの唯一の方式）
+
+    static let activeKey = "delayCalculationMode_active"
+    static let draftKey = "delayCalculationMode_draft"
+    static let activeDateKeyKey = "delayCalculationMode_activeDateKey"
+
+    /// 今日実際に使われている値（読み取り専用）。`Record.delayMinutes`はこちらを参照する。
+    /// 未設定時は`.endTimeOnly`
+    static var current: DelayCalculationMode {
+        guard let raw = UserDefaults.standard.string(forKey: activeKey),
+              let mode = DelayCalculationMode(rawValue: raw) else { return .endTimeOnly }
+        return mode
+    }
+
+    /// SettingsViewで選択中の値（次の0:00に`current`へ昇格する）。未設定時は`current`と同じ値
+    static var draft: DelayCalculationMode {
+        get {
+            guard let raw = UserDefaults.standard.string(forKey: draftKey),
+                  let mode = DelayCalculationMode(rawValue: raw) else { return current }
+            return mode
+        }
+        set { UserDefaults.standard.set(newValue.rawValue, forKey: draftKey) }
+    }
+
+    /// `RootView.onForegroundActive()`から呼ぶ。日付が変わっていれば`draft`を`current`へ昇格する
+    /// （`ScreenTimeSettings.activeDateKey`の昇格判定と同じ仕組み。同じ日のうちは何もしない）
+    static func promoteIfNeeded(today: Date = Date()) {
+        let todayKey = today.dateKey
+        guard UserDefaults.standard.string(forKey: activeDateKeyKey) != todayKey else { return }
+        UserDefaults.standard.set(draft.rawValue, forKey: activeKey)
+        UserDefaults.standard.set(todayKey, forKey: activeDateKeyKey)
+    }
+
+    var label: String { /* "終了時刻のみ" / "開始・終了の合計" */ }
+}
+
+struct Record: Identifiable, Codable, Hashable {
+    var scheduleId: String
+    var date: String
+    var status: RecordStatus
+    var reason: ExcuseReason?
+    var reasonNote: String?
+    /// スタートボタンをタップした実際の時刻（2026-07-29追加。旧`completedAt`を置き換える）
+    var actualStartAt: Date?
+    /// ストップボタンをタップした実際の時刻（2026-07-29追加）
+    var actualEndAt: Date?
+
+    var id: String { "\(scheduleId)_\(date)" }
+
+    /// FR-09 Step5の遅れ算出式。2026-08-01・FR-23追加：`mode`により
+    /// `.endTimeOnly`＝max(0, actualEndAt−予定終了)、
+    /// `.startAndEnd`＝max(0, (actualStartAt−予定開始)+(actualEndAt−予定終了)) のいずれかで算出する。
+    /// statusがdoneでない場合、またはactualStartAt/actualEndAtのいずれかが欠けている場合（未実施、
+    /// または2026-07-29以前の旧方式＝completedAtのみを持つ過去データ）はnilを返す。呼び出し側
+    /// （HomeViewModel・GardenViewModel）はnilを「未実施と同様に扱う」（3-2参照。ユーザー承認済み、
+    /// 過去分の遅れ復元は行わない）
+    func delayMinutes(
+        scheduleStartTime: String,
+        scheduleEndTime: String,
+        calendar: Calendar = .current,
+        on date: Date = Date(),
+        mode: DelayCalculationMode = .current
+    ) -> Int? {
+        guard status == .done,
+              let actualStartAt, let actualEndAt,
+              let scheduledStart = Self.combine(date: date, timeString: scheduleStartTime, calendar: calendar),
+              let scheduledEnd = Self.combine(date: date, timeString: scheduleEndTime, calendar: calendar)
+        else { return nil }
+        let totalSeconds: TimeInterval
+        switch mode {
+        case .endTimeOnly:
+            totalSeconds = actualEndAt.timeIntervalSince(scheduledEnd)
+        case .startAndEnd:
+            totalSeconds = actualStartAt.timeIntervalSince(scheduledStart) + actualEndAt.timeIntervalSince(scheduledEnd)
+        }
+        return max(0, Int((totalSeconds / 60).rounded()))
+    }
+
+    /// HomeViewModel/GardenViewModelが個別に持つ同名private staticメソッドと同じ実装をここにも
+    /// 複製する（3-2の既存の重複方針を踏襲。2026-07-29：旧ReviewViewModelはGardenViewModelに
+    /// 統合済みのため2箇所での重複になった。画面横断の小さな日付ユーティリティのため共有化はしない）
+    private static func combine(date: Date, timeString: String, calendar: Calendar) -> Date? {
+        let parts = timeString.split(separator: ":")
+        guard parts.count == 2, let hour = Int(parts[0]), let minute = Int(parts[1]) else { return nil }
+        return calendar.date(bySettingHour: hour, minute: minute, second: 0, of: date)
+    }
+}
+```
+
+`completedAt`は`Record`構造体から削除する（1-3参照）。`MockData.swift`の`records`ダミーデータも
+`completedAt: nil`の初期化引数を`actualStartAt`/`actualEndAt`（`nil`または`inProgress`/`done`状態に
+合わせた値）に置き換える。
+
+**`ScreenTimeSettings`（2026-07-29新規。FR-22）**：Firestoreドキュメントではなく端末ローカル
+（App Group共有UserDefaults）専用の値型のため、定義は2-10（`ScreenTimeService`）を参照。
 
 Firestoreの`FirebaseFirestore`（Codableサポート統合済み、`architecture.md`参照）により、
 上記構造体は追加のマッピングコードなしで`document.data(as: Schedule.self)`等でデコードできる。
@@ -745,9 +2114,10 @@ Firestoreのフィールド名になる）。
 |---|---|---|
 | `title`が空文字 | `ScheduleFormViewModel.validate()` | ERR-02 |
 | `endTime`が`startTime`以前 | 同上 | ERR-03 |
-| `preNotifyCount`/`preNotifyIntervalMinutes`/`followUpCount`/`followUpIntervalMinutes`が1未満 | 同上 | ERR-04 |
+| `categoryId`が未選択（空文字） | 同上 | ERR-04（2026-08-01改訂：旧`preNotifyCount`等の数値バリデーションはホイールピッカー化・8回目の＋ボタン方式により構造上不要になったため、同じERR-04番号をこちらに再利用。basic_design.md SCR-04参照） |
 | `name`（カテゴリ）が空文字 | `CategoryManagementView.CategoryFormSheet`内のインライン検証（`CategoryViewModel.validateName(_:)`は定義済みだが未使用。本実装で置き換える） | ERR-09 |
 | `reasonNote`が空文字（`other`選択時） | `ExcuseViewModel.recordCurrent()` | ERR-12 |
+| ~~`baseBudgetMinutes`/`missedPenaltyMinutes`が1未満・非整数~~（2026-07-29追加→同日廃止） | ~~`AppLockViewModel.updateBudget(...)`~~ | ~~ERR-16~~（ホイールピッカー化により該当なし） |
 
 `CategoryManagementView.CategoryFormSheet`は現状、保存ボタン内で`name`の空文字チェックを
 インライン実装しており、既に`CategoryViewModel`に定義済みの`validateName(_:)`を呼んでいない
@@ -762,7 +2132,7 @@ Firestoreのフィールド名になる）。
 | ERR-01 | `FirebaseAuthService.signInWithApple()` | `AuthServiceError.firebaseSignInFailed` / `.appleAuthorizationFailed` / `.timeout` |
 | ERR-02〜04 | `ScheduleFormViewModel.validate()` | （Service層のErrorではなく`validationErrors`辞書） |
 | ERR-05 | `FirestoreService`各書込みメソッド | 例外ではなく`isOffline`フラグで表現（1-6） |
-| ERR-06 | `ScheduleParserService.parse(...)` | `ScheduleParseError.failed` |
+| ~~ERR-06~~ | ~~`ScheduleParserService.parse(...)`~~ | 2026-08-12：FR-12撤去に伴い発生しなくなった（番号は欠番のまま保持） |
 | ERR-07 | `FirestoreService`（`CalendarView`の取得） | `FirestoreServiceError.writeFailed`相当の読み取り版（本実装で`readFailed`を追加） |
 | ERR-08 | `AIFeedbackService.generateWeeklyReport(...)` | `AIFeedbackError.failed` |
 | ERR-09 | `CategoryViewModel.validateName(_:)` | （バリデーション。Errorではなく`String?`） |
@@ -770,6 +2140,11 @@ Firestoreのフィールド名になる）。
 | ERR-11 | `FirestoreService`（`ScheduleDetailView`の取得） | `FirestoreServiceError.documentNotFound` |
 | ERR-12 | `ExcuseViewModel.recordCurrent()` | （バリデーション。Errorではなく`validationErrorMessage`） |
 | ERR-13 | `NotificationService.authorizationStatus` | 例外ではなく`HomeViewModel.notificationPermissionDenied`フラグで表現（3-2） |
+| ERR-14（2026-07-29追加） | `ScreenTimeService.authorizationStatus` | 例外ではなく`AppLockViewModel.authorizationStatus`（`.denied`）で表現（2-10・3-2） |
+| ERR-15（2026-07-29追加。2026-08-05：枠単位に改訂） | `AppLockViewModel.canConfirmEditingFrame` | 例外ではなく「枠を追加/編集」モーダルの確定ボタン非活性で表現（`editingFrame.restrictedSelection`が空。2-10・3-2） |
+| ~~ERR-16~~（2026-07-29追加→同日廃止） | ~~`AppLockViewModel.updateBudget(...)`~~ | 該当なし（ホイールピッカーからの選択のみのため不正値が構造上発生しない） |
+| ERR-17（2026-08-05追加） | `ScreenTimeService.hasDuplicateTokens(_:excludingFrameId:)` | 例外ではなく`AppLockViewModel.hasDuplicateSelectionError`フラグ＋確定ボタン非活性で表現（2-10・3-2） |
+| ERR-18（2026-08-05追加） | `AppLockViewModel.canAddFrame` | 例外ではなく「＋ 枠を追加」ボタンの非表示（`Bool`）で表現。エラーメッセージ自体は存在しない（3-2） |
 
 ---
 
@@ -781,6 +2156,106 @@ Firestoreのフィールド名になる）。
   この判断でよいか確認すること
 - `FirestoreServiceError.readFailed`（ERR-07用、4-4）は本書で新規に定義した型でありモックには存在しない。
   実装時に`FirestoreServiceError`enumへ追加すること
+- **（2026-07-29追加）** `RecordStatus.notStarted`のrawValueを`"notDone"`のまま維持する設計（4-1）は、
+  既存Firestoreドキュメント（2026-07-29以前に記録済みの実データ）を無変換で読み続けるための判断。
+  実装時にこの設計のままで問題ないか最終確認すること
+- **（2026-07-29追加）** `completedAt`のみを持つ過去の完了済みレコード（2026-07-29以前に「済」1回
+  タップ方式で記録済みのもの）は、新方式移行後は振り返り・誓いの庭の遅れ集計上「未実施」と
+  同様に扱う（ユーザー承認済み。1-3・4-1参照）。実装時にGardenViewModelの平均遅れ表示が
+  この切り替え日をまたぐ週・月で急に悪化して見える可能性がある点をユーザーに再周知すること
+- **（2026-07-29追加）** `ScreenTimeSettings`（`restrictedSelection`・`baseBudgetMinutes`・
+  `missedPenaltyMinutes`）はFirestoreに保存せずApp Group共有UserDefaultsのみに保存する設計とした
+  （2-10参照）。将来複数端末での利用を想定する場合はFirestore同期への変更が必要になる点を
+  申し送りとして残す
+- **（2026-07-29発見・2026-07-30解消）** 実際の`FirestoreService.setExcuse`が本書の記載
+  （Firestoreへの`async throws`書込み）と異なり、ローカル配列を直接書き換えるのみで
+  Firestoreへ書き込んでいない実装ドリフトを発見していた（2-3参照）。2026-07-30のコードレビューで
+  FR-15本体の未接続（下記参照）とあわせて修正済み
+- **（2026-07-30追加）** FR-15（言い訳記録）が実データに未接続だった問題（`MainTabView`が
+  `ExcuseViewModel(targets: [])`で常に空配列を渡していた）と、`unrecordedFollowUpTargets(asOf:)`
+  （2-3節で定義済みだった型・シグネチャ）がコードに存在しなかった問題を、2026-07-30の
+  コードレビューで発見し接続した。`unrecordedFollowUpTargets`の遡及範囲は7日（FR-06〜08の
+  通知スケジューリング窓に合わせた技術的判断。ユーザーへの個別確認は行っていない軽微な判断のため
+  次回以降の実機確認時に問題があれば申し出てほしい）。`ExcuseViewModel.refreshPendingTargets()`を
+  新設し、`MainTabView`の`onAppear`（コールドスタート）・`onChange(of: scenePhase)`（フォアグラウンド
+  復帰）の両方から呼ぶ（FR-22で確立済みの「onChangeはコールドスタートで発火しない」対策パターンを踏襲）
+- **（2026-07-30追加）** FR-13（Live Activity）が`LiveActivityService`空実装のまま長らく未着手
+  だった問題を2026-07-30のコードレビューで発見し実装した。実装時に判明した制約：プッシュ通知・
+  BGTaskScheduler等のサーバー基盤を持たないため、`startTime`/`endTime`到達の正確な検知は
+  アプリ実行中（フォアグラウンド）でないと行えない。ユーザー承認のうえ、FR-19/20/22と同じ
+  「フォアグラウンド復帰のたびに追いつき処理」方式（`LiveActivityService.reconcile(...)`を
+  `RootView.onForegroundActive()`から呼ぶ）を採用した（requirements.md FR-13の2026-07-30注記参照）
+- **（2026-07-29追加）** 画面構成変更（SCR-06廃止・SCR-10へのタブラベル変更・SCR-12新設）に伴い、
+  `ReviewViewModel`を`GardenViewModel`へ統合する設計とした（3-2参照）。この結果`GardenViewModel`は
+  FR-21（3D庭）・FR-14（ストリーク）・FR-10（実施率）・FR-16（AIコメント）・FR-17（週次レポート）と
+  5つのFRを担う単一ViewModelになり、責務がやや大きい。実装時に見通しが悪くなるようであれば、
+  `GardenViewModel`はFR-21/FR-14のみを保持し、FR-10/16/17部分を`GardenView`内の子View用の
+  別ObservableObject（例：`GardenReviewSectionViewModel`）に分離する構成へ変更してよいか
+  実装着手前に確認すること（periodTypeの単一ソース化という要件さえ満たせば、ViewModelの
+  ファイル分割自体はユーザー要望の対象外の実装詳細のため）
+- **（2026-07-29追加・実機確認後の修正）** SCR-12の予算入力欄は当初`TextField`＋
+  `.keyboardType(.numberPad)`で実装したが、実機で「入力後にキーボードが閉じられなくなる」
+  不具合が発生した（`.numberPad`に「完了」ボタンが標準で無いという既知のSwiftUI/UIKitの挙動。
+  [Apple Developer Forums](https://developer.apple.com/forums/thread/758729)で確認）。
+  ユーザーがAskUserQuestionでホイールピッカー（5〜300分・5分刻みプリセット）方式を選択し、
+  `ERR-16`・`AppLockViewModel.budgetValidationError`を削除した（2-10・3-2・4-3・4-4参照）。
+  **今後キーボードを使う数値入力欄を新設する場合は、同じ不具合を避けるため`.numberPad`単体では
+  なく、ホイールピッカー／Stepper／`.toolbar`の完了ボタン付きのいずれかを最初から採用すること**
+- **（2026-07-29追加・実機確認後の重要な発見）** `ScreenTimeSettings.todayAllowanceMinutes`は
+  「今日の許容時間（`baseBudgetMinutes`−前日の遅れ合計）」であり、**「本日ここまでの実際の
+  使用時間」を差し引いた値ではない**。Apple Screen Time APIはプライバシー保護のため、対象アプリの
+  本日の実使用時間をメインアプリ側のコードへ公開する手段を提供していない（`DeviceActivityReport`
+  拡張内でのみ計算・描画でき、その拡張の外へ結果を持ち出すことは意図的にブロックされている。
+  [Apple Developer Forums](https://developer.apple.com/forums/thread/817256)で複数の開発者が同一の制約を報告）。
+  実機確認でユーザーから「今日の残りが減らない」と指摘を受け、AskUserQuestionで対応方針を確認：
+  **今回は`DeviceActivityReport`拡張の新設を保留し、basic_design.md SCR-12の表示ラベルを
+  「今日の残り」→「今日の許容時間」に変更**して実態と一致させた（requirements.md FR-22の
+  技術前提にも同じ制約を追記済み）。実使用時間ベースの表示が必要になった場合は、新規の
+  `DeviceActivityReport`拡張ターゲットを追加する形で別途requirements.mdから正式に設計すること
+  （本書執筆時点ではスコープ外）
+- **（2026-07-29追加）** 上記のスコープ外判断に着手し、`TimeManagerActivityReport`（`DeviceActivityReport`
+  拡張）を新設する設計を7-5に追記した。実装着手前に以下を確認すること：
+  1. `RemainingGaugeView`の`Gauge(...).gaugeStyle(.accessoryCircularCapacity)`は本来ロック画面・
+     ウィジェットアクセサリ向けのスタイルであり、通常のアプリ画面内での見た目が意図通りか
+     Xcode Previewsで確認すること（ダミーの`RemainingScreenTimeConfiguration`を渡せば、
+     Screen Time entitlement・実機なしでスタイルのみ確認できる）。意図と異なる場合は
+     `.linearCapacity`等への変更を検討する
+  2. `TimeManagerActivityReport`ターゲットもFirebase非依存の既存方針（1章）を踏襲する。
+     `Models/ScreenTimeSettings.swift`以外のFirebase依存ファイルをsourcesに含めないこと
+  3. `DeviceActivityReportScene.makeConfiguration`はAppleのドキュメント上メモリ・実行時間の
+     制約（`DeviceActivityMonitor`拡張とは別の制約）があるとされている。集計対象アプリ数が
+     多い場合の挙動は実機でのみ検証可能なため、実装後の実機確認項目に加えること
+- **（2026-07-30追加・ユーザー要望）** SCR-12を「今日ロック中の確定設定（active）」と
+  「編集中の下書き設定（draft）」に分離する設計変更を行った（2-10・3-2・7-2・7-3・7-5参照）。
+  実装着手前に以下を確認すること：
+  1. `ScreenTimeSettings`のJSON構造変更（フラット→`active`/`draft`のネスト構造）により、
+     既存にApp Group保存済みの設定は初回読込時にデコード失敗し`.default`へ一度リセットされる。
+     個人利用のみのPhase 1のため移行コードは書かず、ユーザー承認のうえ許容する（実装後、
+     対象アプリ・予算設定の再設定が必要になる旨をユーザーに伝えること）
+  2. 2026-07-29に追加した「予算変更を保存直後に即座に反映する」ラグ修正
+     （`updateBudget`→`applyTodayAllowance()`の即時呼び出し）は、本改訂により意図的に取り消す。
+     `updateDraftBudget`/`updateDraftSelection`はdraftを更新するのみで`applyTodayAllowance()`を
+     呼ばない
+  3. 前日の遅れ内訳（`DelayBreakdownItem`）はFirestoreの`schedules`/`records`から`ScreenTimeService`
+     （メインアプリ）が導出する値のため、App Group永続化は行わずアプリ内`@Published`のみで
+     保持する設計とした。アプリ再起動直後は次のフォアグラウンド復帰（`recalculateAndReschedule`）
+     まで空配列のままである点に注意すること
+- **（2026-08-05追加・複数枠対応）** FR-22を単一設定から`AppLockFrame`配列（最大10件）へ
+  全面改訂した（2-10・3-2・7-2・7-3・7-5参照）。実装着手前に以下を確認すること：
+  1. 直前2件（2026-07-29・2026-07-30）の項目にある`RemainingGaugeView`・`updateDraftBudget`・
+     `updateDraftSelection`・`DailyConfig`・`screenTimeRestriction`（単一固定値）・
+     `ScreenTimeSettings.todayAllowanceMinutes`（単一`Int?`）は、いずれも複数枠対応で
+     **`RemainingGaugeListView`・`upsertDraftFrame`/`deleteDraftFrame`・`AppLockFrame`・
+     `DeviceActivityName.forFrame(_:)`・`ScreenTimeSettings.todayAllowanceByFrameId`
+     （`[FrameAllowance]`）に置き換え済み**である。当時の発見事項（実機不具合の原因・Apple側の
+     制約自体）は現在も有効だが、型名・メソッド名は2-10・7-2・7-3・7-5の最新版を参照すること
+  2. 既存データへの影響：`ScreenTimeSettings`のJSON構造が再度変わるため、既存にApp Group
+     保存済みの設定は初回読込時にデコード失敗し`.default`（空配列）へ一度リセットされる。
+     2026-07-30の前例と同じ方針でユーザー承認済み
+  3. `ManagedSettingsStore(named:)`を枠ごとに生成する構成へ変更したため、旧`ManagedSettingsStore()`
+     （名前なしデフォルトストア）を参照しているコードが残っていないか実装時に確認すること
+     （`DeviceActivityMonitorExtension`・`ScreenTimeService`いずれも7-3・2-10の最新版は
+     すべて`ManagedSettingsStore(named:)`に統一済み）
 
 ---
 
@@ -848,3 +2323,945 @@ struct WidgetScheduleEntry: Codable {
 `Haptics`に依存する`SealStampButton`・`InkTabSwitcher`等は引き続き`JournalComponents.swift`に残し、
 Widget Extensionのソースには含めない。これによりLA-01用に個別実装していた`OathGlyph`は不要になり削除、
 `OathMark`に統一した。
+
+### 6-5. ウィジェット内での実施記録（2026-08-11新設）
+
+requirements.md FR-20「ウィジェット内での実施記録」の技術設計。iOS 17以降限定（`AppIntent`を
+使うインタラクティブウィジェットの最小要件）。`TimeManagerWidget`ターゲットは既に`project.yml`で
+`TimeManager/Models`フォルダ全体を共有しているため（6-2参照）、`Schedule`・`Record`・
+`RecordStatus`等の既存モデルはそのまま参照できる（`Weekday`単体切り出しで発生したような
+クロスターゲット共有漏れはこの機能では発生しない）。
+
+#### 6-5-1. `WidgetScheduleEntry`の拡張
+
+```swift
+// Models/WidgetScheduleEntry.swift（既存ファイルを拡張）
+struct WidgetScheduleEntry: Codable {
+    let scheduleId: String   // 新規：記録操作の対象特定に必要
+    let dateKey: String      // 新規：Record.dateと同じ形式（YYYY-MM-DD）。繰り返し予定のこの回を特定する
+    let startTime: String
+    let endTime: String
+    let title: String
+    let isProtectedTime: Bool
+    var recordStatus: RecordStatus   // 新規：Models/Schedule.swiftの既存enumを再利用
+    var actualStartAt: Date?         // 新規
+    var actualEndAt: Date?           // 新規
+}
+```
+`recordStatus`/`actualStartAt`/`actualEndAt`を`var`にするのは、6-5-3の
+`TodayScheduleProvider`が未同期のウィジェット内操作をこの構造体へ上書きするため。
+
+#### 6-5-2. `WidgetDataBridge`の拡張（メインアプリ側の書き出し）
+
+```swift
+// Services/WidgetDataBridge.swift
+enum WidgetDataBridge {
+    static func updateTodaySchedules(_ schedules: [Schedule], records: [Record]) {  // records引数を追加
+        let entries = schedules
+            .sorted { $0.startTime < $1.startTime }
+            .map { schedule -> WidgetScheduleEntry in
+                let dateKey = Date().dateKey
+                let record = records.first { $0.scheduleId == schedule.id && $0.date == dateKey }
+                return WidgetScheduleEntry(
+                    scheduleId: schedule.id,
+                    dateKey: dateKey,
+                    startTime: schedule.startTime,
+                    endTime: schedule.endTime,
+                    title: schedule.title,
+                    isProtectedTime: schedule.isProtectedTime,
+                    recordStatus: record?.status ?? .notStarted,
+                    actualStartAt: record?.actualStartAt,
+                    actualEndAt: record?.actualEndAt
+                )
+            }
+        // ...（JSONEncode・reloadTimelinesは変更なし）
+    }
+}
+```
+呼び出し元（`FirestoreService.updateWidgetData()`・`RootView.onForegroundActive()`）は
+`records:`引数を追加して`FirestoreService.shared.records`を渡すよう更新する。
+
+#### 6-5-3. ウィジェット内の一時保存（`WidgetPendingRecord`・`WidgetRecordStore`）
+
+```swift
+// Models/WidgetScheduleEntry.swift に追加（TimeManager・TimeManagerWidget両ターゲット共有）
+
+/// ウィジェット内でスタート/ストップをタップした際、実際にタップされた時刻のまま端末内に
+/// 一時保存するレコード。Widget ExtensionはFirebase非依存のため直接Firestoreへ書き込まず、
+/// メインアプリが次回フォアグラウンド復帰時にこのキューを読み取ってFirestoreへ反映してから
+/// 該当分を消去する（同期に失敗した分は残し、次回のフォアグラウンド復帰で再試行する）
+struct WidgetPendingRecord: Codable {
+    let scheduleId: String
+    let dateKey: String
+    var actualStartAt: Date
+    var actualEndAt: Date?
+}
+
+/// App Group共有UserDefaultsでのCRUD。Widget ExtensionのAppIntent（書き込み）と
+/// TodayScheduleProvider（読み取り）、メインアプリの同期処理（読み取り・消去）の3箇所から使う
+enum WidgetRecordStore {
+    private static let key = "widgetPendingRecords"
+
+    private static func load() -> [WidgetPendingRecord] {
+        guard let defaults = UserDefaults(suiteName: WidgetSharedStorage.appGroupID),
+              let data = defaults.data(forKey: key),
+              let records = try? JSONDecoder().decode([WidgetPendingRecord].self, from: data)
+        else { return [] }
+        return records
+    }
+
+    private static func save(_ records: [WidgetPendingRecord]) {
+        guard let defaults = UserDefaults(suiteName: WidgetSharedStorage.appGroupID),
+              let data = try? JSONEncoder().encode(records) else { return }
+        defaults.set(data, forKey: key)
+    }
+
+    static func pendingRecord(scheduleId: String, dateKey: String) -> WidgetPendingRecord? {
+        load().first { $0.scheduleId == scheduleId && $0.dateKey == dateKey }
+    }
+
+    /// StartWidgetRecordIntentから呼ぶ
+    static func upsertStart(scheduleId: String, dateKey: String, at date: Date) {
+        var records = load()
+        records.removeAll { $0.scheduleId == scheduleId && $0.dateKey == dateKey }
+        records.append(WidgetPendingRecord(scheduleId: scheduleId, dateKey: dateKey, actualStartAt: date))
+        save(records)
+    }
+
+    /// StopWidgetRecordIntentから呼ぶ。対応するupsertStart済みの一時保存が無い場合は何もしない
+    static func markStop(scheduleId: String, dateKey: String, at date: Date) {
+        var records = load()
+        guard let index = records.firstIndex(where: { $0.scheduleId == scheduleId && $0.dateKey == dateKey }) else { return }
+        records[index].actualEndAt = date
+        save(records)
+    }
+
+    /// メインアプリの同期処理から呼ぶ
+    static func allPendingRecords() -> [WidgetPendingRecord] { load() }
+
+    /// 同期に成功した1件だけを消去する（失敗分は残し次回再試行する）
+    static func remove(scheduleId: String, dateKey: String) {
+        var records = load()
+        records.removeAll { $0.scheduleId == scheduleId && $0.dateKey == dateKey }
+        save(records)
+    }
+}
+```
+
+`TodayScheduleProvider.loadSchedules()`は、`WidgetDataBridge`が書き出した`[WidgetScheduleEntry]`を
+読み取った後、`WidgetRecordStore.pendingRecord(scheduleId:dateKey:)`があれば
+`recordStatus`/`actualStartAt`/`actualEndAt`をその内容で上書きする（未同期のウィジェット内操作を
+優先表示するため）。
+
+> ⚠️ 2026-08-12改訂：`upsertStart`／`remove`の呼び出し元に`HomeViewModel`（`TimeManager`本体
+> ターゲット）が加わった。以前は`StartWidgetRecordIntent`／`StartLiveActivityRecordIntent`
+> （いずれもウィジェット/Live Activity発の操作）からしか`upsertStart`が呼ばれておらず、
+> アプリ内（`HomeView`）でスタートした記録には対応する一時保存が存在しなかった。そのため
+> Live Activity自身のストップボタン（`StopLiveActivityRecordIntent`→`markStop`）を押しても
+> 「対応するupsertStart済みの一時保存が無い」ため何も起きず、Firestoreに反映されない不具合が
+> あった（ユーザー報告により発覚。3-2節`HomeViewModel`参照）。`HomeViewModel.startRecord`で
+> `upsertStart`、`stopRecord`/`cancelRecord`でアプリ側完結を示すため同じキーの`remove`を
+> 呼ぶよう修正した。
+
+#### 6-5-4. `AppIntent`（`TimeManagerWidget`ターゲット、iOS 17以降）
+
+```swift
+// TimeManagerWidget/WidgetRecordIntents.swift
+import AppIntents
+import WidgetKit
+
+@available(iOS 17.0, *)
+struct StartWidgetRecordIntent: AppIntent {
+    static var title: LocalizedStringResource = "記録を開始"
+    @Parameter(title: "scheduleId") var scheduleId: String
+    @Parameter(title: "dateKey") var dateKey: String
+
+    init() {}
+    init(scheduleId: String, dateKey: String) {
+        self.scheduleId = scheduleId
+        self.dateKey = dateKey
+    }
+
+    func perform() async throws -> some IntentResult {
+        WidgetRecordStore.upsertStart(scheduleId: scheduleId, dateKey: dateKey, at: Date())
+        WidgetCenter.shared.reloadTimelines(ofKind: WidgetSharedStorage.widgetKind)
+        return .result()
+    }
+}
+
+@available(iOS 17.0, *)
+struct StopWidgetRecordIntent: AppIntent {
+    static var title: LocalizedStringResource = "記録を終了"
+    @Parameter(title: "scheduleId") var scheduleId: String
+    @Parameter(title: "dateKey") var dateKey: String
+
+    init() {}
+    init(scheduleId: String, dateKey: String) {
+        self.scheduleId = scheduleId
+        self.dateKey = dateKey
+    }
+
+    func perform() async throws -> some IntentResult {
+        WidgetRecordStore.markStop(scheduleId: scheduleId, dateKey: dateKey, at: Date())
+        WidgetCenter.shared.reloadTimelines(ofKind: WidgetSharedStorage.widgetKind)
+        return .result()
+    }
+}
+```
+`Button(intent: StartWidgetRecordIntent(scheduleId:dateKey:))`のように初期化して使う
+（`Button`/`Toggle`が`AppIntent`を受け取る初期化子はiOS17以降のみ提供されるため、
+呼び出し側の`WidgetScheduleRow`も`@available(iOS 17.0, *)`で分岐する）。
+
+#### 6-5-5. `WidgetScheduleRow`の3状態表示
+
+```swift
+// TimeManagerWidget/TodayScheduleWidget.swift（WidgetScheduleRow拡張）
+@available(iOS 17.0, *)
+@ViewBuilder
+private var recordingControl: some View {
+    switch schedule.recordStatus {
+    case .notStarted:
+        Button(intent: StartWidgetRecordIntent(scheduleId: schedule.scheduleId, dateKey: schedule.dateKey)) {
+            Text("スタート")
+        }
+    case .inProgress:
+        HStack(spacing: 6) {
+            if let start = schedule.actualStartAt {
+                // Text(timerInterval:)：タイムライン再読み込みなしに端末側が自動更新するライブ表示
+                // （公式サポートAPI。「点滅」の代替として採用）。上限は十分に長い24時間先に設定する
+                Text(timerInterval: start...start.addingTimeInterval(24 * 60 * 60), countsDown: false)
+                    .monospacedDigit()
+            }
+            Button(intent: StopWidgetRecordIntent(scheduleId: schedule.scheduleId, dateKey: schedule.dateKey)) {
+                Text("ストップ")
+            }
+        }
+    case .done:
+        if let start = schedule.actualStartAt, let end = schedule.actualEndAt {
+            Text("\(start.formatted(.dateTime.hour().minute()))–\(end.formatted(.dateTime.hour().minute()))")
+        }
+    }
+}
+```
+タイトルは`schedule.recordStatus == .inProgress`のとき`Color.appDuskText`・太字にする（点滅の代替）。
+`recordingControl`自体は`schedule.isProtectedTime`かつiOS17以降の場合のみ行に追加する。
+
+#### 6-5-6. メインアプリ側の同期（`FirestoreService.reconcileWidgetRecord`・`WidgetRecordSyncService`）
+
+`FirestoreService.startRecord`/`stopRecord`は`FieldValue.serverTimestamp()`で「呼び出し時点」を
+記録するため、ウィジェットでタップしてからアプリを開くまで時間が空くケースにそのまま使うと、
+実際にタップした時刻ではなく同期処理を実行した時刻が記録されてしまう（`Record.delayMinutes`の
+計算が狂う）。そのため、実際にタップされた`Date`をそのまま書き込む専用メソッドを新設する。
+
+```swift
+// Services/FirestoreService.swift に追加
+/// FR-20拡張：ウィジェットで記録した開始・終了時刻を、実際にタップされた時刻のままFirestoreへ
+/// 反映する。startRecord/stopRecordと異なりFieldValue.serverTimestamp()は使わない
+func reconcileWidgetRecord(scheduleId: String, date: String, actualStartAt: Date, actualEndAt: Date?) async throws {
+    guard let uid = currentUserId else { return }
+    try await logged("reconcileWidgetRecord") {
+        let ref = db.collection("users").document(uid).collection("records").document("\(scheduleId)_\(date)")
+        var data: [String: Any] = [
+            "scheduleId": scheduleId,
+            "date": date,
+            "actualStartAt": actualStartAt
+        ]
+        if let actualEndAt {
+            data["status"] = RecordStatus.done.rawValue
+            data["actualEndAt"] = actualEndAt
+        } else {
+            data["status"] = RecordStatus.inProgress.rawValue
+        }
+        try await ref.setData(data, merge: true)
+    }
+    if actualEndAt != nil {
+        await NotificationService.shared.cancelFollowUpNotifications(scheduleId: scheduleId, date: date)
+    }
+}
+```
+
+```swift
+// Services/WidgetRecordSyncService.swift（新規）
+/// RootView.onForegroundActive()から呼ぶ。WidgetRecordStoreの未同期分をFirestoreへ反映し、
+/// **完了済み（ストップ済み）の記録だけ**消去する（失敗分・進行中の分は残し次回のフォアグラウンド
+/// 復帰で再試行する）。
+///
+/// ⚠️ 2026-08-11バグ修正：当初は同期に成功しさえすれば（進行中でも）ローカルの一時保存を
+/// 消去していたため、「スタート」→ストップを押す前に一度でもアプリがフォアグラウンド復帰
+/// （同期が走り一時保存が消去される）→その後「ストップ」を押しても`WidgetRecordStore.markStop`が
+/// 探す一時保存が既に無く何もしない、という順序で「ストップを押してもアプリ側に記録されない」
+/// 不具合になっていた（ユーザー報告により発覚）。進行中（actualEndAt == nil）の記録はFirestoreへの
+/// 同期自体は行うが、ローカルの一時保存は`markStop`が後で見つけられるよう残す
+enum WidgetRecordSyncService {
+    static func reconcilePendingRecords() async {
+        for pending in WidgetRecordStore.allPendingRecords() {
+            do {
+                try await FirestoreService.shared.reconcileWidgetRecord(
+                    scheduleId: pending.scheduleId,
+                    date: pending.dateKey,
+                    actualStartAt: pending.actualStartAt,
+                    actualEndAt: pending.actualEndAt
+                )
+                if pending.actualEndAt != nil {
+                    WidgetRecordStore.remove(scheduleId: pending.scheduleId, dateKey: pending.dateKey)
+                }
+            } catch {
+                continue  // 失敗分は残す。ログはFirestoreService.logged内で既に記録される
+            }
+        }
+    }
+}
+```
+
+`RootView.onForegroundActive()`に追加：
+```swift
+Task {
+    await WidgetRecordSyncService.reconcilePendingRecords()
+    // 同期後、ウィジェットの表示を最新のFirestore状態に更新するため再度書き出す
+    WidgetDataBridge.updateTodaySchedules(FirestoreService.shared.schedules(on: Date()), records: FirestoreService.shared.records)
+}
+```
+
+#### 6-5-7. project.yml（変更なし）
+
+`TimeManagerWidget`ターゲットは既に`TimeManager/Models`フォルダ全体・`AppIntents`フレームワーク
+（システム標準のため明示的なpackage定義不要）を利用できる状態のため、project.ymlの変更は不要。
+新規ファイル（`WidgetRecordIntents.swift`）は`TimeManagerWidget`フォルダ内に配置すれば
+既存の`- path: TimeManagerWidget`指定で自動的に含まれる。
+
+---
+
+## 7. FR-22 Screen Time連携の技術設計（2026-07-29追加）
+
+worktree-desktopブランチでのスパイク検証（progress.md 2026-07-28参照。権限リクエスト→
+`FamilyActivityPicker`でのアプリ選択→`ManagedSettingsStore`シールド適用、および
+`DeviceActivityEvent`しきい値到達での自動シールドの双方を実機で実証済み）で動作確認済みの構成を、
+恒久実装向けに整理したものである。スパイクのコード自体はユーザー指示により全削除済みのため、
+本章の内容が実装の唯一の参照元になる。
+
+### 7-1. 新規App Extensionターゲット：`TimeManagerScreenTimeMonitor`
+
+`DeviceActivityMonitor`のサブクラスをホストする専用ターゲット。`TimeManagerWidget`と同じく
+Firebase非依存（1章参照）。
+
+```yaml
+# project.yml：TimeManagerターゲットのdependenciesに追加
+  TimeManager:
+    dependencies:
+      - target: TimeManagerWidget
+        embed: true
+      - target: TimeManagerScreenTimeMonitor   # 追加
+        embed: true                            # 追加
+      - package: Firebase
+        product: FirebaseCore
+      # ...（他は変更なし）
+
+# project.yml：新規ターゲット定義（TimeManagerWidgetの定義パターンを踏襲）
+  TimeManagerScreenTimeMonitor:
+    type: app-extension
+    platform: iOS
+    sources:
+      - path: TimeManagerScreenTimeMonitor
+        excludes:
+          - Info.plist
+      - path: TimeManager/Models/ScreenTimeSettings.swift   # 7-2参照。App Group経由の共有データ型
+    settings:
+      groups: [versioning, teamSigning]
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.hoshikenta.timemanager.TimeManagerScreenTimeMonitor
+        GENERATE_INFOPLIST_FILE: NO
+        INFOPLIST_FILE: TimeManagerScreenTimeMonitor/Info.plist
+        SKIP_INSTALL: YES
+        SWIFT_VERSION: "5.0"
+        CODE_SIGN_ENTITLEMENTS: TimeManagerScreenTimeMonitor/TimeManagerScreenTimeMonitor.entitlements
+
+# project.yml：schemesブロックにも追加（TimeManagerWidgetスキームと同形式）
+schemes:
+  TimeManagerScreenTimeMonitor:
+    build:
+      targets:
+        TimeManagerScreenTimeMonitor: all
+    run:
+      config: Debug
+```
+
+**`TimeManagerScreenTimeMonitor/Info.plist`**（`TimeManagerWidget/Info.plist`の`NSExtensionPointIdentifier`
+のみ差し替え。末尾の`-extension`を落とすとApp Store Connectで拒否される既知の間違いパターンのため
+省略しないこと。スパイクでWebSearch確認済み）：
+
+```xml
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>CFBundleDisplayName</key>
+	<string>TimeManagerScreenTimeMonitor</string>
+	<key>CFBundleIdentifier</key>
+	<string>$(PRODUCT_BUNDLE_IDENTIFIER)</string>
+	<key>CFBundleName</key>
+	<string>$(PRODUCT_NAME)</string>
+	<key>CFBundleExecutable</key>
+	<string>$(EXECUTABLE_NAME)</string>
+	<key>CFBundlePackageType</key>
+	<string>XPC!</string>
+	<key>CFBundleShortVersionString</key>
+	<string>$(MARKETING_VERSION)</string>
+	<key>CFBundleVersion</key>
+	<string>$(CURRENT_PROJECT_VERSION)</string>
+	<key>NSExtension</key>
+	<dict>
+		<key>NSExtensionPointIdentifier</key>
+		<string>com.apple.deviceactivity.monitor-extension</string>
+	</dict>
+</dict>
+</plist>
+```
+
+**`TimeManagerScreenTimeMonitor/TimeManagerScreenTimeMonitor.entitlements`**：
+
+```xml
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>com.apple.developer.family-controls</key>
+	<true/>
+	<key>com.apple.security.application-groups</key>
+	<array>
+		<string>group.com.hoshikenta.timemanager</string>
+	</array>
+</dict>
+</plist>
+```
+
+**`TimeManager/TimeManager.entitlements`（メインアプリ側。既存ファイルに追記）**：`AuthorizationCenter`・
+`FamilyActivityPicker`・（`stopMonitoringAndRemoveShield()`での）`ManagedSettingsStore`呼び出しに
+必要なため、`com.apple.developer.family-controls`（`<true/>`）を追加する（既存の
+`com.apple.developer.applesignin`・`com.apple.developer.usernotifications.time-sensitive`・
+`com.apple.security.application-groups`と並記。App Groupsは既存値をそのまま流用できる）。
+
+### 7-2. App Group経由のデータ受け渡し
+
+> ⚠️ 2026-08-05（複数枠対応）：`ScreenTimeSettings`／`AppLockFrame`／`FrameAllowance`の型定義は
+> Section 2-10で定義したものと完全に同一（同じ`Models/ScreenTimeSettings.swift`を
+> `TimeManager`・`TimeManagerScreenTimeMonitor`・`TimeManagerActivityReport`の3ターゲットで共有する）。
+> 本節では再掲による定義ドリフトを避けるため型定義の重複を割愛し、2-10を参照する
+> （旧版の本節は`monitoringRegisteredDateKey`フィールドが2-10側にのみ追記され本節には
+> 反映されないまま残るという定義ドリフトが実際に発生していたため、今回の全面改訂で解消する）。
+
+`ScreenTimeService`（2-10）は`settings`が変わるたび（枠の追加・編集・削除確定時・
+`recalculateAndReschedule()`が`todayAllowanceByFrameId`を更新したとき）に`saveToAppGroup()`を呼ぶ。
+`DeviceActivityMonitorExtension`（別プロセス）は`eventDidReachThreshold`が呼ばれた瞬間に
+`loadFromAppGroup()`で最新値を読み込む（プロセス間はUserDefaultsのファイルI/Oのみで同期し、
+XPC通知等の追加の仕組みは不要）。この同期方式自体は複数枠対応の前後で変更ない。
+
+### 7-3. `DeviceActivityMonitorExtension`本体（2026-08-05：複数枠対応で全面改訂）
+
+```swift
+// TimeManagerScreenTimeMonitor/DeviceActivityMonitorExtension.swift
+import DeviceActivity
+import FamilyControls
+import ManagedSettings
+
+final class DeviceActivityMonitorExtension: DeviceActivityMonitor {
+    /// FR-22 Step5：しきい値到達時、発火した`activity`（DeviceActivityName）から対象の枠idを
+    /// 特定し、その枠専用の名前付きManagedSettingsStoreでシールドを適用する（他の枠のストア・
+    /// シールドには一切影響しない。技術前提「名前付きManagedSettingsStoreの上限」参照）
+    override func eventDidReachThreshold(_ event: DeviceActivityEvent.Name, activity: DeviceActivityName) {
+        super.eventDidReachThreshold(event, activity: activity)
+        guard event == .budgetExceeded,
+              let frameId = activity.frameId,
+              let settings = ScreenTimeSettings.loadFromAppGroup(),
+              let frame = settings.active.first(where: { $0.id == frameId })
+        else { return }
+        applyShield(for: frame.restrictedSelection, storeName: .forFrame(frameId))
+    }
+
+    /// FR-22 Step6：新しい日（0時）が始まったタイミングで、発火した`activity`に対応する枠の
+    /// シールドを解除する。全枠が同じ「当日0時〜24時」のスケジュールで個別に監視登録されているため
+    /// （2-10 applyTodayAllowances()参照）、本メソッドは日をまたぐたびに枠の数だけ個別に呼ばれ、
+    /// 結果として全枠分のシールドが解除される（1回の呼び出しで全枠をまとめて処理するわけではない）
+    override func intervalDidStart(for activity: DeviceActivityName) {
+        super.intervalDidStart(for: activity)
+        guard let frameId = activity.frameId else { return }
+        removeShield(storeName: .forFrame(frameId))
+    }
+
+    private func applyShield(for selection: FamilyActivitySelection, storeName: ManagedSettingsStore.Name) {
+        let store = ManagedSettingsStore(named: storeName)
+        store.shield.applications = selection.applicationTokens.isEmpty ? nil : selection.applicationTokens
+        store.shield.applicationCategories = selection.categoryTokens.isEmpty
+            ? nil : .specific(selection.categoryTokens)
+    }
+
+    private func removeShield(storeName: ManagedSettingsStore.Name) {
+        let store = ManagedSettingsStore(named: storeName)
+        store.shield.applications = nil
+        store.shield.applicationCategories = nil
+    }
+}
+```
+
+`DeviceActivityName.forFrame(_:)`・`.frameId`・`ManagedSettingsStore.Name.forFrame(_:)`は
+2-10で定義した共有拡張（`Models/ScreenTimeSettings.swift`）をそのまま参照する。
+
+`removeShield(storeName:)`相当のロジックは`ScreenTimeService.stopMonitoringAndRemoveShield(frameId:)`
+（2-10、メインアプリ側）にも枠単位で重複して持たせる（メインアプリからの明示的な停止操作と、
+拡張からの日次自動解除は呼び出し経路が異なるため。architecture.md 2.1で確定した「監視停止と
+シールド解除は必ず同時に扱う」というルールを両経路で守るための意図的な重複。2026-08-05：
+複数枠対応後も同じ理由でこの重複を維持する）。
+
+### 7-4. `ScreenTimeService.recalculateAndReschedule`の呼び出しトリガー
+
+WG-01（6-2）の`WidgetDataBridge`と同じ`RootView`の`scenePhase`監視に相乗りする。
+
+> ⚠️ 2026-07-29（実機確認後の修正）：`.onChange(of: scenePhase)`のみに繋いだ実装では、
+> アプリの**初回起動時（コールドスタート）には発火しない**（SwiftUIの`onChange`は値の変化に
+> 反応するため、初期値の設定自体はトリガーにならない）。これにより「起動直後は『今日の残り』
+> セクションが表示されない（バックグラウンド→フォアグラウンド復帰を1回経ないと計算されない）」
+> という不具合が実機で見つかった。`RootView.onAppear`（`checkExistingSession()`の直後）にも
+> 同じ再計算処理を呼び出すよう修正した。
+
+```swift
+// RootView.swift：呼び出しロジックは private func recalculateScreenTimeAllowance() に集約し、
+// onAppear（checkExistingSession()直後、isSignedInがtrueの場合）と
+// onChange(of: scenePhase)（newPhase == .active && isSignedInの場合）の両方から呼ぶ
+private func recalculateScreenTimeAllowance() {
+    guard let yesterday = Calendar.current.date(byAdding: .day, value: -1, to: Date()) else { return }
+    Task {
+        await ScreenTimeService.shared.recalculateAndReschedule(
+            yesterdaysProtectedSchedules: FirestoreService.shared.schedules(on: yesterday).filter { $0.isProtectedTime },
+            yesterday: yesterday,
+            records: FirestoreService.shared.records
+        )
+    }
+}
+```
+
+> ⚠️ 2026-07-30（バグ修正）：以前は`yesterdayDateKey: yesterday.dateKey`（String）のみを渡しており、
+> `recalculateAndReschedule`内部で`Record.delayMinutes(...)`を`on:`省略（デフォルトの「今日」の日付）で
+> 呼び出していたため、完了済みの回の遅れが常に約-24時間分の負の値になり`max(0, ...)`で常に0扱いに
+> クランプされる不具合があった（アプリロック画面の「残り時間」が常に0分になる不具合の調査中に発見）。
+> `yesterday: Date`をそのまま渡すよう修正し、内部で`on: yesterday`を`delayMinutes`に渡すようにした。
+
+> ⚠️ 起動直後は`FirestoreService`の`addSnapshotListener`がまだFirestoreからの実データを
+> 受け取っていない可能性があり、その場合`yesterdaysProtectedSchedules`が空のまま計算され
+> `todayAllowanceMinutes`が`baseBudgetMinutes`のまま（前日の遅れが未反映）になることがある。
+> Firestoreのローカルキャッシュは通常ほぼ即時に返るため実用上の影響は小さいと判断し、
+> 本格的なCombineベースの再計算（`schedules`/`records`購読への切り替え）は行わない
+> （次のフォアグラウンド復帰時に正しい値へ自己修復されるため）。
+
+> ⚠️ 2026-07-30追加：`onForegroundActive()`から`recalculateScreenTimeAllowance()`と並べて
+> `ScreenTimeService.shared.refreshAuthorizationStatusIfNeeded()`も呼ぶよう追加した
+> （`Task { await ScreenTimeService.shared.refreshAuthorizationStatusIfNeeded() }`）。
+> `AuthorizationCenter.authorizationStatus`の既知の不具合（2-10節参照）に対応するための
+> 自己修復処理で、過去に一度でも権限リクエスト済みなのに`.notDetermined`を示している場合のみ
+> サイレントに再リクエストする。
+
+> ⚠️ 2026-08-01追加：FR-23（遅れ時間の計算方法設定）が同じ「今日ぶんは変更不可・編集は翌日から
+> 反映」パターンを採用したため、`onForegroundActive()`に`DelayCalculationMode.promoteIfNeeded()`
+> （引数なし＝`today: Date()`）の呼び出しも追加した。`ScreenTimeSettings`の昇格判定
+> （`recalculateAndReschedule`内部）とは別の独立した仕組みだが、同じ「日付が変わった最初の
+> フォアグラウンド復帰時にdraftをactiveへ昇格する」という考え方で統一している。
+
+FR-22 Step6（アプリを1日以上開かなかった場合は直近の登録がそのまま有効であり続ける）は、
+このトリガーが「フォアグラウンド復帰のたび」である以上、追加の実装なしに自然に満たされる
+（OS側の`DeviceActivityCenter`監視はアプリのプロセスと独立して動作し続けるため）。
+
+### 7-5. ライブ残り時間表示：`DeviceActivityReport`拡張（FR-22拡張。2026-07-29追加）
+
+7-1〜7-4の`TimeManagerScreenTimeMonitor`（`DeviceActivityMonitor`拡張）とは別の、新規App
+Extensionターゲット`TimeManagerActivityReport`（`DeviceActivityReport`拡張）を追加する。
+この拡張は「計算結果を持ち出す」のではなく「計算結果を描画したViewをホストアプリの画面に
+直接埋め込む」ためのものである点が7-1〜7-4の拡張と根本的に異なる（architecture.md 2.2節・
+requirements.md FR-22技術前提参照）。
+
+**project.ymlへの追加**（`TimeManagerScreenTimeMonitor`の定義パターンを踏襲）：
+
+```yaml
+# project.yml：TimeManagerターゲットのdependenciesに追加
+  TimeManager:
+    dependencies:
+      - target: TimeManagerScreenTimeMonitor
+        embed: true
+      - target: TimeManagerActivityReport        # 追加
+        embed: true                              # 追加
+      # ...（他は変更なし）
+
+# project.yml：新規ターゲット定義
+  TimeManagerActivityReport:
+    type: app-extension
+    platform: iOS
+    sources:
+      - path: TimeManagerActivityReport
+        excludes:
+          - Info.plist
+      - path: TimeManager/Models/ScreenTimeSettings.swift   # todayAllowanceMinutes読み込みに必要
+    settings:
+      groups: [versioning, teamSigning]
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.hoshikenta.timemanager.TimeManagerActivityReport
+        GENERATE_INFOPLIST_FILE: NO
+        INFOPLIST_FILE: TimeManagerActivityReport/Info.plist
+        SKIP_INSTALL: YES
+        SWIFT_VERSION: "5.0"
+        CODE_SIGN_ENTITLEMENTS: TimeManagerActivityReport/TimeManagerActivityReport.entitlements
+
+# project.yml：schemesブロックにも追加
+schemes:
+  TimeManagerActivityReport:
+    build:
+      targets:
+        TimeManagerActivityReport: all
+    run:
+      config: Debug
+```
+
+**`TimeManagerActivityReport/Info.plist`**（`NSExtensionPointIdentifier`が
+`DeviceActivityMonitor`拡張とは異なる値になる点に注意。7-1の`TimeManagerScreenTimeMonitor/Info.plist`
+と混同しないこと）：
+
+```xml
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>CFBundleDisplayName</key>
+	<string>TimeManagerActivityReport</string>
+	<key>CFBundleIdentifier</key>
+	<string>$(PRODUCT_BUNDLE_IDENTIFIER)</string>
+	<key>CFBundleName</key>
+	<string>$(PRODUCT_NAME)</string>
+	<key>CFBundleExecutable</key>
+	<string>$(EXECUTABLE_NAME)</string>
+	<key>CFBundlePackageType</key>
+	<string>XPC!</string>
+	<key>CFBundleShortVersionString</key>
+	<string>$(MARKETING_VERSION)</string>
+	<key>CFBundleVersion</key>
+	<string>$(CURRENT_PROJECT_VERSION)</string>
+	<key>NSExtension</key>
+	<dict>
+		<key>NSExtensionPointIdentifier</key>
+		<string>com.apple.deviceactivityui.report-extension</string>
+	</dict>
+</dict>
+</plist>
+```
+
+> ⚠️ 2026-07-30、三段階で訂正：
+> 1回目：初版では7-1の`DeviceActivityMonitor`拡張と同じ理由で`NSExtensionPrincipalClass`が必要と
+> 判断し明示指定していたが、実機ビルドで「Cannot find type 'DeviceActivityReportExtension'/
+> 'DeviceActivityReportScene' in scope」というコンパイルエラーが発生した。`DeviceActivityReportExtension`は
+> `DeviceActivityMonitor`（クラスベースの旧来API）とは別系統で`WidgetBundle`と同じ`@main`ベースの
+> SwiftUI形式のプロトコルだと判断し、`NSExtensionPrincipalClass`を削除して`@main`を追加したが、
+> **同じエラーのまま解消しなかった**。
+> 2回目：Apple Developer Forumsを調査した結果、正しい`NSExtensionPointIdentifier`は
+> `com.apple.deviceactivity.report-extension`ではなく**`com.apple.deviceactivityui.report-extension`**
+> （`deviceactivityui`）だと判明し訂正したが、**これも同じエラーのまま解消しなかった**
+> （Info.plistの値はそもそもSwiftのコンパイル時型解決には影響しないため、的外れな修正だった）。
+> 3回目：ユーザーに`DeviceActivity`モジュールのGenerated Interface全文（約1600行）を貼ってもらい
+> 直接確認したところ、ファイル末尾に`// MARK: - SwiftUI Additions`という区切りがあり、
+> `import ExtensionFoundation` / `import ExtensionKit` / `import SwiftUI`に続けて
+> 「`// Available when SwiftUI is imported with DeviceActivity`」という注記とともに
+> `DeviceActivityReportExtension`・`DeviceActivityReportScene`・`DeviceActivityReport`・
+> `DeviceActivityResults`等が定義されていることを発見した。**これらは`DeviceActivity`と`SwiftUI`を
+> 両方importしたときだけ見えるクロスインポート・オーバーレイAPIであり、`TimeManagerActivityReportExtension.swift`が
+> `import SwiftUI`していなかったことが真の原因**だった（`RemainingScreenTimeReport.swift`は
+> 両方importしていたため、同じ型を使っていてもエラーが出ていなかった＝ファイルによってエラーの
+> 有無が違うという不可解な現象の説明もこれでついた）。`import SwiftUI`を追加して解消。
+> `@main`・`NSExtensionPrincipalClassなし`・`com.apple.deviceactivityui.report-extension`という
+> 1〜2回目の修正内容自体は、Generated Interfaceの実例コード（`ExampleView`のコメント含む）とも
+> 一致しており誤りではなかったため、そのまま維持した。
+
+**`TimeManagerActivityReport/TimeManagerActivityReport.entitlements`**：7-1の
+`TimeManagerScreenTimeMonitor.entitlements`と同一内容（Family Controls・App Groups）。
+
+> ⚠️ 2026-07-30訂正：`DeviceActivityReport.Context.remainingScreenTime`は当初この拡張内に定義していたが、
+> 実機ビルドで`AppLockView`（メインアプリ）から「Type 'DeviceActivityReport.Context' has no member
+> 'remainingScreenTime'」というエラーが発生した。拡張ターゲットとメインアプリターゲットは別モジュールの
+> ため、両方で使う識別子は`Models/ScreenTimeSettings.swift`（`DeviceActivityName`/`DeviceActivityEvent.Name`と
+> 同様の既存の共有パターン）に定義する必要があった。`DeviceActivityReport.Context`自体も
+> クロスインポート・オーバーレイAPIのため、`ScreenTimeSettings.swift`に`import SwiftUI`を追加した
+> （2-10節参照）。
+
+**`RemainingScreenTimeReport.swift`本体（2026-08-05：複数枠対応で全面改訂）**：
+
+> ⚠️ 2026-08-05（複数枠対応の技術方針）：技術前提「`DeviceActivityReport`を画面内に複数同時に
+> インスタンス化することは避ける」を踏まえ、拡張は「1枠1ゲージ」の単一`RemainingScreenTimeConfiguration`
+> ではなく、**全active枠ぶんのゲージ設定を配列で保持する`RemainingScreenTimeConfiguration`**を返す
+> ように変更する。`makeConfiguration`内で、受け取った使用実績をアプリトークン単位まで辿り、
+> 各トークンが属する枠idをApp Groupから読み込んだ`active`枠のトークン集合と突き合わせて判定し、
+> 枠ごとに使用時間を再集計する（requirements.md Step8.2参照）。
+
+```swift
+// TimeManagerActivityReport/RemainingScreenTimeReport.swift
+import DeviceActivity
+import FamilyControls  // 2026-08-05追加：ApplicationToken/ActivityCategoryTokenの逆引き判定に必要
+import SwiftUI
+
+// DeviceActivityReport.Context.remainingScreenTimeはModels/ScreenTimeSettings.swiftで定義する
+// （2026-07-30：AppLockViewと共有するため。上記の訂正参照）
+
+struct RemainingScreenTimeReport: DeviceActivityReportScene {
+    let context: DeviceActivityReport.Context = .remainingScreenTime
+    let content: (RemainingScreenTimeConfiguration) -> RemainingGaugeListView
+
+    func makeConfiguration(
+        representing data: DeviceActivityResults<DeviceActivityData>
+    ) async -> RemainingScreenTimeConfiguration {
+        let settings = ScreenTimeSettings.loadFromAppGroup() ?? .default
+
+        // 枠ごとのトークン集合から「トークン→枠id」の逆引き表を作る（2026-08-05新設）
+        var frameIdByAppToken: [ApplicationToken: UUID] = [:]
+        var frameIdByCategoryToken: [ActivityCategoryToken: UUID] = [:]
+        for frame in settings.active {
+            for token in frame.restrictedSelection.applicationTokens { frameIdByAppToken[token] = frame.id }
+            for token in frame.restrictedSelection.categoryTokens { frameIdByCategoryToken[token] = frame.id }
+        }
+
+        // ⚠️ 2026-07-31修正の経緯は複数枠対応後も変わらず有効：`segment.totalActivityDuration`
+        // （activitySegmentsの階層）はDeviceActivityFilterのapplications/categories指定を反映せず、
+        // ロック対象に含めていないアプリの利用時間まで合算されてしまう既知の挙動があった
+        // （Apple Developer Forums thread #735012等）。フィルタはapplications（アプリ単位）の
+        // 階層でのみ正しく効くため、そこまで辿って合算する。2026-08-05：各アプリトークンについて
+        // 上記の逆引き表でどの枠に属するか判定し、枠ごとに合算する処理を追加した
+        var usedMinutesByFrameId: [UUID: Int] = [:]
+        for await activityData in data {
+            for await segment in activityData.activitySegments {
+                for await category in segment.categories {
+                    for await app in category.applications {
+                        // app.application.tokenから対象アプリのApplicationTokenを取得し、
+                        // frameIdByAppToken[token]（見つからなければcategory.category.tokenで
+                        // frameIdByCategoryTokenを参照）で所属する枠idを判定する。どちらの表にも
+                        // 見つからないトークン（filterに含めていない想定外のデータ）はスキップする
+                        guard let frameId = frameIdByAppToken[app.application.token ?? .init()]
+                            ?? frameIdByCategoryToken[category.category.token ?? .init()] else { continue }
+                        usedMinutesByFrameId[frameId, default: 0] += Int(app.totalActivityDuration / 60)
+                    }
+                }
+            }
+        }
+
+        // active枠と同じ並び順でゲージ設定を組み立てる（今日の許容時間が未算出＝FrameAllowance未登録の
+        // 枠は除外する。2-10 recalculateAndReschedule()を経ていない起動直後の一瞬のみ発生しうる）
+        let frames = settings.active.compactMap { frame -> FrameGaugeConfiguration? in
+            guard let allowance = settings.todayAllowanceByFrameId.first(where: { $0.frameId == frame.id })
+                else { return nil }
+            let usedMinutes = usedMinutesByFrameId[frame.id] ?? 0
+            return FrameGaugeConfiguration(
+                id: frame.id,
+                remainingMinutes: max(0, allowance.todayAllowanceMinutes - usedMinutes),
+                todayAllowanceMinutes: allowance.todayAllowanceMinutes
+            )
+        }
+        return RemainingScreenTimeConfiguration(frames: frames)
+    }
+}
+
+/// 2026-08-05：単一枠のremainingMinutes/todayAllowanceMinutesから、active枠ぶんの配列に変更
+struct RemainingScreenTimeConfiguration {
+    let frames: [FrameGaugeConfiguration]
+}
+
+/// 枠1件ぶんのゲージ設定（2026-08-05新設）。`id`はホスト側（`AppLockView`のカード一覧）との
+/// 対応付けに使う並び順のキーであり、この拡張の中では表示以外の用途はない
+struct FrameGaugeConfiguration: Identifiable {
+    let id: UUID
+    let remainingMinutes: Int
+    let todayAllowanceMinutes: Int
+}
+
+/// SCR-12「今日の状態」の各枠カードに重ねて表示されるゲージ一覧本体（拡張のサンドボックス内で
+/// 描画される）。2026-08-05：単一ゲージのRemainingGaugeViewから、active枠ぶんを縦に並べる
+/// リストへ全面改訂。
+///
+/// 2026-08-07（ユーザー要望・実機確認後）：「各枠カードの中にゲージを入れてほしい」との要望を
+/// 受け、この一覧を`AppLockView`側の枠カード一覧の**背景に重ねて**表示する構成に変更した
+/// （下記「ホストアプリ側での埋め込み」参照）。拡張はホスト側のカードの実際の高さを知る手段が
+/// ないため、1行の高さを`AppLockLayoutMetrics.frameCardHeight`（`Models/ScreenTimeSettings.swift`
+/// で定義。両ターゲットから参照する共有定数）に固定し、ホスト側のカード高さと一致させることで
+/// 位置がずれないようにしている。ロック中バナーも表示の有無に関わらず高さを固定で確保する
+/// （`.opacity`だけを切り替える）ことで、行の高さが常に一定になるようにしている
+///
+/// ⚠️ 2026-08-07修正（実機確認・ユーザー指摘）：当初はゲージを行の水平中央に配置していたが、
+/// カード側のテキスト要素（モード名・「前日の遅れ」行）がすべて左揃えのため、ゲージだけが
+/// 中央にあると視覚的に浮いて見える指摘を受けた。カードの左端の余白（`.padding(16)`）に
+/// 合わせてゲージも左寄せに統一し、`.padding(.leading, 16)`で位置を揃えた
+///
+/// ⚠️ 2026-08-07・2件目修正（曜日指定機能の実装時に発見）：`makeConfiguration`の
+/// `settings.active.compactMap { ... }`は、今日の許容時間が未算出（＝`FrameAllowance`未登録）の
+/// 枠を配列から読み飛ばしていた。曜日指定機能の追加により「対象曜日外なので今日は
+/// `FrameAllowance`を持たない」枠が恒常的に発生するようになったため、この`compactMap`のままだと
+/// ホスト側（全active枠ぶんの固定高さカードを並べる`AppLockView`）とこの一覧の行数がズレ、
+/// 対象外の枠より後ろの枠のゲージが1行分ずつ上にシフトして別のカードと重なって表示される
+/// 不具合になることが判明した。`FrameGaugeConfiguration`に`.gauge`/`.offDay`の2状態を持たせ、
+/// `compactMap`を`map`に変更してactive枠と行数・並び順を必ず一致させ、`.offDay`の場合は
+/// ゲージのかわりに「本日は対象曜日ではありません」を同じ高さの行に表示する（実装は
+/// `RemainingScreenTimeReport.swift`参照。行の高さを固定してホスト側とズレないようにする
+/// という2026-08-07時点の設計方針そのものは変わらない）
+struct RemainingGaugeListView: View {
+    let configuration: RemainingScreenTimeConfiguration
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: AppLockLayoutMetrics.frameCardSpacing) {
+            ForEach(configuration.frames) { frame in
+                gaugeRow(for: frame)
+                    .frame(height: AppLockLayoutMetrics.frameCardHeight, alignment: .bottomLeading)
+            }
+        }
+        .padding(.leading, 16)
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private func gaugeRow(for frame: FrameGaugeConfiguration) -> some View {
+        VStack(spacing: 4) {
+            Gauge(
+                value: Double(frame.remainingMinutes),
+                in: 0...Double(max(frame.todayAllowanceMinutes, 1))
+            ) {
+                Text("残り")
+            } currentValueLabel: {
+                Text("\(frame.remainingMinutes)分")
+            }
+            .gaugeStyle(.accessoryCircularCapacity)
+
+            // 2026-07-30追加：残り0分時のロック中バナー（requirements.md Step8.5）。
+            // 2026-08-05：枠ごとに個別表示するよう変更。2026-08-07：カード高さ固定のため、
+            // 表示の有無に関わらず常に同じ高さを確保する（opacityのみ切り替える）
+            Text("🔒本日の利用時間を使い切りました")
+                .font(.caption2)
+                .foregroundStyle(.secondary)
+                .opacity(frame.remainingMinutes == 0 ? 1 : 0)
+        }
+        .padding(.bottom, 16)
+    }
+}
+
+// TimeManagerActivityReport/TimeManagerActivityReportExtension.swift
+import DeviceActivity
+import SwiftUI  // 2026-07-30追加：DeviceActivityReportExtension/Sceneは「DeviceActivityとSwiftUIを
+                // 両方importしたときだけ見えるクロスインポート・オーバーレイAPI」のため必須
+@main
+struct TimeManagerActivityReportExtension: DeviceActivityReportExtension {
+    var body: some DeviceActivityReportScene {
+        RemainingScreenTimeReport { configuration in
+            RemainingGaugeListView(configuration: configuration)
+        }
+    }
+}
+```
+
+> `Gauge`の`.accessoryCircularCapacity`スタイルはbasic_design.mdの円形ゲージ表示に対応する
+> （既存のFR-10実施率表示（SwiftUI Charts `Gauge`）と統一感のあるスタイルを踏襲）。実装では
+> このスタイルではなく`EnsoShape`ベースの手描き風リングを使っている（2026-08-01デザイン刷新。
+> 本節のコード例は構造を示すための簡略版）。
+
+> ⚠️ 2026-07-31修正（「残り時間が常に0分」不具合調査時の診断表示）について：単一枠時代に
+> 一時追加した診断用フィールド・診断テキストは、修正の実機確認が取れたことをユーザーが確認済みの
+> ため、複数枠対応時点で削除済みとして扱う（本節は診断表示なしの最終形のみを記載する）。
+
+**ホストアプリ側（`AppLockView`）での埋め込み・カード一覧との組み合わせ方**：
+
+> ⚠️ 2026-08-05→2026-08-07で改訂（レイアウト構成の技術的な補足）：2026-08-05時点では
+> 「カード一覧」と「ゲージ一覧」を上下2段の別セクションとして配置していたが、ユーザーから
+> 「各カードの中にゲージを入れてほしい」との要望があり、**単一の`DeviceActivityReport`を
+> カード一覧の背景に`ZStack`で重ねる**構成に変更した。技術前提のとおりApple公式が複数の
+> `DeviceActivityReport`を画面に同時配置することを非推奨としているため、枠カードごとに
+> 個別の`DeviceActivityReport`を1つずつネストすることはできない。かわりに、1つのレポートを
+> カード一覧の背面に敷き、`.allowsHitTesting(false)`でタップをすべて手前のカードへ通すことで、
+> 「カードの中にゲージが入っている」ように見せている。この方式が成立する条件は、
+> ①各カードの高さが`AppLockLayoutMetrics.frameCardHeight`で固定されていること、②拡張側の
+> ゲージ1行の高さも同じ定数で固定されていること、③カード上部（テキスト）とゲージ下部が
+> 重ならないよう、カード側の内容を上寄せ・ゲージを下寄せにすること、の3点。①の制約により、
+> カードの高さを変えてしまう「前日の遅れ」のインライン展開（タップで開閉）は廃止し、
+> タップで別画面（`FrameDelayBreakdownDetailView`）へ遷移する方式に変更した
+> （AskUserQuestionでユーザーに確認・承認済み）。
+
+```swift
+// Views/AppLock/AppLockView.swift（抜粋）
+import DeviceActivity
+
+/// ①今日の状態：カード一覧にゲージ一覧を重ねたZStack（2026-08-07：全面改訂）
+///
+/// ⚠️ 2026-08-07修正：`ZStack`は後に書いた子ほど手前（上）に描画される。`AppLockFrameCard`は
+/// 全域を覆う不透明な背景（`Color.appCard`）を持つため、**ゲージを先に書いて背面に置くと
+/// カードの不透明な背景に完全に隠れてしまい、実機で「ゲージが一切表示されない」不具合に
+/// なった**。カードを先（背面）・ゲージを後（前面）の順に書くことで解消する。ゲージ自体は
+/// 各行の下半分にのみ描画され上半分は透明なため、この順序でもカード上部（モード・アイコン・
+/// 遅れへの導線）は隠れずに見える
+private var frameListSection: some View {
+    ZStack(alignment: .top) {
+        // 背面：モード・アイコン・（timeLimitWithDelayのみ）遅れ内訳への導線を持つカード本体。
+        // 各カードの高さをAppLockLayoutMetrics.frameCardHeightで固定し、前面のゲージ行と一致させる
+        VStack(spacing: AppLockLayoutMetrics.frameCardSpacing) {
+            ForEach(viewModel.activeFrames) { frame in
+                AppLockFrameInfoCard(
+                    frame: frame,
+                    delayBreakdown: viewModel.yesterdayDelayBreakdownByFrameId[frame.id] ?? []
+                )
+                .frame(height: AppLockLayoutMetrics.frameCardHeight)
+                .contentShape(Rectangle())
+                .onTapGesture { viewModel.beginEditing(frame) }
+            }
+        }
+
+        // 前面：全active枠を合算した単一DeviceActivityReport（拡張内部でゲージ一覧を描画）。
+        // タップはすべて`allowsHitTesting(false)`で背面のカードへ通す
+        remainingGaugeOverlay
+            .allowsHitTesting(false)
+    }
+}
+
+/// 全active枠を合算した単一DeviceActivityReport
+///
+/// ⚠️ 2026-08-07修正：`ZStack`は各子ビューを自分自身の理想サイズで配置するため、
+/// `DeviceActivityReport`に明示的なサイズ指定がないと、兄弟のカード一覧（`VStack`）が
+/// どれだけ大きくても本ビューは0サイズのまま描画され実質的に表示されない不具合が
+/// 実機で見つかった。カード一覧全体の高さ（`totalFrameListHeight`。カードの固定高さ×枚数＋
+/// 余白から算出）を明示的に`.frame(height:)`で与えることで解消する
+private var remainingGaugeOverlay: some View {
+    TimelineView(.periodic(from: .now, by: 60)) { context in
+        DeviceActivityReport(.remainingScreenTime, filter: makeFilter(now: context.date))
+    }
+    .frame(maxWidth: .infinity)
+    .frame(height: totalFrameListHeight)
+}
+
+private var totalFrameListHeight: CGFloat {
+    let count = viewModel.activeFrames.count
+    guard count > 0 else { return 0 }
+    return CGFloat(count) * AppLockLayoutMetrics.frameCardHeight
+        + CGFloat(count - 1) * AppLockLayoutMetrics.frameCardSpacing
+}
+
+private func makeFilter(now: Date) -> DeviceActivityFilter {
+    let startOfDay = Calendar.current.startOfDay(for: now)
+    let apps = viewModel.activeFrames.reduce(into: Set<ApplicationToken>()) {
+        $0.formUnion($1.restrictedSelection.applicationTokens)
+    }
+    let categories = viewModel.activeFrames.reduce(into: Set<ActivityCategoryToken>()) {
+        $0.formUnion($1.restrictedSelection.categoryTokens)
+    }
+    return DeviceActivityFilter(
+        segment: .daily(during: DateInterval(start: startOfDay, end: now)),
+        users: .all,
+        devices: .init([.iPhone]),
+        applications: apps,
+        categories: categories
+    )
+}
+```
+
+> `TimelineView(.periodic(from:by:))`が60秒ごとに`context.date`を更新し、`makeFilter(now:)`が
+> 毎回新しい`DateInterval`（`end`が現在時刻）を持つ`DeviceActivityFilter`を生成する。SwiftUIは
+> `DeviceActivityReport`に渡す値が変わったとみなして再構築し、拡張の`makeConfiguration`を
+> 再度呼び出す（`RecordDetailPanel`のストップウォッチ表示と同じ`TimelineView`パターン。
+> requirements.md Step8.3参照）。
+> `remainingGaugeOverlay`は`viewModel.activeFrames`が空でなければ描画されるが、`activeFrames`が
+> 空の場合はそもそも枠カードが1つもなく`frameListSection`自体が「まだ枠がありません」の
+> テキストのみを表示するため、この場合は`remainingGaugeOverlay`自体を呼び出さない
+> （基本設計書SCR-12の空の状態参照。requirements.md Step8.4）。
+> `filter`・`frameListSection`がいずれも`activeFrames`（＝`settings.active`）を参照するのは、
+> 枠の追加・編集・削除でdraftを更新しても今日のゲージ・シールドには一切影響させないため
+> （Step4.0のdraft→active昇格まで反映されない、既存の2026-07-30方針を踏襲）。
