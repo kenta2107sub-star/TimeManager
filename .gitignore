@@ -1,10 +1,20 @@
 CLAUDE.md
-progress.md
 .claude/
 test_report.md
 code_review_report.md
+flow_retrospective.md
+.codex/eval/results/
 .DS_Store
 GoogleService-Info.plist
+
+# 環境変数・認証情報
+.env
+.env.*
+!.env.example
+*.key
+*.pem
+*.p12
+*.mobileprovision
 
 # Xcode
 xcuserdata/
