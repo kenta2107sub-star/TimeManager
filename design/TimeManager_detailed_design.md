@@ -3265,3 +3265,374 @@ private func makeFilter(now: Date) -> DeviceActivityFilter {
 > `filter`・`frameListSection`がいずれも`activeFrames`（＝`settings.active`）を参照するのは、
 > 枠の追加・編集・削除でdraftを更新しても今日のゲージ・シールドには一切影響させないため
 > （Step4.0のdraft→active昇格まで反映されない、既存の2026-07-30方針を踏襲）。
+
+---
+
+## 8. FR-25：時間帯指定の強制ロック（製品実装前詳細設計）
+
+> **状態**：2026-08-26のHK実機スパイク結果を反映済み。承認ゲート2までは製品実装を開始しない。
+> **分離方針**：FR-22の利用上限とは、設定、App Groupキー、Activity名、名前付きStoreを共有しない。
+> 同一対象へ両方の制限が重なる場合は、いずれかのStoreが有効な間ロックを維持する。
+
+### 8-1. 追加・変更ファイル
+
+| ファイル | ターゲット | 責務 |
+|---|---|---|
+| `TimeManager/Models/ScheduledLockSettings.swift` | `TimeManager`、`TimeManagerScreenTimeMonitor` | FR-25共有モデル、App Group保存、名前変換、時刻・開始曜日判定 |
+| `TimeManager/Services/ScheduledLockService.swift` | `TimeManager` | 新規追加、draft編集・削除、翌日昇格、監視差分、現在状態補正、登録エラー公開 |
+| `TimeManager/ViewModels/AppLockViewModel.swift` | `TimeManager` | FR-22／FR-25タブ、編集一時状態、入力検証、翌日反映表示、エラーバナー |
+| `TimeManager/Views/AppLock/AppLockView.swift` | `TimeManager` | 2タブ、時間帯枠一覧、追加・編集シート |
+| `TimeManager/Views/RootView.swift` | `TimeManager` | フォアグラウンド復帰時に`ScheduledLockService.reconcileOnForeground()`を起動 |
+| `TimeManagerScreenTimeMonitor/DeviceActivityMonitorExtension.swift` | Monitor Extension | FR-25の開始曜日判定、開始時シールド、終了時の当該Store解除 |
+| `project.yml` | XcodeGen | 新規共有モデルをメイン・Monitor Extension・Testsへ追加 |
+| `TimeManagerTests/ScheduledLockSettingsTests.swift` | Unit Test | 時刻、日跨ぎ、曜日、バリデーション、名前変換、別保存キー |
+| `TimeManagerTests/ScheduledLockServiceTests.swift` | Unit Test | active/draft、監視差分、登録エラー、ロールバック、復旧 |
+
+`ScheduledLockSettings.swift`は既存`ScreenTimeSettings.swift`と別ファイルにする。
+既存FR-22の型、保存キー、JSON値は変更・移行・リセットしない。
+
+### 8-2. 型と永続化
+
+既存`TimeManager/Models/Weekday.swift`の`Weekday`（`mon`〜`sun`）を再利用する。
+同名の曜日型を新設しない。
+
+```swift
+struct ScheduledLockFrame: Codable, Identifiable, Equatable {
+    var id: UUID
+    var restrictedSelection: FamilyActivitySelection
+    var startTime: String                 // 24時間表記のHH:mm
+    var endTime: String                   // 24時間表記のHH:mm
+    var activeWeekdays: Set<Weekday>      // 論理的な開始日の曜日
+
+    static let maximumCount = 10
+    static let minimumDurationMinutes = 15
+}
+
+struct ScheduledLockSettings: Codable, Equatable {
+    var active: [ScheduledLockFrame]
+    var draft: [ScheduledLockFrame]
+    var activeDateKey: String             // 端末ローカル日付のyyyy-MM-dd
+    var monitoringGeneration: Int         // 登録構成の保存成功時だけ加算
+    var registeredTimeZoneIdentifier: String
+
+    static let `default` = ScheduledLockSettings(
+        active: [],
+        draft: [],
+        activeDateKey: "",
+        monitoringGeneration: 0,
+        registeredTimeZoneIdentifier: TimeZone.current.identifier
+    )
+}
+```
+
+保存先は`UserDefaults(suiteName: "group.com.hoshikenta.timemanager")`の
+`scheduledLockSettings`キーとし、JSONで読み書きする。
+既存FR-22の`screenTimeSettings`キーには触れない。
+
+```swift
+protocol ScheduledLockSettingsStoring {
+    func load() -> ScheduledLockSettings
+    func save(_ settings: ScheduledLockSettings) throws
+}
+
+final class AppGroupScheduledLockSettingsStore: ScheduledLockSettingsStoring {
+    func load() -> ScheduledLockSettings
+    func save(_ settings: ScheduledLockSettings) throws
+}
+```
+
+未保存、復号不能、将来の未知形式はFR-25だけ`.default`へフォールバックする。
+保存失敗ではメモリ上の候補値を確定せずERR-27を公開する。
+対象トークン、アプリ名、カテゴリ名はログへ出力しない。
+
+### 8-3. Activity名とStore名
+
+```swift
+extension ScheduledLockFrame {
+    static let activityPrefix = "scheduledLockFrame_"
+
+    var activityName: DeviceActivityName {
+        DeviceActivityName(Self.activityPrefix + id.uuidString)
+    }
+
+    var storeName: ManagedSettingsStore.Name {
+        ManagedSettingsStore.Name(Self.activityPrefix + id.uuidString)
+    }
+
+    static func id(from activity: DeviceActivityName) -> UUID? {
+        guard activity.rawValue.hasPrefix(activityPrefix) else { return nil }
+        return UUID(uuidString: String(activity.rawValue.dropFirst(activityPrefix.count)))
+    }
+}
+```
+
+FR-22の`appLockFrame_<UUID>`は受理しない。
+停止・解除処理は、必ず自分のprefixに属するActivityとStoreだけを対象にする。
+
+### 8-4. 時刻、日跨ぎ、開始曜日
+
+`HH:mm`は`00:00`〜`23:59`だけを受理する。
+開始・終了を分へ変換し、同一時刻は明示的に拒否する。
+
+```swift
+struct ScheduledLockTime: Equatable, Comparable {
+    let hour: Int
+    let minute: Int
+
+    init?(hhmm: String)
+    var hhmm: String { get }
+    var minutesFromMidnight: Int { hour * 60 + minute }
+    var dateComponents: DateComponents { DateComponents(hour: hour, minute: minute) }
+}
+
+func durationMinutes(start: ScheduledLockTime, end: ScheduledLockTime) -> Int {
+    let difference = end.minutesFromMidnight - start.minutesFromMidnight
+    return difference >= 0 ? difference : difference + 24 * 60
+}
+```
+
+| 条件 | 判定 |
+|---|---|
+| 対象アプリ・カテゴリが0件 | ERR-20、確定不可 |
+| 対象曜日が0件 | ERR-21、確定不可 |
+| 開始と終了が同一 | ERR-22、確定不可 |
+| 区間が14分以下 | ERR-22、確定不可 |
+| 区間が15分ちょうど | 許可 |
+| 枠数が10件 | 追加ボタン非表示。API経由の11件目はERR-23 |
+| FR-22または他のFR-25枠と対象が重複 | 許可 |
+
+```swift
+struct ScheduledLockIntervalState: Equatable {
+    var isWithinInterval: Bool
+    var logicalStartDate: Date?
+    var logicalStartWeekday: Weekday?
+}
+
+func intervalState(
+    for frame: ScheduledLockFrame,
+    now: Date,
+    calendar: Calendar
+) -> ScheduledLockIntervalState
+
+func shouldShield(
+    frame: ScheduledLockFrame,
+    now: Date,
+    calendar: Calendar
+) -> Bool
+```
+
+- 同日は`start <= now < end`を時間帯内とし、開始曜日は当日とする。
+- 日跨ぎは`end < start`で判定する。`now >= start`なら開始日は当日、`now < end`なら開始日は前日とする。
+- 終了時刻は時間帯に含めない。
+- 曜日は`logicalStartDate`から求める。月曜22:00〜火曜07:00は、火曜0:00以降も月曜開始として判定する。
+
+### 8-5. `ScheduledLockService`
+
+```swift
+protocol DeviceActivityCenterControlling {
+    var activities: [DeviceActivityName] { get }
+    func startMonitoring(
+        _ activity: DeviceActivityName,
+        during schedule: DeviceActivitySchedule,
+        events: [DeviceActivityEvent.Name: DeviceActivityEvent]
+    ) throws
+    func stopMonitoring(_ activities: [DeviceActivityName])
+}
+
+@MainActor
+final class ScheduledLockService: ObservableObject {
+    @Published private(set) var settings: ScheduledLockSettings
+    @Published private(set) var registrationError: ScheduledLockRegistrationError?
+
+    init(
+        settingsStore: ScheduledLockSettingsStoring,
+        activityCenter: DeviceActivityCenterControlling,
+        calendar: Calendar = .current,
+        now: @escaping () -> Date = Date.init,
+        timeZone: @escaping () -> TimeZone = { .current }
+    )
+
+    func add(_ frame: ScheduledLockFrame) async -> Bool
+    func updateDraft(_ frame: ScheduledLockFrame) throws
+    func deleteDraft(id: UUID) throws
+    func reconcileOnForeground() async
+    func clearRegistrationError()
+}
+```
+
+#### 新規追加
+
+1. 入力と10枠上限を検証する。
+2. 新規Activityを`events: [:]`で登録する。
+3. 登録に成功したら、候補枠を`active`と`draft`へ追加し、世代を更新してApp Groupへ保存する。
+4. 進行中区間なら、Monitorの開始コールバック有無に依存せず、メインプロセスから当該Storeへ
+   即時適用する。時間外または対象曜日外なら、当該Storeだけを解除する。
+5. 保存または状態照合に失敗したら、新規Activityを停止し、当該Storeを解除する。保存まで完了して
+   いた場合は直前設定をApp Groupへ再保存し、UIへ候補枠を公開しない。
+
+`startMonitoring`直後にMonitorコールバックが設定保存より先行し、候補枠を読み取れない場合がある。
+その場合も、手順4のメインプロセスによる現在状態補正を正とし、開始コールバックの有無だけで
+登録失敗にはしない。
+
+#### 編集・削除
+
+編集は同じUUIDの`draft`だけを更新し、削除は`draft`からだけ取り除く。
+当日の`active`、監視、Storeは変更しない。
+カードへ`翌日反映予定`または`翌日削除予定`を表示する。
+
+#### フォアグラウンド復帰
+
+`RootView`の`scenePhase == .active`で、次の順に`reconcileOnForeground()`を呼ぶ。
+
+1. App Groupから最新設定を読み直す。
+2. `activeDateKey`が当日と異なれば`draft`を次のactive候補にする。
+3. `registeredTimeZoneIdentifier`が現在値と異なれば全候補枠を再登録対象にする。
+4. 候補activeと`DeviceActivityCenter.activities`のFR-25名前空間を比較する。
+5. 削除Activityを停止し、削除枠のStoreだけを解除する。
+6. 追加枠を登録し、同じUUIDで時刻が変わった枠は同名Activityへ`startMonitoring`して上書きする。
+7. 全登録が成功したら`active = draft`、日付、タイムゾーン、世代を保存する。
+8. 各active枠を現在時刻で再判定し、当該Storeだけを適用または解除する。
+9. 失敗は画面へ公開し、次回フォアグラウンド復帰で再試行する。
+
+途中失敗時は保存前の旧activeを正とし、旧active全件を再登録して監視構成を戻す。
+変更枠は同一Activity名へ上書きするため、登録成功後に同名Activityを停止してはならない。
+
+#### 監視登録
+
+```swift
+let schedule = DeviceActivitySchedule(
+    intervalStart: start.dateComponents,
+    intervalEnd: end.dateComponents,
+    repeats: true
+)
+
+try activityCenter.startMonitoring(
+    frame.activityName,
+    during: schedule,
+    events: [:]
+)
+```
+
+1枠1件の毎日反復監視とする。曜日はScheduleへ含めず、Monitor Extensionが開始曜日を判定する。
+FR-25は最大10件、FR-22と合わせて最大20件に収める。
+
+FR-22側でも、現行`ScreenTimeSettings.active`に存在しない`appLockFrame_`監視を
+既存`ScreenTimeService`の責務として停止・解除する。FR-25サービスからFR-22 Storeを直接操作しない。
+
+### 8-6. Monitor Extension
+
+`intervalDidStart(for:)`と`intervalDidEnd(for:)`の先頭でFR-25 prefixを判定し、
+該当しないActivityだけを既存FR-22処理へ渡す。
+
+開始時は次を行う。
+
+1. App Groupの`scheduledLockSettings`を読む。
+2. `active`からUUIDが一致する枠を探す。
+3. 枠がなければ当該Storeだけを解除する。
+4. `shouldShield`で論理的開始曜日を含めて再判定する。
+5. 対象なら当該Storeにアプリ・カテゴリをシールドし、対象外なら当該Storeだけを解除する。
+
+```swift
+private func applyShield(for frame: ScheduledLockFrame) {
+    let store = ManagedSettingsStore(named: frame.storeName)
+    let selection = frame.restrictedSelection
+    store.shield.applications = selection.applicationTokens.isEmpty
+        ? nil
+        : selection.applicationTokens
+    store.shield.applicationCategories = selection.categoryTokens.isEmpty
+        ? nil
+        : .specific(selection.categoryTokens)
+}
+```
+
+終了時は曜日にかかわらず、Activity名から復元した当該Storeだけを`clearAllSettings()`する。
+別のFR-25 StoreとFR-22 Storeを解除しない。
+
+### 8-7. エラー、ロールバック、復旧
+
+```swift
+enum ScheduledLockRegistrationError: Equatable, Identifiable {
+    case maximumActivities       // ERR-24
+    case invalidInterval         // ERR-25
+    case authorizationRequired   // ERR-26
+    case registrationFailed      // ERR-27
+}
+```
+
+| 原因 | エラー | 画面文言 |
+|---|---|---|
+| `MonitoringError.excessiveActivities` | ERR-24 | `監視の登録数が上限です。利用上限枠と時間帯ロック枠の合計を20個以下にしてください` |
+| `intervalTooShort`、`invalidDateComponents`、不正時刻 | ERR-25 | `指定した時間帯はScreen Timeの監視に登録できません。時刻を確認してください` |
+| `unauthorized`、Family Controls未許可・取消 | ERR-26 | `Screen Timeのアクセス権がないため登録できません。設定アプリでアクセスを許可してください` |
+| 上記以外の登録、保存、復旧失敗 | ERR-27 | `時間帯ロックの監視登録に失敗しました。アプリを開き直して再試行してください` |
+
+`try?`でエラーを捨てない。OSの詳細文字列や対象トークンは画面・永続ログへ出さない。
+
+- 新規追加失敗：今回開始したActivityだけを停止し、当該Storeだけを解除してactive/draftを更新しない。
+- 翌日昇格失敗：旧activeを保存したまま、旧active全件を再登録・現在状態照合する。
+- 保存失敗：メモリ上の候補を破棄し、保存済み設定へ監視とStoreを戻す。
+- 不要監視停止：`scheduledLockFrame_`のうちactiveにないものだけを停止・解除する。
+- cleanup/recovery：既に停止・解除済みでも成功する冪等処理とし、次回復帰でも再実行できる。
+
+### 8-8. `AppLockViewModel`と2タブUI
+
+```swift
+extension AppLockViewModel {
+    enum LockTab: Hashable {
+        case usageLimit
+        case scheduledLock
+    }
+}
+
+@Published var selectedTab: LockTab = .usageLimit
+@Published private(set) var scheduledLockSettings: ScheduledLockSettings
+@Published var scheduledLockEditingFrame: ScheduledLockFrame?
+@Published var isScheduledLockEditorPresented = false
+@Published private(set) var scheduledLockRegistrationError: ScheduledLockRegistrationError?
+```
+
+- 画面上部の`.segmented` Pickerで`利用上限`と`時間帯ロック`を切り替える。初期値は`利用上限`。
+- 時間帯タブは`active`の枠を一覧表示し、カードタップで`draft`の値を編集する。
+- 新規シートは対象なし、全曜日、`22:00`〜翌`07:00`で開始する。
+- 対象なし、曜日なし、同一時刻、15分未満では確定を無効化する。重複対象は許可する。
+- 10枠では追加ボタンを表示しない。
+- 編集・削除済みカードには`翌日反映予定`／`翌日削除予定`を表示する。
+- ERR-24〜ERR-27は時間帯タブ上部のバナーへ表示し、閉じる操作でエラー状態だけを消す。
+
+### 8-9. XCTest
+
+| テスト対象 | 検証内容 |
+|---|---|
+| 同日区間 | `09:00〜10:00`で開始を含み、終了を含まない |
+| 日跨ぎ | `22:00〜07:00`で開始日22時以降と翌日7時未満を時間帯内とする |
+| 論理的開始曜日 | 日跨ぎ翌日0時台を前日の曜日で判定する |
+| 15分制約 | 15分を許可し、14分と同一時刻を拒否する |
+| 入力検証 | 対象なし、曜日なし、不正`HH:mm`を拒否する |
+| 最大10枠 | 10枠を許可し、11枠目をERR-23にする |
+| 重複許可 | 同じ対象を別IDのFR-25枠とFR-22枠へ登録できる |
+| active/draft | 新規成功は両方へ追加し、編集・削除はdraftだけを変える |
+| 翌日昇格 | 日付変更後の最初の復帰でdraftをactiveへ昇格する |
+| 名前変換 | `scheduledLockFrame_<UUID>`を往復し、FR-22 prefixを受理しない |
+| 別保存キー | FR-25の保存・読込が既存`screenTimeSettings`を変更しない |
+| 監視差分 | 追加、上書き、削除、不要監視停止の対象が正しい |
+| 現在状態補正 | 進行中の対象枠を適用し、時間外・対象曜日外を解除する |
+| タイムゾーン | identifier変更時に候補activeを再登録する |
+| エラー変換 | 監視上限、無効時刻、認可なし、不明失敗をERR-24〜27へ変換する |
+| 部分失敗 | 旧activeを維持し、旧監視を復元して次回復帰で再試行する |
+
+### 8-10. スパイク結果と検証境界
+
+| シナリオ | 実測結果 |
+|---|---|
+| 15分区間 | 2026-08-26 18:46:38に適用、19:01に解除。目視記録をシステム記録と分離して保存 |
+| 進行中区間への即時追加 | 19:04:16に開始コールバック、登録、フォアグラウンド補正を記録し、19:14:00に解除 |
+| 日跨ぎ・開始曜日 | 2026-08-25 23:50:03に火曜開始基準で適用、翌00:10:02に解除するMonitorコールバックを実測。ロック・解除の目視は未実測で、ユーザー判断により問題なし扱い |
+| 重複Store | Store A解除後もロックを維持し、Store B解除後に利用可能となることを2アプリで目視確認 |
+| 20監視上限 | 20件登録、21件目の`MonitoringError`、既存FR-22監視の復元を確認 |
+
+手動`cleanupAndRecovery`は2026-08-26T10:21:36Zにエラーなしで成功し、
+スパイク監視・Store解除とFR-22復元は完了扱いとする。DEBUGスパイクコードは製品コードから除去した。
+
+総合判定は`LIMITED`とする。Xcode 15.2とHKのiOS 26.6がApple公式対応外であり、
+日跨ぎの最終目視を実測していないためである。
+この詳細設計は製品実装開始の承認ではない。

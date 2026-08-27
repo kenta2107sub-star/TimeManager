@@ -49,6 +49,15 @@
 ### 前提条件の欠如による除外
 - Androidユーザーとのデータ同期・引き継ぎ：Android版が存在しないため対応しない
 
+### 時間帯ロックで作らないこと（2026-08-24追加。FR-25）
+- Screen Time権限の取消しを防止する端末管理機能：本人所有端末向けの
+  `AuthorizationCenter.requestAuthorization(for: .individual)`を前提とし、設定アプリでの取消しによる
+  解除は防止しない
+- 1つの時間帯ロック枠に複数の時間帯を直接登録する機能：1枠につき開始時刻・終了時刻の1区間だけを
+  持たせ、複数時間帯は別枠として登録する
+- 10件を超える時間帯ロック枠：利用上限枠の最大10件と合算して、
+  `DeviceActivityCenter`の監視上限20件を超えないため
+
 ---
 
 ## 機能要件（FR）
@@ -1255,8 +1264,9 @@ Apple Screen Time API（FamilyControls／ManagedSettings／DeviceActivity）を�
   全拡張を合算して20個まで**という上限があり、超過すると`DeviceActivityCenter.MonitoringError.excessiveActivities`
   が返る（[Apple公式ドキュメント](https://developer.apple.com/documentation/deviceactivity/deviceactivitycenter/monitoringerror/excessiveactivities)）。
   本FRは枠1つにつき1つの`DeviceActivityName`を使う設計のため、この20という上限が「作成できる
-  枠の数」の技術的な天井になる。他のDeviceActivity機能を将来追加する余地も残すため、UI側では
-  実用性を考慮し**枠は10個までに制限する**（ユーザー承認済み。10個到達で「＋」ボタンを非表示にする）
+  枠の数」の技術的な天井になる。UI側では利用上限枠を**10個までに制限する**（ユーザー承認済み。
+  10個到達で「＋」ボタンを非表示にする）。2026-08-24追加のFR-25時間帯ロックも最大10件とし、
+  両機能の合計を20監視以内に保つ
 - ⚠️ **（2026-08-05）名前付き`ManagedSettingsStore`の上限と「より厳しい方が優先」の仕様**：
   `ManagedSettingsStore(named:)`により1プロセスあたり最大**50個**の名前付きストアを作成でき、
   各ストアは独立したシールド設定を持てる（アプリ本体・全拡張間で共有される。[WWDC22「What's new in Screen Time API」](https://developer.apple.com/videos/play/wwdc2022/110336/)）。
@@ -1778,6 +1788,167 @@ FR-21（誓いの庭の3D表現）廃止に伴い、「振り返り画面を見�
 「読み込みに失敗しました」（Firestore取得失敗時）
 ```
 
+### FR-25：指定曜日・時間帯のアプリ強制ロック（2026-08-24追加。2026-08-26実機スパイク反映）
+
+#### 概要（1行）
+既存のFR-22利用上限枠とは独立した時間帯ロック枠を作成し、指定した開始日曜日・時間帯の間は、
+利用残量にかかわらず対象アプリ・カテゴリを`ManagedSettingsStore`のシールドで制限する。
+
+> 2026-08-26にHK実機で最小スパイクを実施した。15分区間、進行中区間への即時追加、重複Store、
+> 20監視上限と既存FR-22監視の復元は実測成功した。日跨ぎは火曜日を論理的な開始日として
+> 開始・終了のMonitorコールバックを実測した一方、ロック・解除の目視は未実測であり、ユーザー判断で
+> 問題なし扱いとした。Xcode 15.2とHK（iOS 26.6）は公式対応外のため、総合判定は`LIMITED`とする。
+> basic_design.md・detailed_design.mdを更新して承認ゲート2で再承認を得るまで、製品コードへ着手しない。
+
+#### 対応する画面 / インターフェース
+- `SCR-12 アプリロック画面`（既存FR-22と同じ画面。basic_design.mdで正式定義）
+  - 画面上部のセグメント：`利用上限` / `時間帯ロック`。初期選択は`利用上限`とする
+  - `時間帯ロック`タブは、現在有効な時間帯ロック枠の一覧、`＋ 枠を追加`、追加・編集シートを表示する
+
+#### 入力
+
+**`ScheduledLockSettings`の構造**
+
+| フィールド | 型 | 必須 | 説明 |
+|---|---|---|---|
+| `active` | `ScheduledLockFrame[]` | ✅（0件可） | 今日の監視・シールド判定に使う確定済み配列。最大10件 |
+| `draft` | `ScheduledLockFrame[]` | ✅（0件可） | 編集シートが更新する下書き配列。編集・削除は当日中に`active`へ反映しない |
+| `activeDateKey` | `String`（`yyyy-MM-dd`） | ✅ | `active`を確定した端末ローカル日付。日付変更後の最初のフォアグラウンド復帰で昇格判定に使う |
+| `monitoringGeneration` | `Int` | ✅ | 監視登録セットの世代番号。登録成功時だけ更新する |
+| `registeredTimeZoneIdentifier` | `String` | ✅ | 監視登録時の`TimeZone.identifier`。復帰時に変化していれば監視を再登録する |
+
+**`ScheduledLockFrame`の構造**
+
+| フィールド | 型 | 必須 | 説明 |
+|---|---|---|---|
+| `id` | `UUID` | ✅ | 枠を一意に識別するID。新規追加時に生成し、編集時は維持する |
+| `restrictedSelection` | `FamilyActivitySelection` | ✅ | シールドするアプリ・カテゴリの不透明トークン集合。空集合は保存できず、Firestoreへ送信しない |
+| `startTime` | `String`（`HH:mm`） | ✅ | 論理的な開始日の開始時刻。新規枠の既定値は`22:00` |
+| `endTime` | `String`（`HH:mm`） | ✅ | 同日または翌日の終了時刻。新規枠の既定値は`07:00` |
+| `activeWeekdays` | `Set<Weekday>` | ✅ | この枠を開始する曜日。1日以上必須。既定値は全曜日。日跨ぎ時も開始日の曜日で判定し、FR-22の曜日設定とは独立する |
+
+#### 保存・名前空間
+1. `ScheduledLockSettings`はApp Group共有UserDefaults専用の`Codable`値型とする。
+2. `UserDefaults(suiteName: "group.com.hoshikenta.timemanager")`のキー
+   `scheduledLockSettings`へ保存する。既存FR-22の`ScreenTimeSettings`とその保存キーは変更、移行、
+   リセットしない。
+3. 枠`id`から、時間帯ロック専用の`DeviceActivityName`と`ManagedSettingsStore.Name`をともに
+   `scheduledLockFrame_<UUID>`へ変換する。FR-22の`appLockFrame_<UUID>`とは名前空間を分離する。
+4. 同じアプリ・カテゴリをFR-22の利用上限枠、複数の時間帯ロック枠のいずれにも重複登録できる。
+   複数の名前付きStoreで同じ対象がシールドされている間は、どれか1つでも有効ならロックを維持する。
+
+#### バリデーション
+1. `restrictedSelection`にアプリ・カテゴリが1件もない場合は確定できない（ERR-20）。
+2. `activeWeekdays`が空の場合は確定できない（ERR-21）。
+3. `startTime`と`endTime`が同じ場合は確定できない（ERR-22）。
+4. 同日・日跨ぎを問わず、`(end - start + 24時間) mod 24時間`で算出する時間帯が15分未満の場合は
+   確定できない（ERR-22）。15分ちょうどは許可する。
+5. `draft.count == 10`の間は`＋ 枠を追加`を表示しない。追加を要求された場合はERR-23を表示する。
+6. 対象アプリ・カテゴリの重複はエラーにしない。FR-22の枠間重複禁止（ERR-17）は、
+   時間帯ロック枠内および枠種別間に適用しない。
+
+#### 処理フロー
+1. 権限が未決定の場合は、アプリロック画面から既存と同じ
+   `AuthorizationCenter.requestAuthorization(for: .individual)`を呼び出す。未許可時は登録・監視を
+   開始せずERR-26を表示する。
+2. `時間帯ロック`タブでは`active`の枠を一覧表示する。新規シートの初期値は対象なし、全曜日、
+   `22:00`〜翌`07:00`とする。
+3. 新規追加は、検証後にUUIDを発行して候補枠の監視を登録する。登録成功後に`draft`と`active`へ
+   保存し、メインプロセスで現在時刻のシールド状態を即時照合する。登録直後のMonitorコールバックが
+   設定保存より先行した場合も、この照合を正とする。失敗時は候補枠の監視・Storeを停止、解除して
+   ERR-24〜ERR-27の該当内容を表示する。
+4. 既存枠の編集・削除では`draft`だけを更新する。日付変更後にTimeManagerが最初に
+   フォアグラウンドへ復帰した時点で、`activeDateKey`が当日と異なる場合のみ`draft`全体を`active`へ
+   昇格し、削除済み枠を含む監視差分を反映する。当日中の編集・削除で現在の制限は緩めない。
+5. フォアグラウンド復帰ごとに`ScheduledLockService.reconcileOnForeground()`を呼び、次を順に行う。
+   1. 日付変更なら`draft`を次の`active`候補として保持する。この時点では保存済み`active`と
+      `activeDateKey`を更新しない。
+   2. 登録タイムゾーンが現在と異なる場合は、時間帯監視を停止して新タイムゾーンで再登録する。
+   3. `DeviceActivityCenter.activities`の`scheduledLockFrame_`名前空間と候補`active`を比較し、
+      追加・削除・更新された枠の監視差分を反映する。削除済み枠は監視を停止し、当該Storeだけを解除する。
+      同時にFR-22でも、現行`active.frames`に存在しない`appLockFrame_`監視を停止し、対応Storeを解除する。
+   4. 枠ごとに`DeviceActivitySchedule(intervalStart: startTime, intervalEnd: endTime, repeats: true)`を
+      作り、しきい値イベントを使わない`startMonitoring(_:during:events: [:])`で1件だけ登録する。
+      `weekday`は指定しないため、曜日数にかかわらず時間帯ロックは最大10監視、FR-22の最大10監視と
+      合わせて最大20監視に収める。
+   5. 現在時刻が、開始日曜日が`activeWeekdays`に含まれる枠の時間帯内なら当該Storeへシールドを
+      適用する。時間帯外または開始日曜日が対象外なら当該Storeだけを解除する。
+   6. 監視差分と現在状態照合が成功した場合だけ、候補を`active`へ確定し、`activeDateKey`、
+      `registeredTimeZoneIdentifier`、`monitoringGeneration`を保存する。途中失敗時は旧`active`を維持し、
+      旧監視を復元して次回フォアグラウンド復帰で再試行する。
+6. `TimeManagerScreenTimeMonitor.intervalDidStart(for:)`は、activity名が
+   `scheduledLockFrame_<UUID>`なら対応枠をApp Groupから読み、論理的な開始日の曜日が対象の場合だけ、
+   その枠のStoreに`restrictedSelection`をシールドする。対象外なら当該Storeを解除した状態にする。
+7. 同拡張の`intervalDidEnd(for:)`は、activity名が`scheduledLockFrame_<UUID>`ならその枠のStoreだけを
+   解除する。FR-22のStoreと、他の時間帯ロック枠のStoreは変更しない。
+8. 日跨ぎは`endTime < startTime`で判定する。例えば月曜22:00〜火曜07:00は、月曜が対象曜日なら
+   月曜22:00に開始し、火曜07:00に同じ枠のStoreを解除する。フォアグラウンド補正中に火曜01:00を
+   判定する場合も、論理的な開始日は前日の月曜とする。
+9. `DeviceActivityCenter.startMonitoring`に`try?`を使わない。登録成功した枠と失敗した枠を区別して
+   画面のエラーバナーへ公開する。失敗時は`monitoringGeneration`を更新せず、次回復帰時に再試行する。
+
+#### 画面表示例（正常系）
+```text
+アプリロック
+［利用上限｜時間帯ロック］
+
+時間帯ロック
+┌───────────────────────────┐
+│ 月 火 水 木 金 土 日           │
+│ 22:00 〜 翌07:00              │
+│ (選択済みアプリ・カテゴリのアイコン) │
+└───────────────────────────┘
+
+［＋ 枠を追加］
+```
+
+#### 画面表示例（異常系）
+```text
+ERR-20：対象アプリまたはカテゴリを1件以上選択してください
+ERR-21：対象曜日を1日以上選択してください
+ERR-22：開始時刻と終了時刻は異なる時刻にし、時間帯は15分以上にしてください
+ERR-23：時間帯ロック枠は最大10個まで作成できます
+ERR-24：監視の登録数が上限です。利用上限枠と時間帯ロック枠の合計を20個以下にしてください
+ERR-25：指定した時間帯はScreen Timeの監視に登録できません。時刻を確認してください
+ERR-26：Screen Timeのアクセス権がないため登録できません。設定アプリでアクセスを許可してください
+ERR-27：時間帯ロックの監視登録に失敗しました。アプリを開き直して再試行してください
+```
+
+#### 依存関係・実機スパイク結果
+- 依存：FR-22のFamily Controls認可、`TimeManagerScreenTimeMonitor`、App Group、`Weekday`型。
+  `TimeManagerActivityReport`の利用時間表示には依存しない。
+- Appleは`DeviceActivitySchedule`の開始・終了に合わせて`ManagedSettingsStore`を操作する方式を
+  案内している。一方、開始・終了コールバックは端末使用時に呼ばれ、指定時刻ちょうどの実行は
+  保証されない。[Apple Developer Forums実装例](https://developer.apple.com/forums/thread/718251)、
+  [DeviceActivityCenter](https://developer.apple.com/documentation/deviceactivity/deviceactivitycenter)。
+- [MonitoringError.intervalTooShort](https://developer.apple.com/documentation/deviceactivity/deviceactivitycenter/monitoringerror/intervaltooshort)
+  により時間帯は15分以上とし、
+  [MonitoringError.excessiveActivities](https://developer.apple.com/documentation/deviceactivity/deviceactivitycenter/monitoringerror/excessiveactivities)
+  によりアプリ本体と全拡張を合算した監視を20件以下に保つ。名前付きStoreは1プロセス最大50個で、
+  重なる制限では厳しい方が優先する。
+  [WWDC22: What's new in Screen Time API](https://developer.apple.com/videos/play/wwdc2022/110336/)。
+- 最小実機スパイクはHKで実施した。アプリ・カテゴリ名とトークン値を含めないApp Group JSONを証拠として
+  Macへ取得し、次を確認した。
+  - 15分区間：2026-08-26 18:46:38にシールド適用、19:01に解除。目視記録もシステムの
+    コールバック記録と分離して保存し、成功と判定した。
+  - 進行中区間への即時追加：18:59〜19:14の区間を19:04:16に追加した際、開始コールバック、
+    監視登録、フォアグラウンド補正による適用を同時刻に記録し、19:14:00の解除まで確認した。
+  - 日跨ぎ・開始曜日：2026-08-25 23:50:03に火曜日を論理的な開始日として適用する
+    Monitorコールバック、翌00:10:02の解除コールバックを確認した。ロック・解除の目視は未実測であり、
+    ユーザー判断で問題なし扱いとした。この扱いは測定成功ではない。
+  - 重複Store：同一対象を2つの名前付きStoreでシールドし、Store Aだけを解除してもロックが継続し、
+    Store Bも解除した時点で利用可能になることを2アプリで目視確認した。
+  - 監視上限：20件の登録成功、21件目の`MonitoringError`、一時停止した既存FR-22監視の復元を確認した。
+- スパイク終了時に`cleanupAndRecovery`を手動実行し、2026-08-26T10:21:36Zに
+  `trigger=manual`、エラーなし、`applicationCount=2`で成功した。スパイク監視・Storeの解除と
+  既存FR-22監視の復元は完了扱いとする。
+- [Xcode 15.2の公式対応](https://developer.apple.com/xcode/system-requirements)はiOS 17.2までであり、
+  HKのiOS 26.6は公式対応外である。加えて日跨ぎの目視は未実測であるため、この機能の提示前検証は
+  `LIMITED`とする。
+  iOS 26系のコールバック不発は
+  [Apple Developer Forumsの開発者報告](https://developer.apple.com/forums/thread/819224)があり、
+  Appleの保証ではなく未解決リスクとして実機試験で確認する。
+
 ---
 
 ## 非機能要件（NF）
@@ -1793,7 +1964,7 @@ FR-21（誓いの庭の3D表現）廃止に伴い、「振り返り画面を見�
 - Firestoreセキュリティルールで、`users/{uid}` 配下の全ドキュメントについて `request.auth.uid == uid` の場合のみ読み書きを許可する
 - 環境変数として管理する情報：`GoogleService-Info.plist`（Firebase設定ファイル。Gitにコミットしない）、Apple Developer Team ID・Bundle Identifier → architecture.mdの環境変数セクションに転記する
 - Firebase Authenticationのセッショントークンは Firebase SDK が自動管理し、アプリコード側で平文保存しない
-- Xcodeプロジェクトに追加が必要なCapability（エンティトルメント）：`com.apple.developer.usernotifications.time-sensitive`（FR-06/FR-08のTime Sensitive通知用。Apple個別審査は不要）、`com.apple.developer.live-activities`（FR-13のLive Activity用。同じくApple個別審査は不要）、`com.apple.developer.family-controls`（FR-22用。Development扱いなら個別審査不要。詳細はNF-07参照）。いずれもApp ID設定への追加のみで有効化できる → architecture.mdのXcodeプロジェクト設定・setup.mdのチェックリストに引き継ぐ
+- Xcodeプロジェクトに追加が必要なCapability（エンティトルメント）：`com.apple.developer.usernotifications.time-sensitive`（FR-06/FR-08のTime Sensitive通知用。Apple個別審査は不要）、`com.apple.developer.live-activities`（FR-13のLive Activity用。同じくApple個別審査は不要）、`com.apple.developer.family-controls`（FR-22・FR-25用。Development扱いなら個別審査不要。詳細はNF-07参照）。いずれもApp ID設定への追加のみで有効化できる → architecture.mdのXcodeプロジェクト設定・setup.mdのチェックリストに引き継ぐ
 
 ### NF-03：入力バリデーション
 - スケジュールタイトル：1〜50文字、空文字不可
@@ -1872,4 +2043,15 @@ FR-21（誓いの庭の3D表現）廃止に伴い、「振り返り画面を見�
      場合、アプリのフォアグラウンド復帰のたびにサイレントに再リクエストして自己修復を試みる
      （初回ユーザーには絶対に自動でシステムダイアログを表示しないよう、「過去に一度でも
      リクエスト済みか」のフラグで確実にガードする）
+- **（2026-08-24追加、2026-08-26スパイク反映、FR-25）時間帯ロック**：`DeviceActivitySchedule`の開始・終了
+  コールバックは端末使用時に呼ばれ、指定時刻ちょうどの実行を保証しない。このため1枠1件の毎日反復
+  監視を使い、`intervalDidStart`では開始日曜日を拡張側で判定してシールドを適用し、
+  `intervalDidEnd`では当該名前付きStoreだけを解除する。さらにメインアプリのフォアグラウンド復帰時に
+  現在時刻に照らしてStoreを再照合する。HK実機で15分区間、即時追加、重複Store、20監視と復元を
+  実測確認した。日跨ぎは開始曜日を含むMonitorコールバックまでを実測し、目視確認はユーザー判断で
+  問題なし扱いとしたが未実測である。よって製品実装前検証は`LIMITED`であり、承認ゲート2まで
+  製品コードは開始しない
+- **（2026-08-24追加）保存互換性**：時間帯ロックの`ScheduledLockSettings`はApp Groupの
+  `scheduledLockSettings`キーだけを使用する。既存FR-22の`ScreenTimeSettings`の保存キー・値は
+  移行、リセット、上書きをしない
 - → architecture.mdの技術スタック・環境変数（Family Controls entitlement設定）に引き継ぐ
