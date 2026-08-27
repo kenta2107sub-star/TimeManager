@@ -40,6 +40,30 @@ Firebase、本番Firestore、Apple Developer Portalへ変更を加えるコマ�
 `progress.md` がなければ、プロジェクト直下の Markdown と実装コードを確認し、
 現在地を特定してから進める。
 
+## Codex Cloud taskの強制ゲート
+
+Codex Cloudで実行するtaskは、実作業やファイル変更の前に次を行う。
+
+1. `AGENTS.md`、`progress.md`、`.codex/cloud-setup.md`、
+   `.codex/cloud-task-template.md`を読む
+2. `progress.md`で現在フェーズを特定し、`.codex/flow.md`はそのフェーズに
+   必要なセクションだけを読む
+3. `.codex/cloud-task-template.md`の開始点検証を完了する
+
+必須ファイルが存在しない、または読めない場合は、ファイルを変更せず即時停止する。
+
+実装・修正taskでは、依頼文に期待する開始ブランチと40桁の開始コミットSHAを必須とする。
+どちらかが未指定、検証不能、不一致の場合は、ファイルを変更せず即時停止する。
+読取専用調査では開始SHAを省略できるが、指定された開始ブランチまたはSHAに
+不一致があれば同様に停止する。
+
+Cloud taskの最終報告には、読み込んだ指示ファイル、開始SHA、Cloud内の作業ブランチ、
+実行コマンド、結果、未検証範囲を必ず記載する。CloudではPush、PR作成、外部API接続、
+本番操作、Cloud environmentの作成・設定変更を行わない。
+
+Cloud上のLinuxで行った構造確認や差分確認は、iOS製品のビルド、XCTest、
+Screen Time、HK実機確認の完了扱いにしない。これらはローカルMacで検証する。
+
 ## `/start`の扱い
 
 ユーザーのそのセッションでの最初のメッセージが、他の文字を含まない`/start`だった場合、

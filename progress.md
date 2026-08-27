@@ -38,21 +38,26 @@ HK実機スパイク、復元、DEBUGコード除去、全設計書とREADMEへ�
 | origin URL | `https://github.com/kenta2107sub-star/TimeManager` |
 | 既定ブランチ | `main`（`origin/main`を追跡） |
 | Codex Cloud手順 | `.codex/cloud-setup.md`作成済み |
+| Cloud指示読込ゲート | `codex-cloud-instruction-guard`で設定中 |
 | Codex Cloud GitHubアクセス | 未確認 |
 | Codex Cloud environment | 未作成 |
 | Cloud setup方式 | Manual（構造確認のみ） |
 | Cloudランタイム | UI選択値：未設定 / task実測値：未確認 |
-| Cloud smoke task | 未実行 |
+| Cloud smoke task | 新ゲートでの読取専用taskは未実行 |
 | Agent internet access | Off推奨 |
 | Codex Security実行方式 | 未確認（Plugin / フォールバック） |
 | 夜間実行方式 | 未決定 |
 | `codex/*` Pushの継続許可 | 未回答 |
+| 今回限りのPush許可 | `codex-cloud-instruction-guard`へ1回だけ許可済み |
+| ブランチ命名例外 | 既存`codex`とのref競合回避のため今回だけハイフン形式。既存のローカル・リモート`codex`は維持 |
 | PR作成の継続許可 | 未回答 |
 | ローカルworktree | 未設定 |
 | ローカル実機検証 | HK（iOS 26.6）でFR-25の5シナリオを完了扱い。日跨ぎ目視は未実測、Xcode 15.2は公式対応外のため`LIMITED` |
 
 Codex Cloudは手順作成済みだが、GitHub接続、environment作成、Cloud上の実行は未確認。
 iOSの製品ビルド・XCTest・実機機能は、macOSとXcodeを使うローカル検証を正とする。
+今回のCloud確認は既存environmentを変更せず、Push済みの正確なcommit SHAを指定した
+読取専用taskに限定する。environmentが存在しない、または設定変更が必要な場合は停止する。
 
 ---
 
@@ -174,6 +179,8 @@ XCTestはコンパイルまで成功したが、Xcode 15.2のSimulator test runn
 | 2026-08-26 | FR-25実機スパイクの15分・即時追加・重複Store・20監視をHKで確認。日跨ぎコールバックも成功し、目視確認のみ深夜に継続する |
 | 2026-08-27 | 日跨ぎの最終目視はユーザー判断で問題なし扱いとする。ただし未実測を明記し、総合判定は`LIMITED`を維持する |
 | 2026-08-27 | FR-25スパイクの復元、DEBUGコード除去、全設計書・README更新、整合性確認を完了し、承認ゲート2で製品実装前に停止する |
+| 2026-08-27 | Codex Cloudの指示読込ゲートはTimeManagerで先に検証し、PASS後だけ`Develop Folder`へ汎用化する。必須文書不足またはbranch・SHA不一致時は変更前に即停止する |
+| 2026-08-27 | 既存`codex`とのGit ref競合を避けるため、今回だけ`codex-cloud-instruction-guard`を使用する。同ブランチへのPushは1回だけ許可し、既存のローカル・リモート`codex`は変更しない |
 
 ---
 
@@ -182,7 +189,7 @@ XCTestはコンパイルまで成功したが、Xcode 15.2のSimulator test runn
 | 日付 | 発生元 | 内容 | 状態 |
 |---|---|---|---|
 | 2026-08-22 | 既存プロジェクト移行 | 次に着手する改修内容 | 回答済み（FR-25） |
-| 2026-08-22 | Git・Cloud | `main`への初回Push、およびCodex Cloud設定を続行するか | 未回答 |
+| 2026-08-22 | Git・Cloud | `main`への初回Push、およびCodex Cloud設定を続行するか | 部分回答済み（今回の専用ブランチPushと読取専用taskのみ許可。main Pushとenvironment変更は未許可） |
 | 2026-08-24 | FR-25承認ゲート1 | 更新したrequirements・architectureの内容を承認し、HK実機スパイクへ進めてよいか | 回答済み（承認） |
 | 2026-08-27 | FR-25承認ゲート2 | 実測反映後の全設計書と`LIMITED`境界を承認し、製品実装へ進めてよいか | 未回答 |
 
@@ -199,6 +206,6 @@ Xcode 15.2とiOS 26.6の組み合わせはApple公式の対応範囲外であり
 
 ## 次のアクション
 
-1. 承認ゲート2で、FR-25の全設計書と`LIMITED`の未検証範囲についてユーザー承認を得る
-2. 承認された場合だけPhase 7へ進み、モデル、サービス、Monitor拡張、ViewModel、2タブUIを実装する
-3. 承認されない場合は指摘された設計だけを修正し、再度承認ゲート2で停止する
+1. `codex-cloud-instruction-guard`を1回だけPushし、既存environmentで読取専用Cloud taskを実行する
+2. Cloud taskがPASSした場合だけ、実測結果を記録して`Develop Folder`へ汎用化する
+3. Cloud作業後、承認ゲート2でFR-25の全設計書と`LIMITED`の未検証範囲についてユーザー承認を得る

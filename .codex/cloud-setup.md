@@ -18,7 +18,7 @@ CodexのEnvironment settingsへ入力する内容と、初回確認手順を記�
 | リポジトリ | `kenta2107sub-star/TimeManager` |
 | 既定ブランチ | `main` |
 | クローン時の基準コミット | `183402930a6ed9ade67436702ca7d4ecff8c08e5` |
-| Cloudで必要なコミット | この文書とCodex運用ファイルを含むローカルコミット。現在は未Push |
+| Cloudで必要なコミット | `codex-cloud-instruction-guard`上のCloud指示ゲート設定コミット。現在は未Push |
 
 CloudはGitHub上のブランチまたはコミットをチェックアウトするため、
 この文書を含むコミットをPushするまでは初回smoke taskを実行しない。
@@ -56,6 +56,9 @@ set -euo pipefail
 
 test -f AGENTS.md
 test -f progress.md
+test -f .codex/cloud-setup.md
+test -f .codex/cloud-task-template.md
+test -f .codex/flow.md
 test -f project.yml
 test -f TimeManager.xcodeproj/project.pbxproj
 test -f TimeManager.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved
@@ -99,31 +102,43 @@ Cloud setup用Secretsはなし。
 
 ## 10. 初回Cloud task
 
-次のpromptを使う。
+`.codex/cloud-task-template.md`を明示的に参照し、次のpromptを使う。
+`<PUSH後の40桁SHA>`はtask作成時に実際の設定コミットSHAへ置き換える。
 
 ```text
-このリポジトリを変更せず、Codex Cloudのsmoke checkだけを実行してください。
+`.codex/cloud-task-template.md`の強制ゲートと最終報告形式に従い、
+このリポジトリを変更せずCodex Cloudのsmoke checkだけを実行してください。
 
-1. AGENTS.md、progress.md、.codex/cloud-setup.mdを読む
-2. uname -aを表示する
-3. xcodebuild、swift、xcodegenの有無をcommand -vで確認し、存在するものだけversionを表示する
-4. 次のファイルが存在することを確認する
+タスク種別: read-only
+期待する開始ブランチ: codex-cloud-instruction-guard
+期待する開始コミットSHA: <PUSH後の40桁SHA>
+作業範囲: 指示読込、開始点、Cloudランタイム、必須ファイル、Git差分の読取専用確認
+完了条件: 下記の全確認に成功し、Git差分がなく、指定された最終報告を返す
+
+1. AGENTS.md、progress.md、.codex/cloud-setup.md、.codex/cloud-task-template.mdを読む
+2. progress.mdの現在フェーズに必要な.codex/flow.mdのセクションだけを読む
+3. git rev-parse HEAD、git branch --show-current、期待する開始ブランチの参照を確認する
+4. uname -aを表示する
+5. xcodebuild、swift、xcodegenの有無をcommand -vで確認し、存在するものだけversionを表示する
+6. 次のファイルが存在することを確認する
    - project.yml
    - TimeManager.xcodeproj/project.pbxproj
    - TimeManager.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved
-5. TimeManager/Resources/GoogleService-Info.plistが存在しないことを確認する
-6. git diff --checkを実行する
-7. git status --short --branchを表示する
-8. git diff --exit-codeを実行する
+7. TimeManager/Resources/GoogleService-Info.plistが存在しないことを確認する
+8. git diff --check、git status --short --branch、git diff --exit-codeを実行する
 
-ファイル変更、依存導入、外部API、Firebase、Appleサービス、本番データへの接続は禁止です。
-iOS製品のビルドやXCTestを実行できない場合は、成功扱いにせず未検証範囲として報告してください。
+ファイル変更、依存導入、Push、PR、外部API、Firebase、Appleサービス、
+本番データへの接続、Cloud environmentの変更は禁止です。
+iOS製品ビルド、XCTest、Screen Time、HK実機は未検証範囲として報告してください。
 ```
 
 期待する検証コマンドは次のとおり。
 
 ```bash
 uname -a
+git rev-parse HEAD
+git branch --show-current
+git rev-parse refs/remotes/origin/codex-cloud-instruction-guard
 command -v xcodebuild || true
 command -v swift || true
 command -v xcodegen || true
@@ -145,7 +160,8 @@ git diff --exit-code
 5. Maintenance scriptは空欄にする
 6. 環境変数とSecretsを登録しない
 7. Agent internet accessをOffにする
-8. この文書を含むPush済み`main`コミットを選ぶ
+8. この文書を含むPush済み`codex-cloud-instruction-guard`の設定コミットを選び、
+   40桁SHAを初回promptへ記載する
 9. 初回Cloud taskを実行する
 10. 実測コマンド、全チェック、Git差分なしを確認する
 11. 結果を`progress.md`とこの文書へ反映する
