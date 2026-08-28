@@ -59,6 +59,8 @@ iOSの製品ビルド・XCTest・実機機能は、macOSとXcodeを使うロー�
 修正版taskのHEADはPush済みの`e82691e2636615a322dd047a88a3fb8a79bc15af`と一致した。
 元ブランチ参照がないCloud checkoutでも、参照不在を記録して全確認を継続できた。
 必須文書、Linuxランタイム、構造、秘密ファイル不在、Git差分なしを実測し`PASS`とした。
+同じ強制条件を案件非依存へ変換し、`Develop Folder`の`AGENTS.md`、
+`.codex/cloud-task-template.md`、`.codex/cloud-setup.md`、`.codex/flow.md`へ反映した。
 
 ---
 
@@ -185,6 +187,7 @@ XCTestはコンパイルまで成功したが、Xcode 15.2のSimulator test runn
 | 2026-08-28 | Cloud taskでは期待SHAとHEADが一致したが、元ブランチのGit参照は保持されず`refs/heads/work`だけが存在した。現行ゲートは参照不在で正しく停止し、共通テンプレート反映を保留した |
 | 2026-08-28 | `codex-cloud-instruction-guard`への追加Pushを1回承認。ローカル修正版のコミット、再試験、`PASS`後の汎用化まで継続する |
 | 2026-08-28 | 修正版`e82691e2636615a322dd047a88a3fb8a79bc15af`を追加Pushし、Cloud task `task_e_6a90e8986ff8832dbce6542d351f596b`で`PASS`を確認した |
+| 2026-08-28 | Cloud実測`PASS`後、開始点ゲートを`Develop Folder`へ案件非依存の共通テンプレートとして反映した |
 
 ---
 
@@ -212,6 +215,4 @@ Xcode 15.2とiOS 26.6の組み合わせはApple公式の対応範囲外であり
 
 ## 次のアクション
 
-1. Cloud taskの`PASS`結果をローカルコミットし、追加Pushは行わない
-2. `Develop Folder`へ案件非依存のCloudゲートを汎用化する
-3. Cloud作業後、承認ゲート2でFR-25の全設計書と`LIMITED`の未検証範囲についてユーザー承認を得る
+1. 承認ゲート2でFR-25の全設計書と`LIMITED`の未検証範囲についてユーザー承認を得る
