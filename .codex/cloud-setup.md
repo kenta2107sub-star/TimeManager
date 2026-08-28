@@ -8,8 +8,8 @@ CodexのEnvironment settingsへ入力する内容と、初回確認手順を記�
 - 手順作成済み
 - GitHubアクセス：確認済み
 - environment：既存のTimeManager environmentを使用。設定変更なし
-- Cloud task：初回実測は`BLOCKED`
-- Cloud検証：未完了
+- Cloud task：初回実測は`BLOCKED`。開始点ゲート修正版を再試験予定
+- Cloud検証：修正版の追加Pushを2026-08-28に1回承認済み
 
 ## 2. 対象
 
@@ -18,10 +18,11 @@ CodexのEnvironment settingsへ入力する内容と、初回確認手順を記�
 | リポジトリ | `kenta2107sub-star/TimeManager` |
 | 既定ブランチ | `main` |
 | クローン時の基準コミット | `183402930a6ed9ade67436702ca7d4ecff8c08e5` |
-| Cloudで必要なコミット | `codex-cloud-instruction-guard`上の`bc3f5792f1baa79a26ac5387121e4f3f09ee5228`。Push済み |
+| Cloudで必要なコミット | `codex-cloud-instruction-guard`上の修正版コミット。追加Push後の40桁SHAをsmoke promptへ指定する |
 
 CloudはGitHub上のブランチまたはコミットをチェックアウトする。
-初回smoke taskでは上記コミットを選択し、実際のHEADが同じSHAであることを確認した。
+初回smoke taskでは`bc3f5792f1baa79a26ac5387121e4f3f09ee5228`を選択し、
+実際のHEADが同じSHAであることを確認した。
 
 ## 3. ランタイム
 
@@ -117,7 +118,10 @@ Cloud setup用Secretsはなし。
 
 1. AGENTS.md、progress.md、.codex/cloud-setup.md、.codex/cloud-task-template.mdを読む
 2. progress.mdの現在フェーズに必要な.codex/flow.mdのセクションだけを読む
-3. git rev-parse HEAD、git branch --show-current、期待する開始ブランチの参照を確認する
+3. git rev-parse HEAD、git branch --show-current、期待する開始ブランチのlocal/origin参照を確認する
+   - HEADと期待SHAの一致は必須
+   - ブランチ参照が存在する場合は、その参照と期待SHAの一致も必須
+   - ブランチ参照が存在しない場合は、参照不在を記録して継続
 4. uname -aを表示する
 5. xcodebuild、swift、xcodegenの有無をcommand -vで確認し、存在するものだけversionを表示する
 6. 次のファイルが存在することを確認する
@@ -138,7 +142,8 @@ iOS製品ビルド、XCTest、Screen Time、HK実機は未検証範囲として�
 uname -a
 git rev-parse HEAD
 git branch --show-current
-git rev-parse refs/remotes/origin/codex-cloud-instruction-guard
+git show-ref --verify refs/heads/codex-cloud-instruction-guard || true
+git show-ref --verify refs/remotes/origin/codex-cloud-instruction-guard || true
 command -v xcodebuild || true
 command -v swift || true
 command -v xcodegen || true
@@ -201,8 +206,8 @@ Cloud用の`work`ブランチだけを作成していた。
 4. Git参照が存在せず、HEADと期待SHAが一致する場合は、参照不在を記録して継続する
 5. 読取専用taskでSHAを省略し、期待ブランチの参照も検証できない場合は停止する
 
-この修正には同ブランチへの追加Pushが必要である。
-初回Pushの一回限り許可は使用済みのため、新たな承認を得るまで修正・再試験へ進まない。
+ユーザーは2026-08-28に同ブランチへの追加Pushを1回承認した。
+修正版をコミット・Pushし、同じ既存environmentで再試験する。
 
 ## 13. 未確認事項と失敗時の切り分け
 
