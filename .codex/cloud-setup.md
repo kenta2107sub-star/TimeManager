@@ -8,8 +8,8 @@ CodexのEnvironment settingsへ入力する内容と、初回確認手順を記�
 - 手順作成済み
 - GitHubアクセス：確認済み
 - environment：既存のTimeManager environmentを使用。設定変更なし
-- Cloud task：初回実測は`BLOCKED`。開始点ゲート修正版を再試験予定
-- Cloud検証：修正版の追加Pushを2026-08-28に1回承認済み
+- Cloud task：初回実測は`BLOCKED`、開始点ゲート修正版の再試験は`PASS`
+- Cloud検証：2026-08-28に完了
 
 ## 2. 対象
 
@@ -18,7 +18,7 @@ CodexのEnvironment settingsへ入力する内容と、初回確認手順を記�
 | リポジトリ | `kenta2107sub-star/TimeManager` |
 | 既定ブランチ | `main` |
 | クローン時の基準コミット | `183402930a6ed9ade67436702ca7d4ecff8c08e5` |
-| Cloudで必要なコミット | `codex-cloud-instruction-guard`上の修正版コミット。追加Push後の40桁SHAをsmoke promptへ指定する |
+| Cloudで必要なコミット | `codex-cloud-instruction-guard`上の`e82691e2636615a322dd047a88a3fb8a79bc15af`。Push済み |
 
 CloudはGitHub上のブランチまたはコミットをチェックアウトする。
 初回smoke taskでは`bc3f5792f1baa79a26ac5387121e4f3f09ee5228`を選択し、
@@ -175,7 +175,9 @@ Cloudの基本手順は[OpenAI公式のCodex cloud](https://learn.chatgpt.com/do
 environmentの実行順序とSecretsの扱いは
 [OpenAI公式のCloud environments](https://learn.chatgpt.com/docs/environments/cloud-environment)を参照する。
 
-## 12. 初回Cloud task実測結果
+## 12. Cloud task実測結果
+
+### 12.1 初回task
 
 2026-08-28に既存TimeManager environmentを変更せず、読取専用taskを実行した。
 
@@ -208,6 +210,30 @@ Cloud用の`work`ブランチだけを作成していた。
 
 ユーザーは2026-08-28に同ブランチへの追加Pushを1回承認した。
 修正版をコミット・Pushし、同じ既存environmentで再試験する。
+
+### 12.2 修正版の再試験
+
+2026-08-28に既存TimeManager environmentを変更せず、
+修正版コミットを指定した読取専用taskを実行した。
+
+- task：[`task_e_6a90e8986ff8832dbce6542d351f596b`](https://chatgpt.com/codex/cloud/tasks/task_e_6a90e8986ff8832dbce6542d351f596b)
+- UIで選択した開始ブランチ：`codex-cloud-instruction-guard`
+- 期待SHA・実際のHEAD：`e82691e2636615a322dd047a88a3fb8a79bc15af`で一致
+- Cloud内の作業ブランチ：`work`
+- 期待ブランチ参照：local / originともに参照不在
+- ランタイム：Linux 6.18.35、x86_64
+- ツール：Swift 6.1.3は存在、`xcodebuild`と`xcodegen`は不在
+- 判定：`PASS`
+
+必須5文書の読込、Phase 6だけの参照、開始SHA照合、
+プロジェクト3ファイルの存在、`GoogleService-Info.plist`の不在を確認した。
+`git diff --check`と`git diff --exit-code`は成功し、
+`git status --short --branch`は`## work`だけでGit差分はなかった。
+
+ファイル変更、依存導入、コミット、Push、PR、外部接続、
+environment変更は行われていない。
+Cloud上のLinux確認は、iOS製品ビルド、XCTest、Screen Time、
+Live Activity、Sign in with Apple、HK実機の検証には含めない。
 
 ## 13. 未確認事項と失敗時の切り分け
 

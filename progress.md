@@ -38,17 +38,17 @@ HK実機スパイク、復元、DEBUGコード除去、全設計書とREADMEへ�
 | origin URL | `https://github.com/kenta2107sub-star/TimeManager` |
 | 既定ブランチ | `main`（`origin/main`を追跡） |
 | Codex Cloud手順 | `.codex/cloud-setup.md`作成済み |
-| Cloud指示読込ゲート | 初回実測`BLOCKED`。CloudのGit参照構成に合わせた修正版を再試験中 |
+| Cloud指示読込ゲート | 修正版の読取専用taskで`PASS` |
 | Codex Cloud GitHubアクセス | 確認済み |
 | Codex Cloud environment | 既存TimeManager environmentを使用。設定変更なし |
 | Cloud setup方式 | Manual（構造確認のみ） |
-| Cloudランタイム | UI選択値：未設定 / task実測値：未確認 |
-| Cloud smoke task | `task_e_6a90466638bc832d9692844929b0abb1`は開始点ゲートで`BLOCKED` |
+| Cloudランタイム | Linux 6.18.35 x86_64、Swift 6.1.3。`xcodebuild`・`xcodegen`なし |
+| Cloud smoke task | 初回`BLOCKED`、修正版`task_e_6a90e8986ff8832dbce6542d351f596b`は`PASS` |
 | Agent internet access | Off推奨 |
 | Codex Security実行方式 | 未確認（Plugin / フォールバック） |
 | 夜間実行方式 | 未決定 |
 | `codex/*` Pushの継続許可 | 未回答 |
-| 今回限りのPush許可 | `codex-cloud-instruction-guard`への追加Pushを2026-08-28に1回承認済み |
+| 今回限りのPush許可 | 追加Push1回を使用済み。追加のPushは未許可 |
 | ブランチ命名例外 | 既存`codex`とのref競合回避のため今回だけハイフン形式。既存のローカル・リモート`codex`は維持 |
 | PR作成の継続許可 | 未回答 |
 | ローカルworktree | 未設定 |
@@ -56,9 +56,9 @@ HK実機スパイク、復元、DEBUGコード除去、全設計書とREADMEへ�
 
 Codex CloudのGitHubアクセス、既存environment、Cloud task起動は実測確認した。
 iOSの製品ビルド・XCTest・実機機能は、macOSとXcodeを使うローカル検証を正とする。
-読取専用taskのHEADはPush済みの正確なcommit SHAと一致したが、Cloud内には元ブランチの
-Git参照がなく、現行ゲートの停止条件によりランタイムと最終差分確認前に`BLOCKED`となった。
-共通テンプレートへの反映はCloud再試験が`PASS`した場合だけ行う。
+修正版taskのHEADはPush済みの`e82691e2636615a322dd047a88a3fb8a79bc15af`と一致した。
+元ブランチ参照がないCloud checkoutでも、参照不在を記録して全確認を継続できた。
+必須文書、Linuxランタイム、構造、秘密ファイル不在、Git差分なしを実測し`PASS`とした。
 
 ---
 
@@ -184,6 +184,7 @@ XCTestはコンパイルまで成功したが、Xcode 15.2のSimulator test runn
 | 2026-08-27 | 既存`codex`とのGit ref競合を避けるため、今回だけ`codex-cloud-instruction-guard`を使用する。同ブランチへのPushは1回だけ許可し、既存のローカル・リモート`codex`は変更しない |
 | 2026-08-28 | Cloud taskでは期待SHAとHEADが一致したが、元ブランチのGit参照は保持されず`refs/heads/work`だけが存在した。現行ゲートは参照不在で正しく停止し、共通テンプレート反映を保留した |
 | 2026-08-28 | `codex-cloud-instruction-guard`への追加Pushを1回承認。ローカル修正版のコミット、再試験、`PASS`後の汎用化まで継続する |
+| 2026-08-28 | 修正版`e82691e2636615a322dd047a88a3fb8a79bc15af`を追加Pushし、Cloud task `task_e_6a90e8986ff8832dbce6542d351f596b`で`PASS`を確認した |
 
 ---
 
@@ -201,8 +202,8 @@ XCTestはコンパイルまで成功したが、Xcode 15.2のSimulator test runn
 
 ## ブロッカー
 
-Codex Cloudの初回taskは、期待ブランチのGit参照をtask内で検証できず`BLOCKED`となった。
-HEADと期待SHAは一致している。追加Pushは承認済みで、ゲート修正版を再試験中。
+Codex Cloudの初回taskで判明したGit参照構成への不一致は修正済み。
+修正版の読取専用taskは`PASS`し、Cloud指示読込ゲートのブロッカーは解消した。
 
 Cloud上のiOS製品検証は未確認だが、ローカル開発の継続は可能。
 Xcode 15.2とiOS 26.6の組み合わせはApple公式の対応範囲外であり、今後も同じ結果を保証しない。
@@ -211,6 +212,6 @@ Xcode 15.2とiOS 26.6の組み合わせはApple公式の対応範囲外であり
 
 ## 次のアクション
 
-1. 開始点ゲート修正版をコミットして追加Pushし、同じ既存environmentで読取専用taskを再実行する
-2. Cloud taskがPASSした場合だけ、実測結果を記録して`Develop Folder`へ汎用化する
+1. Cloud taskの`PASS`結果をローカルコミットし、追加Pushは行わない
+2. `Develop Folder`へ案件非依存のCloudゲートを汎用化する
 3. Cloud作業後、承認ゲート2でFR-25の全設計書と`LIMITED`の未検証範囲についてユーザー承認を得る
