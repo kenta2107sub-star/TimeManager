@@ -6,10 +6,10 @@ CodexのEnvironment settingsへ入力する内容と、初回確認手順を記�
 ## 1. 状態
 
 - 手順作成済み
-- GitHubアクセス：未確認
-- environment：未作成
-- Cloud task：未実行
-- Cloud検証：未確認
+- GitHubアクセス：確認済み
+- environment：既存のTimeManager environmentを使用。設定変更なし
+- Cloud task：初回実測は`BLOCKED`
+- Cloud検証：未完了
 
 ## 2. 対象
 
@@ -18,10 +18,10 @@ CodexのEnvironment settingsへ入力する内容と、初回確認手順を記�
 | リポジトリ | `kenta2107sub-star/TimeManager` |
 | 既定ブランチ | `main` |
 | クローン時の基準コミット | `183402930a6ed9ade67436702ca7d4ecff8c08e5` |
-| Cloudで必要なコミット | `codex-cloud-instruction-guard`上のCloud指示ゲート設定コミット。現在は未Push |
+| Cloudで必要なコミット | `codex-cloud-instruction-guard`上の`bc3f5792f1baa79a26ac5387121e4f3f09ee5228`。Push済み |
 
-CloudはGitHub上のブランチまたはコミットをチェックアウトするため、
-この文書を含むコミットをPushするまでは初回smoke taskを実行しない。
+CloudはGitHub上のブランチまたはコミットをチェックアウトする。
+初回smoke taskでは上記コミットを選択し、実際のHEADが同じSHAであることを確認した。
 
 ## 3. ランタイム
 
@@ -170,9 +170,43 @@ Cloudの基本手順は[OpenAI公式のCodex cloud](https://learn.chatgpt.com/do
 environmentの実行順序とSecretsの扱いは
 [OpenAI公式のCloud environments](https://learn.chatgpt.com/docs/environments/cloud-environment)を参照する。
 
-## 12. 未確認事項と失敗時の切り分け
+## 12. 初回Cloud task実測結果
 
-- GitHubアクセスとenvironment保存は未実施
+2026-08-28に既存TimeManager environmentを変更せず、読取専用taskを実行した。
+
+- task：[`task_e_6a90466638bc832d9692844929b0abb1`](https://chatgpt.com/codex/cloud/tasks/task_e_6a90466638bc832d9692844929b0abb1)
+- UIで選択した開始ブランチ：`codex-cloud-instruction-guard`
+- 期待SHA・実際のHEAD：`bc3f5792f1baa79a26ac5387121e4f3f09ee5228`で一致
+- Cloud内の作業ブランチ：`work`
+- Git参照：`refs/heads/work`だけが存在
+- 判定：`BLOCKED`
+
+必須5文書の読込、現在フェーズの特定、Phase 6だけの参照、HEADと期待SHAの一致は成功した。
+一方、Cloud checkoutには`refs/remotes/origin/codex-cloud-instruction-guard`と
+`refs/heads/codex-cloud-instruction-guard`が存在しなかった。
+
+現行テンプレートは期待ブランチのGit参照が取得できない場合も停止条件としているため、
+taskはその条件に従い、ランタイム、構造、最終Git差分の確認前に停止した。
+ファイル変更、コミット、Push、PR、外部接続、environment変更は行われていない。
+
+根本原因は、Cloudが元ブランチのGit参照をtask内へ保持する前提を
+開始点ゲートへ組み込んだことにある。実測では正確な開始コミットをHEADへ配置したうえで、
+Cloud用の`work`ブランチだけを作成していた。
+
+再試験では次の判定へ修正する。
+
+1. 実装・修正taskは期待ブランチと40桁SHAを引き続き必須とする
+2. 実際のHEADと期待SHAが不一致なら即停止する
+3. 期待ブランチのGit参照が存在する場合は、期待SHAとの一致も検証する
+4. Git参照が存在せず、HEADと期待SHAが一致する場合は、参照不在を記録して継続する
+5. 読取専用taskでSHAを省略し、期待ブランチの参照も検証できない場合は停止する
+
+この修正には同ブランチへの追加Pushが必要である。
+初回Pushの一回限り許可は使用済みのため、新たな承認を得るまで修正・再試験へ進まない。
+
+## 13. 未確認事項と失敗時の切り分け
+
+- environmentの設定内容は変更・再保存していない
 - Cloud上の実測OSとツールバージョンは未確認
 - `xcodebuild`、iOS Simulator、XCTestはCloud未確認
 - Swiftが存在しても、ローカルXcodeのSwiftツールチェーンと同一とは扱わない
