@@ -230,6 +230,7 @@ final class ScreenTimeService: ObservableObject {
     /// 不具合が発生していた。同じ日（activeDateKey）に対しては1回だけ、全枠分をまとめて
     /// 登録するようにする
     private func applyTodayAllowances() async {
+        cleanupStaleFrameMonitoring()
         guard authorizationStatus == .approved else { return }
         guard settings.monitoringRegisteredDateKey != settings.activeDateKey else { return }
 
@@ -247,6 +248,23 @@ final class ScreenTimeService: ObservableObject {
 
         settings.monitoringRegisteredDateKey = settings.activeDateKey
         settings.saveToAppGroup()
+    }
+
+    /// FR-25の監視と合わせて20件上限を圧迫しないよう、FR-22のactiveから
+    /// 削除済みの旧ActivityとStoreだけを停止・解除する。
+    private func cleanupStaleFrameMonitoring() {
+        let expectedNames = Set(settings.active.map { DeviceActivityName.forFrame($0.id) })
+        let staleNames = deviceActivityCenter.activities.filter {
+            $0.rawValue.hasPrefix("appLockFrame_") && !expectedNames.contains($0)
+        }
+        guard !staleNames.isEmpty else { return }
+
+        deviceActivityCenter.stopMonitoring(staleNames)
+        for activity in staleNames {
+            guard let frameID = activity.frameId else { continue }
+            let store = ManagedSettingsStore(named: .forFrame(frameID))
+            store.clearAllSettings()
+        }
     }
 
     /// 枠1件ぶんの監視登録（2026-08-07新設。旧`applyTodayAllowances()`内のループ本体を切り出し、

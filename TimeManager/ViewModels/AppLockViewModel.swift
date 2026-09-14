@@ -4,7 +4,7 @@ import FamilyControls
 
 /// 枠カードに翌日反映待ちバッジを表示するための種別（2026-08-07新設）。
 /// `AppLockViewModel.pendingChange(for:)`が算出し、`AppLockFrameInfoCard`が表示に使う
-enum PendingFrameChange {
+enum PendingFrameChange: Equatable {
     /// draft側の内容がactiveと異なる（編集済み・翌日反映予定）
     case edited
     /// draft側にこの枠が存在しない（削除済み・翌日削除予定）
@@ -22,19 +22,39 @@ enum PendingFrameChange {
 /// （basic_design.md SCR-12参照）。
 @MainActor
 final class AppLockViewModel: ObservableObject {
-    private let screenTimeService: ScreenTimeService
+    enum LockTab: Hashable {
+        case usageLimit
+        case scheduledLock
+    }
 
-    init(screenTimeService: ScreenTimeService = .shared) {
+    private let screenTimeService: ScreenTimeService
+    private let scheduledLockService: ScheduledLockService
+
+    init(
+        screenTimeService: ScreenTimeService = .shared,
+        scheduledLockService: ScheduledLockService = .shared
+    ) {
         self.screenTimeService = screenTimeService
+        self.scheduledLockService = scheduledLockService
         screenTimeService.$authorizationStatus.assign(to: &$authorizationStatus)
         screenTimeService.$settings.assign(to: &$settings)
         screenTimeService.$yesterdayDelayBreakdownByFrameId.assign(to: &$yesterdayDelayBreakdownByFrameId)
+        scheduledLockService.$settings.assign(to: &$scheduledLockSettings)
+        scheduledLockService.$registrationError.assign(to: &$scheduledLockRegistrationError)
+        scheduledLockService.$validationError.assign(to: &$scheduledLockValidationError)
     }
 
     @Published private(set) var authorizationStatus: AuthorizationStatus = .notDetermined
     @Published private(set) var settings: ScreenTimeSettings = .default
     /// SCR-12の各枠カードが表示する前日の遅れ内訳（2026-08-05：単一配列から辞書に変更）
     @Published private(set) var yesterdayDelayBreakdownByFrameId: [UUID: [DelayBreakdownItem]] = [:]
+    @Published var selectedTab: LockTab = .usageLimit
+    @Published private(set) var scheduledLockSettings: ScheduledLockSettings = .default
+    @Published var scheduledLockEditingFrame: ScheduledLockFrame?
+    @Published var isScheduledLockEditorPresented = false
+    @Published var isScheduledLockPickerPresented = false
+    @Published private(set) var scheduledLockRegistrationError: ScheduledLockRegistrationError?
+    @Published private(set) var scheduledLockValidationError: ScheduledLockValidationError?
     /// 「枠を追加/編集」モーダルの表示制御・編集対象。nilなら非表示（2026-08-05新設）
     @Published var editingFrame: AppLockFrame?
     /// 「枠を追加」モーダルを開いた直後、まだモードを選んでいない状態（2026-08-05新設）
@@ -53,6 +73,15 @@ final class AppLockViewModel: ObservableObject {
     var draftFrames: [AppLockFrame] { settings.draft }
     /// 「＋ 枠を追加」ボタンの表示可否（ERR-18：10件到達で非表示。2026-08-05新設）
     var canAddFrame: Bool { settings.draft.count < 10 }
+    var scheduledLockActiveFrames: [ScheduledLockFrame] { scheduledLockSettings.active }
+    var scheduledLockDraftFrames: [ScheduledLockFrame] { scheduledLockSettings.draft }
+    var canAddScheduledLockFrame: Bool {
+        scheduledLockSettings.active.count < ScheduledLockFrame.maximumCount
+            && scheduledLockSettings.draft.count < ScheduledLockFrame.maximumCount
+    }
+    var canConfirmScheduledLockFrame: Bool {
+        scheduledLockEditingFrame?.validationError == nil
+    }
 
     /// この枠カードに翌日反映待ちの変更があるかどうか（2026-08-07新設）。draft側の同idの枠と
     /// 比較する：draftに存在しなければ削除待ち、内容が異なれば編集待ち。カードに表示するバッジ
@@ -176,5 +205,75 @@ final class AppLockViewModel: ObservableObject {
         editingFrame = nil
         isSelectingModeForNewFrame = false
         hasDuplicateSelectionError = false
+    }
+
+    func scheduledLockPendingChange(for activeFrame: ScheduledLockFrame) -> PendingFrameChange? {
+        guard let draftFrame = scheduledLockDraftFrames.first(where: { $0.id == activeFrame.id }) else {
+            return .pendingDeletion
+        }
+        return draftFrame == activeFrame ? nil : .edited
+    }
+
+    func beginAddingScheduledLockFrame() {
+        scheduledLockEditingFrame = .makeNew()
+        isScheduledLockEditorPresented = true
+    }
+
+    func beginEditingScheduledLockFrame(_ activeFrame: ScheduledLockFrame) {
+        scheduledLockEditingFrame = scheduledLockDraftFrames.first(where: { $0.id == activeFrame.id })
+            ?? activeFrame
+        isScheduledLockEditorPresented = true
+    }
+
+    func changeScheduledLockSelection(_ selection: FamilyActivitySelection) {
+        scheduledLockEditingFrame?.restrictedSelection = selection
+    }
+
+    func changeScheduledLockStartTime(_ value: String) {
+        scheduledLockEditingFrame?.startTime = value
+    }
+
+    func changeScheduledLockEndTime(_ value: String) {
+        scheduledLockEditingFrame?.endTime = value
+    }
+
+    func changeScheduledLockWeekdays(_ weekdays: Set<Weekday>) {
+        scheduledLockEditingFrame?.activeWeekdays = weekdays
+    }
+
+    func confirmScheduledLockFrame() async {
+        guard canConfirmScheduledLockFrame, let frame = scheduledLockEditingFrame else { return }
+        let isNew = !scheduledLockSettings.active.contains(where: { $0.id == frame.id })
+            && !scheduledLockSettings.draft.contains(where: { $0.id == frame.id })
+        if isNew {
+            guard await scheduledLockService.add(frame) else { return }
+        } else {
+            do {
+                try scheduledLockService.updateDraft(frame)
+            } catch {
+                return
+            }
+        }
+        closeScheduledLockEditor()
+    }
+
+    func deleteScheduledLockEditingFrame() {
+        guard let frame = scheduledLockEditingFrame else { return }
+        do {
+            try scheduledLockService.deleteDraft(id: frame.id)
+            closeScheduledLockEditor()
+        } catch {
+            return
+        }
+    }
+
+    func closeScheduledLockEditor() {
+        scheduledLockEditingFrame = nil
+        isScheduledLockEditorPresented = false
+        isScheduledLockPickerPresented = false
+    }
+
+    func clearScheduledLockRegistrationError() {
+        scheduledLockService.clearRegistrationError()
     }
 }

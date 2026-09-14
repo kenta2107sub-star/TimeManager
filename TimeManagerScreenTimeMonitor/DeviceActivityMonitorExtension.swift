@@ -1,5 +1,6 @@
 import DeviceActivity
 import FamilyControls
+import Foundation
 import ManagedSettings
 
 /// `DeviceActivityMonitor`のサブクラス。OSからしきい値到達時に呼び出される
@@ -29,8 +30,37 @@ final class DeviceActivityMonitorExtension: DeviceActivityMonitor {
     /// 本メソッドは日をまたぐたびに枠の数だけ個別に呼ばれ、結果として全枠分のシールドが解除される
     override func intervalDidStart(for activity: DeviceActivityName) {
         super.intervalDidStart(for: activity)
+        if let scheduledFrameID = ScheduledLockFrame.id(from: activity) {
+            handleScheduledLockStart(frameID: scheduledFrameID)
+            return
+        }
         guard let frameId = activity.frameId else { return }
         removeShield(storeName: .forFrame(frameId))
+    }
+
+    /// FR-25：時間帯の終了時は、曜日にかかわらず発火元の名前付きStoreだけを解除する。
+    override func intervalDidEnd(for activity: DeviceActivityName) {
+        super.intervalDidEnd(for: activity)
+        guard let frameID = ScheduledLockFrame.id(from: activity) else { return }
+        removeShield(
+            storeName: ManagedSettingsStore.Name(
+                ScheduledLockFrame.activityPrefix + frameID.uuidString
+            )
+        )
+    }
+
+    private func handleScheduledLockStart(frameID: UUID) {
+        let storeName = ManagedSettingsStore.Name(
+            ScheduledLockFrame.activityPrefix + frameID.uuidString
+        )
+        let settings = AppGroupScheduledLockSettingsStore().load()
+        guard let frame = settings.active.first(where: { $0.id == frameID }),
+              shouldShield(frame: frame, now: Date(), calendar: .current)
+        else {
+            removeShield(storeName: storeName)
+            return
+        }
+        applyShield(for: frame.restrictedSelection, storeName: storeName)
     }
 
     private func applyShield(for selection: FamilyActivitySelection, storeName: ManagedSettingsStore.Name) {
@@ -41,8 +71,6 @@ final class DeviceActivityMonitorExtension: DeviceActivityMonitor {
     }
 
     private func removeShield(storeName: ManagedSettingsStore.Name) {
-        let store = ManagedSettingsStore(named: storeName)
-        store.shield.applications = nil
-        store.shield.applicationCategories = nil
+        ManagedSettingsStore(named: storeName).clearAllSettings()
     }
 }

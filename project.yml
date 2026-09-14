@@ -68,6 +68,8 @@ targets:
         excludes:
           - Info.plist
       - path: TimeManager/Models
+        excludes:
+          - ScheduledLockSettings.swift
       - path: TimeManager/Resources/MockData.swift
       - path: TimeManager/Resources/DesignTokens.swift
       - path: TimeManager/Views/Components/InkComponents.swift
@@ -91,6 +93,7 @@ targets:
         excludes:
           - Info.plist
       - path: TimeManager/Models/ScreenTimeSettings.swift
+      - path: TimeManager/Models/ScheduledLockSettings.swift
       # 2026-08-08：AppLockFrame.activeWeekdaysがWeekday型を参照するため追加（Weekday.swift参照）
       - path: TimeManager/Models/Weekday.swift
     settings:

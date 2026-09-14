@@ -43,6 +43,9 @@ struct AppLockView: View {
             .sheet(isPresented: isPresentingFrameEditSheet) {
                 AppLockFrameEditSheet(viewModel: viewModel)
             }
+            .sheet(isPresented: $viewModel.isScheduledLockEditorPresented) {
+                ScheduledLockFrameEditSheet(viewModel: viewModel)
+            }
     }
 
     @ViewBuilder
@@ -110,10 +113,85 @@ struct AppLockView: View {
     // MARK: - 通常表示（approved。枠一覧＋追加ボタン）
 
     private var approvedView: some View {
+        VStack(spacing: 0) {
+            Picker("ロックの種類", selection: $viewModel.selectedTab) {
+                Text("利用上限").tag(AppLockViewModel.LockTab.usageLimit)
+                Text("時間帯ロック").tag(AppLockViewModel.LockTab.scheduledLock)
+            }
+            .pickerStyle(.segmented)
+            .padding(.horizontal, 16)
+            .padding(.vertical, 12)
+
+            switch viewModel.selectedTab {
+            case .usageLimit:
+                List {
+                    frameListSection
+                    if viewModel.canAddFrame {
+                        addFrameSection
+                    }
+                }
+                .scrollContentBackground(.hidden)
+            case .scheduledLock:
+                scheduledLockList
+            }
+        }
+    }
+
+    private var scheduledLockList: some View {
         List {
-            frameListSection
-            if viewModel.canAddFrame {
-                addFrameSection
+            if let error = viewModel.scheduledLockRegistrationError {
+                Section {
+                    HStack(alignment: .top, spacing: 12) {
+                        Text(error.message)
+                            .font(.appFont(.footnote, weight: .regular))
+                            .foregroundStyle(Color.appDestructive)
+                        Spacer()
+                        Button {
+                            viewModel.clearScheduledLockRegistrationError()
+                        } label: {
+                            Image(systemName: "xmark.circle.fill")
+                                .foregroundStyle(Color.appInkMuted)
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+                .listRowBackground(Color.appDestructive.opacity(0.08))
+            }
+
+            Section("現在有効な枠") {
+                if viewModel.scheduledLockActiveFrames.isEmpty {
+                    Text("時間帯ロックはまだありません")
+                        .font(.appFont(.footnote, weight: .regular))
+                        .foregroundStyle(Color.appInkMuted)
+                } else {
+                    ForEach(viewModel.scheduledLockActiveFrames) { frame in
+                        ScheduledLockFrameCard(
+                            frame: frame,
+                            pendingChange: viewModel.scheduledLockPendingChange(for: frame)
+                        ) {
+                            viewModel.beginEditingScheduledLockFrame(frame)
+                        }
+                    }
+                }
+            }
+            .listRowBackground(Color.appCard)
+
+            if viewModel.canAddScheduledLockFrame {
+                Section {
+                    Button {
+                        Haptics.impact(.light)
+                        viewModel.beginAddingScheduledLockFrame()
+                    } label: {
+                        HStack {
+                            Spacer()
+                            Label("枠を追加", systemImage: "plus.circle.fill")
+                                .font(.appFont(.body, weight: .bold))
+                                .foregroundStyle(Color.appLeafText)
+                            Spacer()
+                        }
+                    }
+                }
+                .listRowBackground(Color.appCard)
             }
         }
         .scrollContentBackground(.hidden)
@@ -875,6 +953,236 @@ private struct AppLockFrameEditSheet: View {
             get: { viewModel.editingFrame?.activeWeekdays ?? Set(Weekday.allCases) },
             set: { viewModel.changeEditingWeekdays($0) }
         )
+    }
+}
+
+// MARK: - FR-25 時間帯ロック
+
+private struct ScheduledLockFrameCard: View {
+    let frame: ScheduledLockFrame
+    let pendingChange: PendingFrameChange?
+    let onTap: () -> Void
+
+    var body: some View {
+        Button(action: onTap) {
+            VStack(alignment: .leading, spacing: 10) {
+                HStack {
+                    Text("\(frame.startTime) 〜 \(frame.endTime)")
+                        .font(.appFont(.title3, weight: .bold).monospacedDigit())
+                        .foregroundStyle(Color.appInk)
+                    Spacer()
+                    if let pendingChange {
+                        Text(pendingChange == .pendingDeletion ? "翌日削除予定" : "翌日反映予定")
+                            .font(.appFont(.caption2, weight: .bold))
+                            .foregroundStyle(Color.appDuskText)
+                            .padding(.horizontal, 8)
+                            .padding(.vertical, 4)
+                            .background(Capsule().fill(Color.appDuskText.opacity(0.14)))
+                    }
+                }
+
+                Text(weekdayText)
+                    .font(.appFont(.footnote, weight: .regular))
+                    .foregroundStyle(Color.appInkMuted)
+                SelectedAppsIconRow(selection: frame.restrictedSelection)
+            }
+            .padding(.vertical, 4)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+    }
+
+    private var weekdayText: String {
+        Weekday.allCases
+            .filter { frame.activeWeekdays.contains($0) }
+            .map(\.shortLabel)
+            .joined(separator: " ")
+    }
+}
+
+private struct ScheduledLockFrameEditSheet: View {
+    @ObservedObject var viewModel: AppLockViewModel
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                if let frame = viewModel.scheduledLockEditingFrame {
+                    targetSection(frame)
+                    timeSection(frame)
+                    weekdaySection(frame)
+
+                    if let error = viewModel.scheduledLockRegistrationError {
+                        Section {
+                            Text(error.message)
+                                .font(.appFont(.caption, weight: .regular))
+                                .foregroundStyle(Color.appDestructive)
+                        }
+                        .listRowBackground(Color.appDestructive.opacity(0.08))
+                    }
+
+                    if let error = viewModel.scheduledLockValidationError,
+                       frame.validationError == nil {
+                        Section {
+                            Text(error.message)
+                                .font(.appFont(.caption, weight: .regular))
+                                .foregroundStyle(Color.appDestructive)
+                        }
+                        .listRowBackground(Color.appDestructive.opacity(0.08))
+                    }
+
+                    if isExisting(frame) {
+                        Section {
+                            Button("この枠を削除", role: .destructive) {
+                                viewModel.deleteScheduledLockEditingFrame()
+                            }
+                        }
+                        .listRowBackground(Color.appCard)
+                    }
+
+                    Section {
+                    } footer: {
+                        Text(isExisting(frame) ? "変更・削除は翌日の初回起動時に反映されます" : "新規追加は登録成功後に今すぐ反映されます")
+                            .font(.appFont(.caption2, weight: .regular))
+                            .foregroundStyle(Color.appInkMuted)
+                    }
+                }
+            }
+            .scrollContentBackground(.hidden)
+            .background(Color.appPaper.ignoresSafeArea())
+            .navigationTitle(isNew ? "時間帯ロック枠を追加" : "時間帯ロック枠を編集")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("キャンセル") { viewModel.closeScheduledLockEditor() }
+                        .foregroundStyle(Color.appInkMuted)
+                }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("確定") {
+                        Task { await viewModel.confirmScheduledLockFrame() }
+                    }
+                    .foregroundStyle(Color.appLeafText)
+                    .disabled(!viewModel.canConfirmScheduledLockFrame)
+                }
+            }
+            .familyActivityPicker(
+                isPresented: $viewModel.isScheduledLockPickerPresented,
+                selection: selectionBinding
+            )
+        }
+    }
+
+    private func targetSection(_ frame: ScheduledLockFrame) -> some View {
+        Section("対象アプリ・カテゴリ") {
+            Button {
+                viewModel.isScheduledLockPickerPresented = true
+            } label: {
+                HStack {
+                    Text("対象アプリを選択")
+                        .foregroundStyle(Color.appInk)
+                    Spacer()
+                    Text("\(selectionCount(frame))件")
+                        .foregroundStyle(Color.appInkMuted)
+                }
+            }
+            SelectedAppsIconRow(selection: frame.restrictedSelection)
+            if frame.validationError == .missingTargets {
+                validationText(ScheduledLockValidationError.missingTargets.message)
+            }
+        }
+        .listRowBackground(Color.appCard)
+    }
+
+    private func timeSection(_ frame: ScheduledLockFrame) -> some View {
+        Section("時間帯") {
+            DatePicker("開始時刻", selection: startTimeBinding, displayedComponents: .hourAndMinute)
+            DatePicker("終了時刻", selection: endTimeBinding, displayedComponents: .hourAndMinute)
+            if frame.validationError == .invalidInterval {
+                validationText(ScheduledLockValidationError.invalidInterval.message)
+            }
+        }
+        .listRowBackground(Color.appCard)
+    }
+
+    private func weekdaySection(_ frame: ScheduledLockFrame) -> some View {
+        Section("対象曜日") {
+            WeekdaySelector(selectedDays: weekdayBinding)
+                .padding(.vertical, 4)
+            if frame.validationError == .missingWeekdays {
+                validationText(ScheduledLockValidationError.missingWeekdays.message)
+            }
+        }
+        .listRowBackground(Color.appCard)
+    }
+
+    private func validationText(_ message: String) -> some View {
+        Text(message)
+            .font(.appFont(.caption, weight: .regular))
+            .foregroundStyle(Color.appDestructive)
+    }
+
+    private var isNew: Bool {
+        guard let frame = viewModel.scheduledLockEditingFrame else { return true }
+        return !isExisting(frame)
+    }
+
+    private func isExisting(_ frame: ScheduledLockFrame) -> Bool {
+        viewModel.scheduledLockActiveFrames.contains { $0.id == frame.id }
+            || viewModel.scheduledLockDraftFrames.contains { $0.id == frame.id }
+    }
+
+    private func selectionCount(_ frame: ScheduledLockFrame) -> Int {
+        frame.restrictedSelection.applicationTokens.count
+            + frame.restrictedSelection.categoryTokens.count
+    }
+
+    private var selectionBinding: Binding<FamilyActivitySelection> {
+        Binding(
+            get: { viewModel.scheduledLockEditingFrame?.restrictedSelection ?? FamilyActivitySelection() },
+            set: { viewModel.changeScheduledLockSelection($0) }
+        )
+    }
+
+    private var weekdayBinding: Binding<Set<Weekday>> {
+        Binding(
+            get: { viewModel.scheduledLockEditingFrame?.activeWeekdays ?? Set(Weekday.allCases) },
+            set: { viewModel.changeScheduledLockWeekdays($0) }
+        )
+    }
+
+    private var startTimeBinding: Binding<Date> {
+        timeBinding(
+            value: viewModel.scheduledLockEditingFrame?.startTime ?? "22:00",
+            update: viewModel.changeScheduledLockStartTime
+        )
+    }
+
+    private var endTimeBinding: Binding<Date> {
+        timeBinding(
+            value: viewModel.scheduledLockEditingFrame?.endTime ?? "07:00",
+            update: viewModel.changeScheduledLockEndTime
+        )
+    }
+
+    private func timeBinding(value: String, update: @escaping (String) -> Void) -> Binding<Date> {
+        Binding(
+            get: { date(from: value) },
+            set: { update(timeString(from: $0)) }
+        )
+    }
+
+    private func date(from value: String) -> Date {
+        let time = ScheduledLockTime(hhmm: value) ?? ScheduledLockTime(hhmm: "00:00")!
+        return Calendar.current.date(
+            bySettingHour: time.hour,
+            minute: time.minute,
+            second: 0,
+            of: Date()
+        ) ?? Date()
+    }
+
+    private func timeString(from date: Date) -> String {
+        let components = Calendar.current.dateComponents([.hour, .minute], from: date)
+        return String(format: "%02d:%02d", components.hour ?? 0, components.minute ?? 0)
     }
 }
 

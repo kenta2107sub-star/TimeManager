@@ -13,6 +13,29 @@ import XCTest
 /// 削除し、他のテストや実行順序に影響しないようにしている
 final class RecordTests: XCTestCase {
 
+    private let delayCalculationModeKeys = [
+        DelayCalculationMode.activeKey,
+        DelayCalculationMode.draftKey,
+        DelayCalculationMode.activeDateKeyKey
+    ]
+    private var originalDelayCalculationModeValues: [String: Any] = [:]
+
+    override func setUp() {
+        super.setUp()
+        originalDelayCalculationModeValues = delayCalculationModeKeys.reduce(into: [:]) { values, key in
+            values[key] = UserDefaults.standard.object(forKey: key)
+        }
+    }
+
+    override func tearDown() {
+        resetDelayCalculationModeUserDefaults()
+        for (key, value) in originalDelayCalculationModeValues {
+            UserDefaults.standard.set(value, forKey: key)
+        }
+        originalDelayCalculationModeValues.removeAll()
+        super.tearDown()
+    }
+
     /// テスト全体で固定タイムゾーンのCalendarを使う（実行環境のタイムゾーンに依存させないため）
     private let calendar: Calendar = {
         var calendar = Calendar(identifier: .gregorian)

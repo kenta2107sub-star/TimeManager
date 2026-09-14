@@ -71,6 +71,11 @@ struct RootView: View {
             await ScreenTimeService.shared.refreshAuthorizationStatusIfNeeded()
         }
 
+        // FR-25：日付・タイムゾーン・監視差分を照合し、現在時刻のロック状態を補正する。
+        Task {
+            await ScheduledLockService.shared.reconcileOnForeground()
+        }
+
         // FR-13（2026-07-30追加。ユーザー承認済み）：Live Activityの開始・更新・終了は
         // プッシュ通知等のサーバー基盤がないため、アプリ実行中（フォアグラウンド復帰時）にしか
         // 正確な検知ができない。バックグラウンドで見逃した分の追いつき処理をここで行う
