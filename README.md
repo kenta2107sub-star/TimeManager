@@ -21,7 +21,7 @@
 
 TimeManagerは、「自分で決めた生活習慣を守れない」という開発者自身の悩みから作ったiOSアプリです。
 
-1日の予定を登録すると、開始前のリマインド、事前通知、未実施時のフォローアップ通知が届きます。ロック画面ではLive Activityで残り時間を確認できます。実施の開始と終了も記録でき、遅れた分だけ翌日のアプリ利用時間をScreen Time APIで制限する「アプリロック」も使えます。
+1日の予定を登録すると、開始前のリマインド、事前通知、未実施時のフォローアップ通知が届きます。日付だけで残すプライベート予定は、ホームの専用カードとカレンダーで確認できます。ロック画面ではLive Activityで残り時間を確認でき、実施の開始と終了も記録できます。遅れた分だけ翌日のアプリ利用時間をScreen Time APIで制限する「アプリロック」も使えます。
 
 現在はPhase 1（MVP）を実装し、個人利用で試している段階です。Gemini APIを使うAI機能は、開発環境の制約により保留しています。サーバーは置かず、iOSアプリからFirebaseへ直接アクセスする構成です。
 
@@ -30,7 +30,8 @@ TimeManagerは、「自分で決めた生活習慣を守れない」という開
 ## 機能
 
 - **タイムスケジュール管理**：時刻、繰り返し（毎日／曜日指定／単発）、カテゴリを指定した予定の登録・編集・削除
-- **カレンダー表示**：月表示と日表示を切り替えられるカレンダーと、予定フィルター
+- **プライベート予定**：タイトル、日付、任意メモを登録。時刻は保存せず、ホームの専用カードで今日の予定、なければ次の1件を確認
+- **カレンダー表示**：月表示と日表示、4種類の予定フィルター、日本の祝日名と休日・日曜の赤字表示。祝日データは1955〜2027年分を同梱し、以後はCSVの更新が必要
 - **3段階の通知**：開始時刻のリマインド、「守るべき時刻」の事前通知（分前を複数指定可）、未実施時のフォローアップ通知
 - **実施記録（開始・終了の2段階）**：スタート/ストップで実際の開始・終了時刻を記録し、予定との差を自動で計算
 - **Live Activity常時表示**：ロック画面とDynamic Islandに残り時間を表示し、その場でスタート/ストップも可能
@@ -43,6 +44,52 @@ TimeManagerは、「自分で決めた生活習慣を守れない」という開
 - **Sign in with Apple**：パスワードレスのログインと初回オンボーディング
 
 > 時間帯指定ロックは製品コードまで実装済みです。HKで開始・終了、即時追加、編集・削除の翌日反映、アプリ終了中、日跨ぎ、重複Store、権限取消後の復旧を確認しました。HK上のXCTestは全124件・失敗0件で完走しています。ただし、Xcode 15.2とiOS 26.6の組み合わせは公式対応外のため、検証結果は`LIMITED`です。
+
+> プライベート予定と祝日表示は、Firebase非接続の純粋ロジック15件、隔離Firestore Emulatorでの認可15件、XCTest全133件（`PrivateEventTests` 9件を含む）がPASSしています。実機ではユーザー本人の目視報告で、ホームの当日2件とメモ、登録、意図した初回保存失敗後の入力保持と再保存、名前・メモ・日付編集、時刻欄なし、4フィルター（4/1/1/2）、空カレンダー、編集取消・削除確認取消・削除、当日0件時の近い将来1件、全件削除後の追加CTAと取消、通常予定2件の保持を確認しました。
+>
+> 2026年10月27日、承認済みの余白調整版を実機画像とユーザー回答「問題ない」で確認しました。日付→祝日2pt、祝日→私用追加8pt、非祝日4pt、上寄せした44pt以上の私用追加領域を維持しています。続く配色修正はライト`#6C496F`／ダーク`#D3A7D8`、淡色面上のアイコンは固定濃紫とし、隔離fixtureのビルド（199.185秒・終了0）と再接続後のUSB更新（11.609秒・終了0）が成功しました。署名・資材・ソースと成果物のhash確認もPASSです。
+>
+> 新配色は、ホームの私用見出し・追加・アイコン、カレンダーの2026年10月12日の私用追加→入力画面→取消を両テーマで確認する案内に対し、ユーザーが「両テーマ問題なし」と回答しました。これはユーザーの実機操作報告で、新しい実機画像や自動色測定による確認ではありません。合意済みFR-26試験範囲は`PASS`、正式コード再レビューは未解決の必須・推奨・任意いずれも0件、Codex Security PluginのFR-26差分25ファイルと直接の支援経路の監査はcoverage complete・検出0件・deferred 0件です。全リポジトリの監査を意味しません。
+>
+> 本番Firestoreの現行ルールは10月27日に読み取り、`privateEvents`の許可が含まれていないことを確認しました。必要差分は本人限定の許可3行だけで、既存の予定・カテゴリ・記録・例外ルールに変更はありません。反映は未承認・未実施で、本番書込み0件・予定データへのアクセスなしです。fixtureの右の緑＋は配置と44×44pt以上の領域のみ確認し、通常予定追加は無効にしています。XCTestホストはFirebaseを構成しますが、私用CRUDは注入先を使います。実SDKエラー文の内容、Runner・SDK・署名問題の内部原因は未確認のままです。FR-26の実装・関連設計・検証結果は同じローカルコミットにまとめ、FR-25の`LIMITED`とPhase 7全体の保留は維持します。証拠：`.codex/eval/results/fr26-dark-purple-device-2026-10-27/`、`.codex/eval/results/fr26-production-rules-read-2026-10-27/result.json`。
+
+以下は2026年10月15〜26日の検証履歴です。記録内の未完了・BLOCKEDは当時の状態で、FR-26の現在値は上記を正とします。
+
+> 別Bundle ID・メモリ内データの隔離fixtureは、製品と同じ画面・ViewModel・サービスを参照します。generic Simulator向け`build-for-testing`は10月15日に665.271秒、テスト続行停止の1行を追加した10月16日の増分ビルドは124.111秒で、いずれも終了0でした。Simulator SDK 17.2向けアプリ・Runner・テストバンドルのx86_64／arm64成果物を確認し、依存13件のlockfileと製品コードの前後一致、Firebase iOS SDK 11.9.0の固定も確認しています。ビルドのPASSはUI操作の成功を意味しません。
+>
+> 10月24日、Runnerを使わない実機手動検証へ切り替えました。Firebase非接続・別Bundle ID・メモリ内データのfixtureを実機向けに274.021秒でビルドし、署名、arm64、iOS向けバイナリ、埋め込みプロファイルと端末条件の一致を確認しました。Apple Developer Portalの変更、本番Firebaseへの接続、製品コードなど68件の変更はありません。
+>
+> 同fixtureの導入は10月24日に端末未検出で1回失敗しました。自動起動はしておらず、実機での主要UI操作は未確認です。Runnerの原因は未解決のまま調査を止め、実機手動検証へ切り替えています。
+>
+> 10月26日、ユーザーによるロック解除後も署名再検証、arm64・iOS向けバイナリ、端末適合はPASSで、導入を1回試行しました。端末へのトンネル接続はでき、端末ロックによる拒否は解消しましたが、開発用イメージのマウントが`Could not support development`で失敗し、内部原因は未確定です。
+>
+> Wi-Fi接続時の通常usbmux列挙では端末を検出できず、Lockdown・TLS・InstallationProxyの照会や導入は実施できませんでした。その後、USB接続で既存のペアリングを使ってLockdownとInstallationProxyへ接続し、署名済みfixtureを1回・7.914秒・終了0で導入、進捗100%と対象Bundleの導入済みを確認しました。
+>
+> ユーザーの祝日確認でfixtureにCSVが含まれていないことが分かり、fixtureだけのリソース設定を修正しました。製品コードと祝日CSVは不変のまま、増分ビルド（287.028秒・終了0）とUSBでの再導入（9.662秒・終了0）を確認しています。
+>
+> 祝日名の画像確認、主要UIの総合PASS、正式レビュー、セキュリティ確認、FR-26コミット、本番反映は未完了です（証拠：`.codex/eval/results/fr26-fixture-holiday-resource-fix-2026-10-26/resource-verification.json`）。
+>
+> 10月16日の事前確認では端末一覧の取得が30秒でタイムアウトし、UIテストは開始していません。同条件の照会は繰り返していません。10月19日の初回確認も、キャッシュ上はBootedでもRuntimeRootと端末のlaunchdがなく、起動操作をせずBLOCKEDとしました。その後、登録済みのiOS 17.2 runtimeのDMG（約7.35 GB）が残り、自動・読取専用の設定であることを確認しました。最初は未マウントでしたが、helpの読取を挟んで元のRuntimeRootが再出現し、マウントを確認しました。helpが唯一の原因かは未確定で、手動マウント・復元・ダウンロードは行っていません。
+>
+> 同日、対象Simulatorのbootは3.304秒で終了0、bootstatusは163.952秒で終了0・Finishedとなり、端末のlaunchdとSpringBoard画像を確認しました。画像は親担当も目視し、21:43:53 JSTに端末の準備完了と判定しています。既存TimeManagerデモの`simctl launch`は再実行していません。以前のデモ起動タイムアウトやアクセシビリティ階層取得待ちの原因が解消したとは判定していません。
+>
+> その後、専用UIケースの`xcodebuild`を対象SimulatorのUUID指定で1回開始しましたが、ログにはmacOSでの起動試行とLaunchServices error -10661が記録されました。Runnerとケースの開始は観測されておらず、対象外の起動試行を受けて外側の実行範囲から当該プロセスにTERM、続いてKILLを送信しました。`test.result.json`ではnative終了値は`-15`、実行時間は499.218秒、終了は21:53:35 JSTです。内部記録の`signals`が空、`stopReason`が`null`であっても、外側の停止記録を否定するものではありません。主要UIの判定はBLOCKEDのままで、実行先が異なった原因は調査中です。
+>
+> 10月19日の成果物とmanifestの診断では異常を確認できず、`xctestrun`だけの経路でSimulator SDKを明示していないことは候補にとどまっています。根本原因は未確定です。10月21日のプロセス観測は`libproc`でUID 501に限定し、604件を0.310秒で全件取得しました。現在のProを確認し、同じユーザー内では既知の競合を検出しませんでした。全PIDを調べた先行観測では232件がEPERMで、後のUID 501限定観測とは時刻も異なるため、その所有者や全ユーザーの非競合は確定していません。全件`ps`は繰り返さず、10月21日の`ps`停止の原因も未確定です。
+>
+> 前日のSDK指定dry-runはモデル利用上限により開始できず、結果ディレクトリも作成されませんでした。10月22日に再開し、既存Proをboot 1回（PID 3350・3.516秒・終了0）、`-b`なしのbootstatus 1回（PID 3365・112.827秒・終了0・Finished）で準備しました。起動後のUID 501観測はPID 3630・4.182秒・終了0で504件を全件取得し、対象UUIDを持つlaunchd（PID 3363）とservice（PID 3320）、SpringBoard画像（PID 4072・40.497秒・終了0）を確認しました。親担当も当日の画像を実見し、ready=trueと判定しています。
+>
+> 準備診断helperはBSD nameの切り詰めによりserviceを見落としていました。初期のBLOCKED証拠を残したまま完全実行pathで識別するよう修正し、保存済みJSONを使う回帰テストは2件FAILから2件PASSへ変わりました。boot、bootstatus、観測は再実行していません。
+>
+> SDKを明示したdry-runは1回だけ実行し、PID 4531・26.152秒・終了0、stderr 0 bytesでした。stdoutには`SDKROOT=iphonesimulator17.2`と`Skipping test action with -dry-run.`が出力されましたが、実際にProが選ばれた証拠、SDK省略が先のmacOS選択の原因だったという仮説の検証、実UIの成功はいずれも得られていません。このdry-runでの実UIは0回です。fixtureのmanifest hashは不変です。
+>
+> 実行先を照会する非実行の`showdestinations`は、PID 21721・110.355秒・終了0・シグナルなしで完了し、Available destinationsに既存ProのUUIDとiOS 17.2を列挙しました。先の60秒中断は完了前だったため、同じ短時間照会は繰り返しません。途中4回の観測で親子プロセスのCPU活動とPackage.swiftの処理を確認し、所有queryのsampleも取得しました。
+>
+> 入力6件のうちXcodeが更新したのは`workspace-state.json`だけです。更新前の内容を保存していないため完全な内容比較はできませんが、13依存のcheckout revisionが固定pinに一致し、9件のartifactの存在を確認しました。既知入力5件（`Package.resolved`、`project.yml`、`project.pbxproj`、scheme、`xctestrun`）はhash不変でした。手動のcache操作はしていません。
+>
+> 10月22日16:15:28〜16:18:12に、既存compiled fixtureのSDK明示`test-without-building`を、既存ProのUUID指定、並列なし、既存`xctestrun`、選択した1ケースに限って1回実行しました。`xcodebuild`（PID 23314）は164.025秒、native exit 65、シグナルなしで終了しました。`stderr`ではiOS Simulatorの対象UUID・iPhone 15 Pro環境で、Runner bundle `com.hoshikenta.timemanager.fr26fixtures.tests.xctrunner`のinstall/launch準備に失敗し、SBMainWorkspaceのNotFound（Unknown application display identifier）が記録されています。UIケースの開始、UI assertion、主要操作の成功は確認できていません。製品assertionのFAIL、過去のmacOS選択、以前の署名拒否と同一視せず、原因は未確定です。Runner経路の調査は停止し、実機手動検証へ切り替えました。試験起動は1回、UIケース開始は未確認です。
+>
+> 10月22日の時点では、4フィルターの通常予定に対する絞り込み、登録・編集保存・日付変更・削除・取消・次の1件・カレンダー空状態・保存失敗後の再試行、祝日名の全文確認、正式レビュー、セキュリティ確認を保留していました。その後の主要UI・配色・レビュー・監査結果は上記の10月27日現在値に更新済みです。XCTest133件、Firestore認可15件、限定UI、祝日・日曜の赤字画像の既存PASSは再利用しています。
 
 Gemini APIの利用に必要な開発環境が整っていないため、次の機能は保留しています。詳細は[よくある問題](#よくある問題)を参照してください。
 
@@ -124,6 +171,10 @@ open TimeManager.xcodeproj
 
 ホーム画面右上の「＋」からタイトル、時刻、繰り返し、カテゴリを指定して保存します。「守るべき時刻」にすると、Live Activity、事前通知、アプリロックの対象になります。
 
+### プライベート予定を登録する
+
+ホームの「プライベートの予定を追加」またはカレンダーの「＋ プライベート予定」から、タイトル、日付、任意メモを保存します。時刻、通知、実施記録、アプリロックには連動しません。カレンダーでは「すべて」「約束の時間のみ」「約束以外の時間のみ」「プライベート」で表示を切り替えられます。
+
 ### 実施を記録する
 
 予定の時刻になったら「スタート」をタップします。実際の開始時刻が記録され、経過時間のカウントが始まります。終わったら「ストップ」で終了時刻を記録します。予定より遅れた場合は、遅れ時間を自動で計算します。
@@ -151,7 +202,7 @@ TimeManager-worktree/
 │   ├── ViewModels/                  # 画面ごとのビジネスロジック（MVVM）
 │   ├── Services/                    # Firebase・通知・Live Activity・Screen Time等の外部連携層
 │   ├── Extensions/                  # 共通拡張（日付計算・カラー・デザインシステム）
-│   └── Resources/                   # デザイントークン・GoogleService-Info.plist（Git管理外）
+│   └── Resources/                   # デザイントークン・JapaneseHolidays.csv・GoogleService-Info.plist（後者はGit管理外）
 ├── TimeManagerWidget/                # Widget Extension（Live Activity・ホーム画面ウィジェット）
 ├── TimeManagerScreenTimeMonitor/     # DeviceActivityMonitor拡張（アプリ利用制限のしきい値監視）
 ├── TimeManagerActivityReport/        # DeviceActivityReport拡張（残り利用時間のライブ表示）
@@ -178,7 +229,7 @@ TimeManager-worktree/
 | Live Activities対応 | ✅ | Info.plistの`NSSupportsLiveActivities = YES`（project.ymlで管理） | project.ymlの`TimeManager`ターゲット設定 |
 | App Groups | ✅ | ウィジェット・Screen Time拡張とのデータ共有（`group.com.hoshikenta.timemanager`） | Xcode → Signing & Capabilities |
 | Family Controls | ✅ | アプリ利用制限機能に必須（Development扱いなら申請不要） | Xcode → Signing & Capabilities |
-| `firestore.rules` | ✅ | Firestoreセキュリティルール | `firebase deploy --only firestore:rules`でデプロイ |
+| `firestore.rules` | ✅ | Firestoreセキュリティルール。プライベート予定の`privateEvents`も含む | `firebase deploy --only firestore:rules`でデプロイ |
 
 > Firebase iOS SDKは`11.9.0`に固定しています。範囲指定は使えません。理由は[よくある問題](#よくある問題)を参照してください。
 
@@ -207,3 +258,8 @@ TimeManager-worktree/
 
 原因：`DeviceActivityEvent`のしきい値発火（`eventDidReachThreshold`）には、Apple側で報告されている信頼性の問題があります。
 対処：アプリでは、監視を再登録する前に必ず一度停止するなどの対策を入れています。ただし、Apple非公開の内部実装に起因するため、完全に解消できる保証はありません。
+
+**プライベート予定を保存できない**
+
+確認：サインイン状態と、`privateEvents`を含むFirestoreルールが反映済みかを確認してください。ネットワークなど一時的な失敗では、入力を残したまま再試行できます。
+対処：ルールの本番反映には対象と影響を確認した明示承認が必要です。承認後に`firebase deploy --only firestore:rules`を実行してください。

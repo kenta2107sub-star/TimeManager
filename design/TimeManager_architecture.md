@@ -506,3 +506,36 @@ Dependency Rule：Exact Version、11.9.0固定
 
 > ⚠️ `GoogleService-Info.plist` はSign in with AppleがFirebase Authentication側でも有効化されて初めて正しく動作する。Firebase Console側の設定を忘れずに行うこと。
 > ⚠️ Gemini APIは無料枠を使用するため、送信内容（自然言語入力・言い訳理由等）がGoogleの製品改善に利用され得る点をユーザーに開示する必要がある（NF-06、FR-16 Step 6の初回説明ダイアログで対応）。
+
+---
+
+## 5. FR-26 プライベート予定・祝日表示の構成（2026-09-30追加）
+
+`Schedule`を拡張せず、時間を持たない`PrivateEvent`をFirestoreの別コレクションとして扱う。時間付きの既存予定へダミー時刻を入れる設計は、通知・実施記録・Screen Timeの既存処理へ誤って流入するため採用しない。
+
+```
+Sign in with Apple / Firebase Auth
+          │ uid
+          ▼
+Firestore users/{uid}/privateEvents ──► FirestoreService.$privateEvents
+          │                                      │
+          └── 所有者uid一致のsecurity rule       ├── HomeViewModel（専用カードA）
+                                                 └── CalendarViewModel（4タブ・月セル・日別一覧）
+
+Resources/JapaneseHolidays.csv ──► JapaneseHolidayProvider ──► CalendarView（月セルの祝日名・赤字）
+```
+
+| 層 | 追加・変更 | 責務 |
+|---|---|---|
+| `Models/` | `PrivateEvent.swift` | 日付だけを持つ`Codable`モデル。`Schedule`と相互変換しない |
+| `Services/` | `FirestoreService`、`JapaneseHolidayProvider.swift` | privateEventsリスナーとCRUD、バンドルCSVの一度だけの読み込み |
+| `ViewModels/` | `PrivateEventFormViewModel.swift`、`HomeViewModel`、`CalendarViewModel` | 入力検証、ホーム選択、4タブの統合表示 |
+| `Views/` | `PrivateEventFormSheet.swift`、`PrivateEventCard.swift`、`CalendarView` | A案のカード、日付専用フォーム、祝日を含むカレンダー |
+| `Resources/` | `JapaneseHolidays.csv` | 内閣府公開CSVから取り込む1955-01-01〜2027-11-23の静的データ |
+| `firestore.rules` | `privateEvents`の子コレクションルール | `request.auth.uid == uid`の場合だけ読書きを許可 |
+
+- 新規ライブラリ、Capability、環境変数、ネットワーク要求、OS権限は追加しない。
+- 祝日はバンドルファイルだけを読む。CSVの範囲外は未登録日として扱い、オンライン更新や算出はしない。
+- `FirestoreService`のリスナー集約状態（`isOffline`／`loadError`）へprivateEventsを加える。既存4コレクションの結果を置き換えない。
+- `stopListening()`、`retryListening()`、サインイン後の`startListening(uid:)`にprivateEventsを同じ順で加える。端末間同期の認可は既存Firebase Auth UIDで一貫させる。
+- Firestore ruleのローカル更新は実装に含めるが、Firebaseへの`firestore:rules`デプロイは本番変更なので別途承認が必要である。未デプロイの間、実機ではprivateEventsへのアクセスが拒否され得る。

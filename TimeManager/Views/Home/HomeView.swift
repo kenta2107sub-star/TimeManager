@@ -5,13 +5,17 @@ import SwiftUI
 /// バッジに切り替わる（2026-07-30：朱印「済」演出は廃止。ユーザー要望）。
 struct HomeView: View {
     @StateObject private var viewModel: HomeViewModel
+    private let allowsScheduleEditing: Bool
     @State private var showScheduleForm = false
+    @State private var privateEditor: PrivateEventEditor?
+    @Environment(\.scenePhase) private var scenePhase
     @State private var pageAppeared = false
     @State private var underlineProgress: CGFloat = 0
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     @MainActor
-    init(viewModel: HomeViewModel? = nil) {
+    init(viewModel: HomeViewModel? = nil, allowsScheduleEditing: Bool = true) {
+        self.allowsScheduleEditing = allowsScheduleEditing
         _viewModel = StateObject(wrappedValue: viewModel ?? HomeViewModel())
     }
 
@@ -49,15 +53,20 @@ struct HomeView: View {
                 banner(text: "通知が許可されていないため、リマインドは届きません。設定アプリから許可してください")
             }
 
-            if viewModel.todaySchedules.isEmpty {
-                emptyState
-            } else {
-                journal
+            if viewModel.loadError {
+                Button("読み込みに失敗しました。再読み込み") { viewModel.retryLoading() }
+                    .font(.footnote).padding(8)
             }
+            journal
+        }
+        .onChange(of: scenePhase) { _ in viewModel.objectWillChange.send() }
+        .onReceive(NotificationCenter.default.publisher(for: .NSCalendarDayChanged)) { _ in viewModel.objectWillChange.send() }
+        .sheet(item: $privateEditor) { editor in
+            PrivateEventFormSheet(event: editor.event, initialDate: editor.date, service: viewModel.firestoreService)
         }
         .background(Color.appPaper.ignoresSafeArea())
         .overlay(alignment: .bottom) {
-            addScheduleFAB
+            if allowsScheduleEditing { addScheduleFAB }
         }
         .navigationBarTitleDisplayMode(.inline)
         .navigationDestination(for: ScheduleOccurrence.self) { occurrence in
@@ -77,6 +86,12 @@ struct HomeView: View {
             VStack(alignment: .leading, spacing: 0) {
                 header
                     .padding(.bottom, 20)
+
+                PrivateEventCard(today: viewModel.todayPrivateEvents, next: viewModel.nextPrivateEvents,
+                    onAdd: { privateEditor = PrivateEventEditor(date: Date()) },
+                    onEdit: { privateEditor = PrivateEventEditor(event: $0, date: Date()) })
+                    .padding(.bottom, 20)
+                if viewModel.todaySchedules.isEmpty && allowsScheduleEditing { emptyState }
 
                 // 2026-07-24デザイン刷新：1件＝1枚の白いカードに。2026-07-30：カード左脇の
                 // 「一日の糸」（時間帯色のグラデーション線）はユーザー要望により廃止した
@@ -249,7 +264,7 @@ struct HomeView: View {
     /// カード全体をタップすると「予定を追加する」操作になる（FABと同じ導線）。
     private var emptyState: some View {
         VStack(spacing: DesignTokens.spacingM) {
-            Text("本日の予定はまだありません。＋から追加しましょう")
+            Text("本日の時間管理の予定はまだありません。＋から追加しましょう")
                 .font(.appFont(.subheadline, weight: .regular))
                 .foregroundStyle(Color.appInkMuted)
                 .multilineTextAlignment(.center)

@@ -3636,3 +3636,118 @@ extension AppLockViewModel {
 総合判定は`LIMITED`とする。Xcode 15.2とHKのiOS 26.6がApple公式対応外であり、
 日跨ぎの最終目視を実測していないためである。
 この詳細設計は製品実装開始の承認ではない。
+
+---
+
+## 9. FR-26：プライベート予定・祝日表示（2026-09-30追加・承認済みプレビュー同期）
+
+### 9-1. `PrivateEvent`とFirestoreコレクション
+
+```swift
+struct PrivateEvent: Identifiable, Codable, Hashable {
+    var id: String
+    var title: String
+    var date: String              // yyyy-MM-dd、端末ローカル日付
+    var memo: String?
+    var createdAt: Date?
+    var updatedAt: Date?
+}
+```
+
+`users/{uid}/privateEvents/{eventId}`へ保存する。`Schedule`を流用せず、`startTime`、`endTime`、`repeatType`、`categoryId`、`isProtectedTime`、通知配列、実施記録を持たない。
+
+| フィールド | Firestore型 | 必須 | 書込規則 |
+|---|---|---:|---|
+| `id` | string | はい | クライアント生成ID。ドキュメントIDと同じ |
+| `title` | string | はい | 前後空白を除いた1〜100文字 |
+| `date` | string | はい | ローカル日付の`yyyy-MM-dd` |
+| `memo` | string / null | いいえ | 空白のみは`null`。1,000文字まで |
+| `createdAt` | Timestamp | はい | `addPrivateEvent`でサーバー時刻を設定 |
+| `updatedAt` | Timestamp | はい | 新規・更新でサーバー時刻を設定 |
+
+Firestoreルールには次を追加する。ローカルの`firestore.rules`変更は実装に含むが、デプロイは本番操作のため実装完了時に親が別途扱う。
+
+```
+match /privateEvents/{eventId} {
+  allow read, write: if request.auth != null && request.auth.uid == uid;
+}
+```
+
+### 9-2. `FirestoreService`契約
+
+```swift
+@Published private(set) var privateEvents: [PrivateEvent]
+
+func addPrivateEvent(_ event: PrivateEvent) async throws
+func updatePrivateEvent(_ event: PrivateEvent) async throws
+func deletePrivateEvent(id: String) async throws
+func privateEvents(on date: Date) -> [PrivateEvent]
+func upcomingPrivateEvents(after date: Date) -> [PrivateEvent]
+```
+
+- `startListening(uid:)`は`privateEvents`の`addSnapshotListener(includeMetadataChanges: true)`を追加する。`stopListening()`では解除・空配列化し、`retryListening()`でも再設置する。
+- `privateEventIsFromCache`と`privateEventLoadFailed`を既存集約式へ追加する。既存4コレクションのフラグを消去・上書きしない。
+- 追加は`Firestore.Encoder()`で`PrivateEvent`を辞書化し、`createdAt`／`updatedAt`の`FieldValue.serverTimestamp()`を加えた辞書を`document(event.id).setData(...)`で1回だけ書き込む。更新は先に`getDocument()`で存在を確認し、不在なら既存`FirestoreServiceError.documentNotFound`を投げてERR-30へ変換する。存在する場合は`createdAt`を辞書から除き、`memo == nil`なら`NSNull()`、`updatedAt`にはサーバー時刻を入れて`updateData(...)`で1回だけ更新する。これにより作成日時を維持し、削除済みドキュメントを更新操作で再作成しない。削除も存在確認して同じ扱いにする。
+- `privateEvents(on:)`は`event.date == date.dateKey`で絞り、`createdAt ?? .distantFuture`昇順、同値は`id`昇順とする。`upcomingPrivateEvents(after:)`は`date.dateKey`より辞書順で大きい日だけを同じ順序で返す。
+- `NotificationService`、`WidgetDataBridge`、`LiveActivityService`、Screen Time関連、`schedules(on:)`、`records`にはprivateEventsを渡さない。
+
+### 9-3. ViewModelとViewの契約
+
+| ファイル | 追加・変更 | 契約 |
+|---|---|---|
+| `PrivateEventFormViewModel` | 新規 | `title`、`date`、`memo`、`validationErrors`、`isSaving`を保持。新規／編集／削除を呼び分ける |
+| `HomeViewModel` | 変更 | `todayPrivateEvents`と`nextPrivateEvents`を公開。今日が空なら後者、全件空ならCTA状態を返す。達成率計算には入れない |
+| `CalendarViewModel` | 変更 | フィルタを`.all/.protectedOnly/.nonProtectedOnly/.privateOnly`に拡張し、通常予定とPrivateEventの統合表示モデルを返す |
+| `HomeView` | 変更 | A案の専用カードを時間付き一覧より上に配置。タップ／CTAで入力シートを開く |
+| `CalendarView` | 変更 | 4タブ、private用チップ・日別行、`＋ プライベート予定`、祝日名・曜日色を描画する |
+
+統合表示には、View専用の最小の型を使う。
+
+```swift
+enum CalendarEntry: Identifiable, Hashable {
+    case schedule(Schedule)
+    case privateEvent(PrivateEvent)
+
+    var id: String { /* "schedule_" または "private_" を付与 */ }
+}
+```
+
+`all`は同日のPrivateEventを作成日時順で先に、通常予定を既存時刻順で後に並べる。`protectedOnly`と`nonProtectedOnly`は`Schedule`のみ、`privateOnly`は`PrivateEvent`のみを返す。これによりPrivateEventを時刻順・達成率・通知対象へ偽装しない。
+
+### 9-4. 入力検証・失敗処理
+
+| 条件 | ViewModelの処理 | 表示 |
+|---|---|---|
+| `title.trimmingCharacters(in: .whitespacesAndNewlines)`が空 | 保存しない | ERR-28（空） |
+| タイトルが100文字超 | 保存しない | ERR-28（上限） |
+| `date`を`Date.mockDateFormatter`で復元できない | 保存しない | ERR-29 |
+| メモが1,000文字超 | 保存しない | メモ欄下に`メモは1000文字以内で入力してください` |
+| 対象ドキュメントなし | シートを閉じず最新リスナー状態へ戻す | ERR-30 |
+| Firestore読取・書込失敗 | 入力を保持し、再操作可能にする | 既存ERR-05／ERR-07 |
+| 祝日CSV不正・未読込 | `nil`を返す | 祝日名なしでカレンダー本体を継続 |
+
+### 9-5. `JapaneseHolidayProvider`
+
+`Resources/JapaneseHolidays.csv`をBundleから読み、CSVの`date,name`を`[String: String]`へ一度だけ変換する。ヘッダ、空行、不正日付は無視し、重複日は最初の有効値を採用する。データ取得元は内閣府公開CSVで、今回のデータの最初と最後は1955-01-01、2027-11-23である。範囲外を祝日扱いにせず、ネットワーク・EventKitへフォールバックしない。
+
+```swift
+func holidayName(on date: Date) -> String?
+func isHoliday(_ date: Date) -> Bool
+```
+
+月曜始まりの既存グリッドを維持し、日付色は`isHoliday || weekday == .sun`を先に評価して赤、次に土曜を青、それ以外を通常色にする。選択状態は背景・太字だけに使い、前記の文字色を上書きしない。
+
+### 9-6. XCTest契約
+
+| テスト対象 | 検証内容 |
+|---|---|
+| `PrivateEvent` | Codable往復でタイトル・日付・メモを保持し、時刻関連プロパティを持たない |
+| 入力検証 | 空／101文字タイトル、不正日付、1,001文字メモを保存前に拒否する |
+| `FirestoreService` | 追加・更新・削除、存在しない更新・削除の`documentNotFound`、サインアウト時の空配列化を注入済みデータで検証する |
+| `HomeViewModel` | 今日あり、今日なしで未来あり、全件なし、同日作成順を検証する。達成率分母・Record操作に混入しない |
+| `CalendarViewModel` | 4フィルタの包含関係（all=両方、中央2=Scheduleのみ、private=PrivateEventのみ）と月セル件数を検証する |
+| 祝日Provider | 内閣府CSVの2026-09-21/22/23、2026-10-12の名称、1955-01-01と2027-11-23の境界、範囲外の`nil`を検証する |
+| 日付色 | 日曜、土曜、祝日、土曜祝日、選択中祝日の優先順位を純粋関数で検証する |
+| Firestoreルール | `privateEvents`への本人許可・他UID拒否をFirebase Emulatorまたはルールテストで確認する。実機テストは本番Firestoreへ書き込まない |
+
+`TimeManagerApp`／`RootView`は起動時にFirebase Authと本番リスナーへ接続するため、XCTestはアプリの`RootView`を起動せず、注入済み`FirestoreService(schedules:categories:records:privateEvents:)`だけを使う専用test rootでViewModelを生成する。GoogleService-Info.plistをテスト前に確認し、本番Firestore・ルールデプロイを標準テストから分離する。

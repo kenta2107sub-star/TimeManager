@@ -4,14 +4,17 @@ import SwiftUI
 /// デザイン：「絵日記帳」— 月間ページ。予定がある日は時間帯色の小さな点で示す。
 struct CalendarView: View {
     @StateObject private var viewModel: CalendarViewModel
+    private let allowsScheduleEditing: Bool
     @State private var flipAngle: Double = 0
     @State private var isFlipping = false
     /// 日表示見出しの「＋」からのスケジュール新規登録（2026-08-04追加）
     @State private var showScheduleForm = false
+    @State private var privateEditor: PrivateEventEditor?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     @MainActor
-    init(viewModel: CalendarViewModel? = nil) {
+    init(viewModel: CalendarViewModel? = nil, allowsScheduleEditing: Bool = true) {
+        self.allowsScheduleEditing = allowsScheduleEditing
         _viewModel = StateObject(wrappedValue: viewModel ?? CalendarViewModel())
     }
 
@@ -56,12 +59,17 @@ struct CalendarView: View {
                     .opacity(reduceMotion ? 1 : (abs(flipAngle) > 80 ? 0 : 1))
                     .padding(.bottom, 10)
 
-                DayListView(viewModel: viewModel, onAddTapped: { showScheduleForm = true })
+                DayListView(viewModel: viewModel, onAddTapped: { if allowsScheduleEditing { showScheduleForm = true } },
+                    onPrivateAdd: { privateEditor = PrivateEventEditor(date: viewModel.targetDate) },
+                    onPrivateEdit: { privateEditor = PrivateEventEditor(event: $0, date: viewModel.targetDate) })
             }
         }
         .background(Color.appPaper.ignoresSafeArea())
         .navigationDestination(for: ScheduleOccurrence.self) { occurrence in
             ScheduleEditDestination(occurrence: occurrence)
+        }
+        .sheet(item: $privateEditor) { editor in
+            PrivateEventFormSheet(event: editor.event, initialDate: editor.date, service: viewModel.firestoreService)
         }
         .sheet(isPresented: $showScheduleForm) {
             ScheduleNewDestination(initialDate: viewModel.targetDate) {
@@ -136,6 +144,7 @@ struct CalendarView: View {
     /// のみのため）。タップで`viewModel.scheduleFilter`が即座に切り替わり、月間グリッド・
     /// 日別一覧の両方に反映される（`CalendarViewModel.schedules(on:)`が唯一の絞り込み経路のため）
     private var scheduleFilterTabs: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
         HStack(spacing: 4) {
             ForEach(ScheduleFilter.allCases, id: \.self) { filter in
                 let isSelected = viewModel.scheduleFilter == filter
@@ -149,9 +158,9 @@ struct CalendarView: View {
                         .font(.appFont(.footnote, weight: isSelected ? .bold : .regular))
                         .foregroundStyle(isSelected ? Color.white : Color.appInkMuted)
                         .multilineTextAlignment(.center)
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 8)
-                        .padding(.horizontal, 4)
+                        .fixedSize(horizontal: true, vertical: false)
+                        .frame(minHeight: 44)
+                        .padding(.horizontal, 10)
                         .background {
                             if isSelected {
                                 Capsule().fill(Color.appLeaf)
@@ -165,6 +174,7 @@ struct CalendarView: View {
         .padding(4)
         .background(Capsule().fill(Color.appCard))
         .padding(.horizontal)
+        }
     }
 
     /// 月切替時、日記のページがめくれるように一度edge-onまで回転させてから月を切り替え、
@@ -246,12 +256,12 @@ private struct MonthGridView: View {
     /// 時間帯の色点だけの表示からタイトル入りのチップ表示に変更した）
     private static let maxVisibleChips = 2
 
-    private func visibleSchedules(on date: Date) -> [Schedule] {
-        Array(viewModel.schedules(on: date).prefix(Self.maxVisibleChips))
+    private func visibleSchedules(on date: Date) -> [CalendarEntry] {
+        Array(viewModel.entries(on: date).prefix(Self.maxVisibleChips))
     }
 
     private func overflowCount(on date: Date) -> Int {
-        max(0, viewModel.schedules(on: date).count - Self.maxVisibleChips)
+        max(0, viewModel.entries(on: date).count - Self.maxVisibleChips)
     }
 
     /// 曜日ヘッダーの文字色（2026-08-08追加）。土曜は青、日曜は赤、それ以外は既存の`appInkMuted`
@@ -266,9 +276,14 @@ private struct MonthGridView: View {
     /// 予定1件を表すカテゴリ色のチップ。セル幅が狭いため1行・末尾省略で詰め込む。
     /// 文字色はカテゴリ色の明るさに応じて白/黒を自動選択する（`Color.readableTextColor`）
     @ViewBuilder
-    private func scheduleChip(for schedule: Schedule) -> some View {
-        let hex = viewModel.category(for: schedule)?.colorHex ?? "#CED4DA"
-        Text(schedule.title)
+    private func scheduleChip(for entry: CalendarEntry) -> some View {
+        let hex: String = {
+            switch entry {
+            case .schedule(let schedule): return viewModel.category(for: schedule)?.colorHex ?? "#CED4DA"
+            case .privateEvent: return "#f3eaf2"
+            }
+        }()
+        Text(entry.title)
             .font(.system(size: 9, weight: .bold))
             .lineLimit(1)
             .truncationMode(.tail)
@@ -277,6 +292,14 @@ private struct MonthGridView: View {
             .padding(.vertical, 2)
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(RoundedRectangle(cornerRadius: 4, style: .continuous).fill(Color(hex: hex)))
+    }
+
+    private func dayColor(on date: Date, isCurrentMonth: Bool) -> Color {
+        switch JapaneseHolidayProvider.shared.dayColor(on: date) {
+        case .holiday: return .appSeal
+        case .saturday: return .appDayText
+        case .regular: return isCurrentMonth ? .appInk : .appInkFaint
+        }
     }
 
     var body: some View {
@@ -296,9 +319,14 @@ private struct MonthGridView: View {
                     Text("\(calendar.component(.day, from: date))")
                         .font(.appFont(.subheadline, weight: isSelected ? .bold : .regular).monospacedDigit())
                         .foregroundStyle(
-                            isSelected ? Color.appLeafText : (isCurrentMonth ? Color.appInk : Color.appInkFaint)
+                            dayColor(on: date, isCurrentMonth: isCurrentMonth)
                         )
                         .frame(width: 28, height: 28)
+                    if let holiday = JapaneseHolidayProvider.shared.holidayName(on: date) {
+                        Text(holiday).font(.system(size: 8, weight: .semibold))
+                            .foregroundStyle(Color.appSeal).lineLimit(1)
+                            .accessibilityLabel(holiday)
+                    }
                     VStack(alignment: .leading, spacing: 2) {
                         ForEach(visibleSchedules(on: date)) { schedule in
                             scheduleChip(for: schedule)
@@ -312,7 +340,7 @@ private struct MonthGridView: View {
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
                 }
-                .frame(maxWidth: .infinity, minHeight: 78, alignment: .top)
+                .frame(maxWidth: .infinity, minHeight: 94, alignment: .top)
                 .background {
                     // 2026-08-04・10回目：今日の目印を「数字の丸い輪郭線」からセル全体の薄緑塗りつぶし
                     // に変更した（ユーザー要望）
@@ -347,9 +375,11 @@ private struct DayListView: View {
     @ObservedObject var viewModel: CalendarViewModel
     /// 見出し右端の「＋」タップ時に呼ばれる（2026-08-04追加。SCR-04を選択中の日付で開く）
     let onAddTapped: () -> Void
+    let onPrivateAdd: () -> Void
+    let onPrivateEdit: (PrivateEvent) -> Void
 
-    private var schedulesForDay: [Schedule] {
-        viewModel.schedules(on: viewModel.targetDate)
+    private var schedulesForDay: [CalendarEntry] {
+        viewModel.entries(on: viewModel.targetDate)
     }
 
     /// 2026-08-07新設：`scheduleFilter`の絞り込みにより0件になった場合の空状態文言を分岐する
@@ -358,19 +388,37 @@ private struct DayListView: View {
         case .all: return "この日の予定はありません"
         case .protectedOnly: return "この日の約束の時間はありません"
         case .nonProtectedOnly: return "この日は約束の時間のみです"
+        case .privateOnly: return "この日のプライベート予定はありません"
         }
     }
 
     var body: some View {
+        let holiday = JapaneseHolidayProvider.shared.holidayName(on: viewModel.targetDate)
         VStack(alignment: .leading, spacing: DesignTokens.spacingS) {
-            HStack {
-                Text(
-                    viewModel.targetDate.formatted(
-                        .dateTime.month().day().weekday(.wide).locale(Locale(identifier: "ja_JP"))
-                    )
-                )
-                .font(.appFont(.title3, weight: .bold))
-                .foregroundStyle(Color.appInk)
+            HStack(alignment: .top) {
+                VStack(alignment: .leading, spacing: holiday == nil ? 4 : 8) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(
+                            viewModel.targetDate.formatted(
+                                .dateTime.month().day().weekday(.wide).locale(Locale(identifier: "ja_JP"))
+                            )
+                        )
+                        .font(.appFont(.title3, weight: .bold))
+                        .foregroundStyle(Color.appInk)
+
+                        if let holiday {
+                            Text(holiday).font(.footnote).foregroundStyle(Color.appSeal)
+                        }
+                    }
+
+                    Button(action: onPrivateAdd) {
+                        Text("＋ プライベート予定")
+                            .font(.appFont(.subheadline, weight: .bold))
+                            .foregroundStyle(Color.privateEventText)
+                            .frame(minWidth: 44, minHeight: 44, alignment: .topLeading)
+                            .contentShape(Rectangle())
+                    }
+                }
 
                 Spacer()
 
@@ -379,6 +427,7 @@ private struct DayListView: View {
                         .font(.system(size: 22))
                         .foregroundStyle(Color.appLeafText)
                         .padding(6)
+                        .frame(minWidth: 44, minHeight: 44, alignment: .top)
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
@@ -404,11 +453,17 @@ private struct DayListView: View {
                 // （`List`を`ScrollView`にネストすると、`List`側が必要な高さを確保できず
                 // 予定が見えなくなる／触れなくなる不具合があったため）
                 LazyVStack(spacing: 8) {
-                    ForEach(schedulesForDay) { schedule in
-                        NavigationLink(value: ScheduleOccurrence(schedule: schedule, date: viewModel.targetDate)) {
-                            CalendarDayRow(schedule: schedule)
+                    ForEach(schedulesForDay) { entry in
+                        switch entry {
+                        case .schedule(let schedule):
+                            NavigationLink(value: ScheduleOccurrence(schedule: schedule, date: viewModel.targetDate)) {
+                                CalendarDayRow(schedule: schedule)
+                            }.buttonStyle(.plain)
+                        case .privateEvent(let event):
+                            Button { onPrivateEdit(event) } label: {
+                                PrivateEventRow(event: event).padding(12).softCard()
+                            }.buttonStyle(.plain)
                         }
-                        .buttonStyle(.plain)
                     }
                 }
                 .padding(.horizontal)

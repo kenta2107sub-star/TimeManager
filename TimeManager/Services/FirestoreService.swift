@@ -7,6 +7,7 @@ import FirebaseFirestore
 enum FirestoreServiceError: Error {
     /// 更新・削除対象のドキュメントが存在しない（同時編集等で既に削除されている）
     case documentNotFound
+    case unauthenticated
 }
 
 /// schedules/categories/records/scheduleExceptionsのCRUD共通処理。
@@ -16,6 +17,7 @@ final class FirestoreService: ObservableObject {
     /// アプリ実行時に使う共有インスタンス。サインイン前・サインアウト後は空のまま
     static let shared = FirestoreService(schedules: [], categories: [], records: [])
 
+    @Published private(set) var privateEvents: [PrivateEvent]
     @Published private(set) var schedules: [Schedule]
     @Published private(set) var categories: [Category]
     @Published private(set) var records: [Record]
@@ -27,11 +29,17 @@ final class FirestoreService: ObservableObject {
     /// リスナーが（オフラインキャッシュではなく）真のエラーを返した場合にtrueになる
     @Published private(set) var loadError: Bool = false
 
-    private let db = Firestore.firestore()
+    private lazy var db = Firestore.firestore()
+    // Explicit injection keeps tests and the DEBUG demo away from Firebase.
+    enum PrivateEventMutation { case add(PrivateEvent), update(PrivateEvent), delete(String) }
+    private let privateEventWrite: ((PrivateEventMutation) async throws -> Void)?
     private var currentUserId: String?
     private var scheduleListener: ListenerRegistration?
     private var categoryListener: ListenerRegistration?
     private var recordListener: ListenerRegistration?
+    private var privateEventListener: ListenerRegistration?
+    private var privateEventIsFromCache = false
+    private var privateEventLoadFailed = false
     private var exceptionListener: ListenerRegistration?
 
     private var scheduleIsFromCache = false
@@ -50,11 +58,17 @@ final class FirestoreService: ObservableObject {
     init(
         schedules: [Schedule] = MockData.schedules,
         categories: [Category] = MockData.categories,
-        records: [Record] = MockData.records
+        records: [Record] = MockData.records,
+        privateEvents: [PrivateEvent] = [],
+        privateEventUserID: String? = nil,
+        privateEventWrite: ((PrivateEventMutation) async throws -> Void)? = nil
     ) {
         self.schedules = schedules
         self.categories = categories
         self.records = records
+        self.privateEvents = privateEvents
+        self.privateEventWrite = privateEventWrite
+        if privateEventWrite != nil { currentUserId = privateEventUserID }
     }
 
     // MARK: - サインイン連携（FR-01）
@@ -62,6 +76,8 @@ final class FirestoreService: ObservableObject {
     /// サインイン成功後（AuthViewModel）に呼び出す。4コレクションにaddSnapshotListenerを設置し、
     /// @Publishedプロパティをリアルタイム同期する
     func startListening(uid: String) {
+        guard privateEventWrite == nil else { return }
+        if currentUserId != nil { stopListening() }
         currentUserId = uid
         let userRef = db.collection("users").document(uid)
 
@@ -123,12 +139,27 @@ final class FirestoreService: ObservableObject {
             self?.updateLoadErrorState()
             self?.updateWidgetData()
         }
+        privateEventListener = userRef.collection("privateEvents").addSnapshotListener(includeMetadataChanges: true) { [weak self] snapshot, error in
+            guard let self, self.currentUserId == uid else { return }
+            Self.logListenerError(error, operation: "privateEvents listener", uid: self.currentUserId)
+            guard let snapshot else {
+                self.privateEventLoadFailed = true
+                self.updateLoadErrorState()
+                return
+            }
+            self.privateEventLoadFailed = false
+            self.privateEvents = snapshot.documents.compactMap { try? $0.data(as: PrivateEvent.self) }
+            self.privateEventIsFromCache = snapshot.metadata.isFromCache
+            self.updateOfflineState()
+            self.updateLoadErrorState()
+        }
+
     }
 
     /// ERR-07（2026-07-30追加）：CalendarView（FR-05 Step5）・GardenView（FR-10 Step7）の
     /// 「再読み込み」ボタンから呼ぶ。リスナーを一度解除し、同じuidで再設置する
     func retryListening() {
-        guard let uid = currentUserId else { return }
+        guard privateEventWrite == nil, let uid = currentUserId else { return }
         stopListening()
         startListening(uid: uid)
     }
@@ -156,16 +187,21 @@ final class FirestoreService: ObservableObject {
     }
 
     private func updateOfflineState() {
-        isOffline = scheduleIsFromCache || categoryIsFromCache || recordIsFromCache || exceptionIsFromCache
+        isOffline = scheduleIsFromCache || categoryIsFromCache || recordIsFromCache || exceptionIsFromCache || privateEventIsFromCache
     }
 
     /// ERR-07（2026-07-30追加）
     private func updateLoadErrorState() {
-        loadError = scheduleLoadFailed || categoryLoadFailed || recordLoadFailed || exceptionLoadFailed
+        loadError = scheduleLoadFailed || categoryLoadFailed || recordLoadFailed || exceptionLoadFailed || privateEventLoadFailed
     }
 
     /// サインアウト時にリスナーを解除する
     func stopListening() {
+        privateEventListener?.remove()
+        privateEventListener = nil
+        privateEvents = []
+        privateEventIsFromCache = false
+        privateEventLoadFailed = false
         scheduleListener?.remove()
         categoryListener?.remove()
         recordListener?.remove()
@@ -189,7 +225,7 @@ final class FirestoreService: ObservableObject {
         recordLoadFailed = false
         exceptionLoadFailed = false
         loadError = false
-        WidgetDataBridge.clear()
+        if privateEventWrite == nil { WidgetDataBridge.clear() }
     }
 
     /// FR-11 Step1：初回ログイン時（FR-01 Step4）にデフォルト5件をWriteBatchで一括作成する
@@ -215,6 +251,76 @@ final class FirestoreService: ObservableObject {
             }
             try await batch.commit()
         }
+    }
+
+    // MARK: - Private events (date only)
+
+    func privateEvents(on date: Date) -> [PrivateEvent] {
+        privateEvents.filter { $0.date == date.dateKey }.sorted(by: PrivateEvent.ordered)
+    }
+
+    func upcomingPrivateEvents(after date: Date) -> [PrivateEvent] {
+        privateEvents.filter { $0.date > date.dateKey }.sorted(by: PrivateEvent.ordered)
+    }
+
+    func addPrivateEvent(_ event: PrivateEvent) async throws {
+        guard let uid = currentUserId else { throw FirestoreServiceError.unauthenticated }
+        if let privateEventWrite {
+            try await privateEventWrite(.add(event))
+            guard currentUserId == uid else { throw FirestoreServiceError.unauthenticated }
+            var saved = event
+            saved.createdAt = Date()
+            saved.updatedAt = saved.createdAt
+            privateEvents.removeAll { $0.id == saved.id }
+            privateEvents.append(saved)
+            return
+        }
+        var data = try Firestore.Encoder().encode(event)
+        data["createdAt"] = FieldValue.serverTimestamp()
+        data["updatedAt"] = FieldValue.serverTimestamp()
+        try await db.collection("users").document(uid).collection("privateEvents").document(event.id).setData(data)
+    }
+
+    func updatePrivateEvent(_ event: PrivateEvent) async throws {
+        guard let uid = currentUserId else { throw FirestoreServiceError.unauthenticated }
+        if let privateEventWrite {
+            guard privateEvents.contains(where: { $0.id == event.id }) else { throw FirestoreServiceError.documentNotFound }
+            try await privateEventWrite(.update(event))
+            guard currentUserId == uid else { throw FirestoreServiceError.unauthenticated }
+            guard let index = privateEvents.firstIndex(where: { $0.id == event.id }) else { throw FirestoreServiceError.documentNotFound }
+            var saved = event
+            saved.createdAt = privateEvents[index].createdAt
+            saved.updatedAt = Date()
+            privateEvents[index] = saved
+            return
+        }
+        let ref = db.collection("users").document(uid).collection("privateEvents").document(event.id)
+        guard try await ref.getDocument().exists else { throw FirestoreServiceError.documentNotFound }
+        guard currentUserId == uid else { throw FirestoreServiceError.unauthenticated }
+        var data = try Firestore.Encoder().encode(event)
+        data.removeValue(forKey: "createdAt")
+        data["memo"] = event.memo as Any? ?? NSNull()
+        data["updatedAt"] = FieldValue.serverTimestamp()
+        do {
+            try await ref.updateData(data)
+        } catch let error as NSError where error.domain == FirestoreErrorDomain && error.code == FirestoreErrorCode.notFound.rawValue {
+            throw FirestoreServiceError.documentNotFound
+        }
+    }
+
+    func deletePrivateEvent(id: String) async throws {
+        guard let uid = currentUserId else { throw FirestoreServiceError.unauthenticated }
+        if let privateEventWrite {
+            guard privateEvents.contains(where: { $0.id == id }) else { throw FirestoreServiceError.documentNotFound }
+            try await privateEventWrite(.delete(id))
+            guard currentUserId == uid else { throw FirestoreServiceError.unauthenticated }
+            privateEvents.removeAll { $0.id == id }
+            return
+        }
+        let ref = db.collection("users").document(uid).collection("privateEvents").document(id)
+        guard try await ref.getDocument().exists else { throw FirestoreServiceError.documentNotFound }
+        guard currentUserId == uid else { throw FirestoreServiceError.unauthenticated }
+        try await ref.delete()
     }
 
     // MARK: - Schedules（FR-03/FR-04）

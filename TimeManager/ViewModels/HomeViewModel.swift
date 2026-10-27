@@ -15,11 +15,11 @@ final class HomeViewModel: ObservableObject {
     /// 「Viewが表示し終えたらfalseに戻す」ようなリセット処理が要らない）
     @Published private(set) var achievementFlourishToken = 0
 
-    private let firestoreService: FirestoreService
+    let firestoreService: FirestoreService
     private var cancellables = Set<AnyCancellable>()
     private var wasAllProtectedDone = false
 
-    init(firestoreService: FirestoreService = .shared) {
+    init(firestoreService: FirestoreService = .shared, checkNotificationPermission: Bool = true) {
         self.firestoreService = firestoreService
         firestoreService.$schedules
             .combineLatest(firestoreService.$records)
@@ -29,15 +29,31 @@ final class HomeViewModel: ObservableObject {
             }
             .store(in: &cancellables)
 
+        firestoreService.$loadError
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] _ in self?.objectWillChange.send() }
+            .store(in: &cancellables)
+
         firestoreService.$isOffline
             .receive(on: DispatchQueue.main)
             .assign(to: &$isOffline)
 
+        if checkNotificationPermission {
         Task { [weak self] in
             let status = await NotificationService.shared.authorizationStatus
             self?.notificationPermissionDenied = (status == .denied)
         }
+        }
+        firestoreService.$privateEvents
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] _ in self?.objectWillChange.send() }
+            .store(in: &cancellables)
     }
+
+    var todayPrivateEvents: [PrivateEvent] { firestoreService.privateEvents(on: Date()) }
+    var nextPrivateEvents: [PrivateEvent] { Array(firestoreService.upcomingPrivateEvents(after: Date()).prefix(1)) }
+    var loadError: Bool { firestoreService.loadError }
+    func retryLoading() { firestoreService.retryListening() }
 
     func category(for schedule: Schedule) -> Category? {
         firestoreService.categories.first { $0.id == schedule.categoryId }

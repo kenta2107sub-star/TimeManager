@@ -14,8 +14,9 @@ Codex運用導入日：`2026-08-22`
 ## 現在のフェーズ
 
 ```
+FR-26プライベート予定・祝日表示：合意済み範囲PASS（主要UI・両テーマはユーザー報告）／XCTest133件・認可15項目・隔離ビルド/署名/USB更新PASS／正式再レビュー未解決0・Codex Security差分指摘0／実装・設計・結果を本コミットに記録／本番ルール実差分確認済み・適用未承認
 Phase 7品質ループ完了・FR-25は公式対応外環境のためLIMITED
-最終更新：2026-09-14
+最終更新：2026-10-27
 ```
 
 設計書、iOS実装、XCTest、READMEが既存であることを確認済み。
@@ -38,6 +39,665 @@ HKで2タブUI、入力制約、新規登録、開始・終了、即時追加、
 Xcode 15.2とiOS 26.6が公式対応外のため、Phase 7 Step Cは`LIMITED`とする。
 
 ---
+
+## プライベート予定・祝日表示のプレビュー
+
+### 2026-10-27：ダーク表示の紫文字修正をプレビューから再開
+
+ユーザーが配色修正計画の実行を指示。ライトの文字色`#6C496F`は維持し、ダークは`#D3A7D8`を候補とする。
+暗い画面`#121A15`/カード`#1E2A22`に対する計算上のコントラストは8.69:1/7.30:1。
+淡い紫`#F3EAF2`上のアイコンは濃い紫を維持する。既存プレビューにテーマ比較を追加し、
+ホーム・カレンダー、12日/13日の間隔、私用追加と取消を確認する。製品の色変更はプレビュー承認後。
+2pt/8pt/非祝日4ptと44ptの操作領域、文字サイズ、保存形式、公開APIは維持する。
+前ターンのフックによる保存/再委譲拒否は回避せず、今回の明示実行指示の下で正式委譲を再開する。
+
+今回の正式委譲で`code_review_report.md`の保存が成立。必須0・推奨1・任意0を確認した。
+mock-builder（Sol）が既存プレビューへ初期ダーク表示とライト/ダーク切替を追加し、selfcheck16配色がPASS。
+親はIABで1280×1000/375×812・両テーマ・12日/13日の8組を確認し、紫の切替、淡色チップの固定濃紫、
+2px/8px/非祝日4px、44px以上の両操作領域、横はみ出しなしを測定・assertした。
+Homeの両テーマと空状態、私用追加/取消も確認し、console warn/errorは0件。
+証拠は`.codex/eval/results/fr26-dark-purple-preview-2026-10-27/`の`browser-check.json`と画像へ保存。
+親は製品/ビルド設定/試験/ルール計17ファイルを分離worktreeの編集前コピーと照合し、一致を確認した。
+プレビューは`http://127.0.0.1:8765/?date=2026-10-12#calendar-page`で表示。ユーザーの配色承認は未取得。
+製品への色反映・新ビルド・更新導入・実機色確認はこの提示時点では未実施。
+その後ユーザーが当該プレビューを「承認」と回答（2026-10-27）。承認範囲は私用の見出し・追加導線の
+ライト`#6C496F`/ダーク`#D3A7D8`と、淡色背景上の固定濃紫。HTMLだけのテーマ切替は製品へ追加しない。
+配置2pt/8pt/非祝日4pt、文字サイズ、既存操作・データ・公開APIを維持し、設計同期→製品修正→隔離実機確認へ進む。
+
+Solのdesign-writerが基本設計とpreview/reviewへ承認内容を同期し、親が確認した。
+Solのimplementerが`DesignTokens.swift`へ私用色3定義を集約し、既存privateな`Color(light:dark:)`で文字色を切替、
+`PrivateEventCard.swift`の淡色面アイコンだけ固定色へ置換した。製品変更はこの2件のみ。
+66ソースbaseline中64件不変、2件も当該変更の逆変換で旧SHAと一致。構文parse・実トークンの対比assert・diffcheckは終了0。
+構文確認は型検査・製品ビルド・ネイティブ実機確認の代わりにしない。Solのtesterへ既存隔離fixtureのbuild/USB更新を正式委譲した。
+
+隔離fixtureのnative buildはPID11936、2026-10-27 11:23:37 JST開始、199.185秒・終了0・timeoutなし。
+66ソースの開始終了一致、既存Firebase11.9.0/13 pins、署名・arm64/iOS・既存profile・CSV・本番plist除外を確認した。
+成功終了直後のApp138ファイル全hashを保存し、署名検証前後とも一致。親もbuild-resultと資材検証の全trueを確認した。
+通常USB列挙はPID12195、0.962秒・終了0だがUSB/networkとも0件。Lockdown/ペアリング/導入は未試行で停止した。
+IORegistry文字列のiPhone存在とusbmux端末0の不一致の原因は未確定。同条件再照会・サービス操作は行わない。
+ユーザーがロック解除・USB抜き差しの案内に「接続し直した」と回答したため、接続条件の変更を確認（2026-10-27）。
+今回の証拠は`.codex/eval/results/fr26-dark-purple-device-2026-10-27/`。ビルド済みAppを保持し、再接続後は
+署名/ソース/Apphashと対象端末を再確認して更新を行う。新配色の実機PASSや品質ループ完了とは扱わない。
+
+再接続後は`reconnect-1/`へ証拠を分離。通常USB列挙PID15641・0.983秒・終了0でUSB1/network0。
+更新PID15644・11.609秒・終了0・timeoutなし、進捗100%と対象Bundle限定lookupでfixtureの導入を確認した。
+既存pair/端末profile適合、署名/資材は全PASS。App138件のbuild完了→署名検証前後→導入前後hashと66ソースが一致。
+親もnative結果・install結果を直接確認した。再build、追加ペアリング、DDI、Runner、自動起動、本番操作は行っていない。
+ユーザーがFR26Fixturesをアイコン起動して明暗のHome/Calendar配色と私用追加/取消を確認する段階。
+
+その後、直前に案内した明暗Home/Calendar、2026年10月12日の私用追加/取消、淡色アイコンの確認に対し、
+ユーザーが「両テーマ問題なし」と回答した（2026-10-27）。新配色のネイティブ実機確認をユーザー報告としてPASSへ更新。
+新たな画像・自動UI測定を取得したものとは区別する。前ターンの結果保存はフックに拒否されたため未反映だったが、
+今回ユーザーが品質確認計画の実行を明示した現在ターンで記録を再開した。追加ビルド・端末起動・Runner試験は行わない。
+
+testerが最終ユーザー報告を保存し、合意済みFR-26範囲の総合PASS・必須未確認0へ更新。親も先頭を確認した。
+code-reviewerが配色修正を再レビューし、未解決の必須/推奨/任意はいずれも0件。初回の紫文字1件は解消済みと記録した。
+Codex Security差分スキャン`a23aaba2-87fe-4a91-9053-f42c3bf6806b`を開始。分離worktreeのFR-26製品/試験/ビルド/ルール/
+関連設計/プレビュー25件だけを対象とし、混在README/progress履歴・別作業設定・認証情報をコピーしない。
+基準は`06710bcc2bd8ee5c31e1be99b5b5a696208f494b`、authoritative snapshotは`8908674cabac581f1ae6a143c39abe01b5a52188eb2b9d8ec7b83c55c23b1082`。
+preflight専用Sol担当へ読み取り確認を正式委譲。現時点でSecurity完了や指摘ゼロとは扱わない。
+
+その後preflight全3項目PASS、独立Sol担当の脅威モデルと分担した読み取りレビューを実施した。
+source-like inventory17件に加えて、rules/CSV/pbxproj/設計4件/preview記録の8件を親が確認し、25件を網羅。
+候補0件を正式記録し、一般的な保留タスクを解消。Pluginの最終draft保存・seal・完了結果読取が成功した。
+2026-10-27のFR-26差分監査はcoverage complete、findings0・deferred0。コード再レビューとともに要修正0。
+正規成果物は`~/.codex/state/plugins/codex-security/scans/TimeManager/06710bcc2bd8ee5c31e1be99b5b5a696208f494b_20261027T070103Z_l8or6rdx/`。
+実効本番ルール、SDKエラー本文の実値、全リポジトリの監査や新しい実行試験は対象外。
+XCTestホストのFirebase初期化と、DEBUGデモの初期化省略・注入したprivate CRUDの非接続は区別した。
+使用量は取得できた5threadのpartial実測で12,360,269tokens（うちcached input12,000,640）、42thread未取得。
+会話履歴を含む集計であり今回監査専用の消費量とは断定しない。README等の結果同期後にFR-26だけをコミットする。
+
+品質確認後、2026-10-27 16:14 JSTに`time-manager-f4eaf`の`cloud.firestore` releaseと参照rulesetを読み取り。
+GETはいずれも200、2.022秒・native0。既存ログインのtoken更新のみ行い、認証ファイルは不変、予定データ参照・本番書込みは0。
+現行rulesetは`c82cb597-8f7c-452d-a467-a29cf3fedd94`。本番にはprivateEventsルールがなく、ローカルとの差は本人限定CRUDの3行追加だけ。
+`users/{uid}`直下の既存許可はサブコレクションへ継承されないため、追加により本人のprivateEvents読書きが可能になる。
+他UID・未認証者は引き続き拒否し、既存schedules/categories/records/scheduleExceptionsのルールは不変。データ作成・移行・削除は行わない。
+取得結果と実差分は`.codex/eval/results/fr26-production-rules-read-2026-10-27/`へ保存。本番適用は対象と影響を示した別の明示承認待ち。
+
+### 2026-10-26：祝日名を承認済みの日付直下へ復旧
+
+ユーザー提供の`IMG_5720.PNG`で、実機の2026年10月12日「スポーツの日」の全文表示を確認した。
+同時に「10月12日 月曜日」の直下への移動依頼を受けた。現状は私用追加ボタンの下に表示されている。
+復旧先は2026-09-30承認済み`ui-preview/private-calendar/index.html`の選択日見出しで、
+`#day-heading`内の`.holiday-label`は`display:block`により日付の直下へ表示する。
+この既存承認デザインへ戻す不具合修正に限り、`.codex/flow.md`の例外に従い新規プレビュー承認を省略する。
+2026-10-26に提示した限定修正手順もユーザーが実行承認済み。
+対象は日別見出しの表示順だけとし、祝日色・追加操作・データ・月セルは維持する。製品ビルドと実機確認は省略しない。
+
+既存祝日表示ブロックを日付行の直後・私用追加ボタンの前に移動した差分だけであることを親も確認した。
+新規Sol担当が既存fixtureを実機向け増分ビルドし、PID27776・150.705秒・終了0で成功。
+USB更新はPID28018・12.130秒・終了0、1回だけ実施し、対象Bundle限定lookupで導入済みを確認した。
+既存署名・arm64/iOS・CSV一致・端末適合・本番plist除外はPASS。DDI・Runner・自動launch・本番操作は行っていない。
+証拠は`.codex/eval/results/fr26-holiday-heading-layout-2026-10-26/`の`layout-change.diff`、`build-result.json`、
+`usb-install-native-result.json`、`usb-install-result.json`。親が実際の差分・終了値・検証項目を読み取った。
+ユーザーへFR26Fixturesを開き直し、2026年10月12日の表示順と翌13日の不要な空白がないことの確認を依頼済み。
+21:51のユーザー提供画像で、日付見出し→赤い「スポーツの日」全文→私用追加ボタンの表示順を親が確認した。
+その後ユーザーが13日の余白にも問題ありと回答し、21:53の13日画像とともに「12日も13日も日付の下のスペースが広い」と指摘した。
+表示順のみ確認済みであり、見た目の受入完了とは扱わない。現行の日別VStackは間隔12pt、私用追加ボタンは高さ44ptで中央寄せ。
+2026-10-26にユーザーが、日付と祝日2pt・見出しと私用追加4pt・ラベル上寄せ・操作領域44pt維持の手順を実行承認した。
+既存HTMLで対象部分だけプレビューを更新し、12日/13日の間隔を確認・承認してから製品へ反映する。
+新プレビューは未承認のため製品は前回の表示順修正版を維持し、正式レビュー・Security・コミットは保留する。
+
+余白調整プレビューは`ui-preview/private-calendar/index.html`を再利用して更新した。
+`http://127.0.0.1:8765/?date=2026-10-12#calendar-page`からカレンダーを開き、枠外の12日/13日ボタンで比較できる。
+親がアプリ内ブラウザで1280×1000と375×812を実測。12日は日付/祝日間2px・私用追加まで4px、13日は祝日要素0件・日付/追加間4px。
+私用追加と右側＋の領域は44px以上、横溢れなし、console warn/error0件。両日の私用追加から選択日を持つ入力画面が開き、取消で戻ることを確認した。
+ブラウザの一時画面サイズ指定は解除済み。プレビュー対象範囲の提示前ゲートはPASS。
+証拠は`.codex/eval/results/fr26-compact-header-preview-2026-10-26/`の`browser-check.json`、`desktop-12.jpg`、`desktop-13.jpg`、`mobile-12.jpg`、`mobile-13.jpg`。
+これはHTML上の確認であり、SwiftUIの行高・Dynamic Type・実機の配色・本番保存は未検証。製品への反映は、この間隔の見た目の承認後に進める。
+
+続いてユーザーが「スポーツの日の下にはもう少しスペース」と希望し、祝日下だけ4px→8pxへ広げる微調整を実行承認した。
+同じプレビューの祝日下を8pxへ更新し、日付/祝日2px・非祝日の日付/追加4px・44px操作領域は維持した。
+親が375×812と1280×1000で、12日の2px/8px、13日の祝日要素0件と4px、横溢れなしを再実測。追加/取消も成功し、console warn/errorは0件。
+新版の提示前ゲートはHTML対象範囲でPASS。証拠は前記ディレクトリ配下`holiday-gap-8px/`の`browser-check.json`と各サイズ/日付の画像。
+一時viewportは解除し、新版12日をブラウザへ表示して保持した。上記2px/4pxの測定は旧版の履歴であり、現行は祝日下8px。
+ユーザーがこの新版へ「承認」と回答し、通常モードへ戻した後に「続けて」と実行を再開した。
+承認版は同じHTMLと`holiday-gap-8px/mobile-12.jpg`で、対象はSCR-05の日付/祝日/私用追加のまとまりと間隔、追加操作。
+確定値は日付→祝日2pt、祝日あり時の私用追加まで8pt、祝日なし時は日付→私用追加4pt。ボタン操作領域44pt以上を維持する。
+未再現はSwiftUIの文字メトリクス、Dynamic Type、実機ダーク色等。承認はこれらの実機PASSを意味しない。
+設計へこの承認内容を同期してから、製品のSwiftUI変更・隔離fixtureビルド・USB更新・ユーザーの実機確認へ進む。
+
+基本設計SCR-05へ承認仕様を同期済み。製品はDayListViewの見出しだけをtop HStack＋左VStackへ変更し、
+日付/祝日2pt、祝日あり8pt/なし4ptの私用追加、ラベル上寄せ・44pt以上の領域を実装した。
+右側＋は独立した44pt以上の領域として確保し、月セル・予定行・区切り・色・文字サイズ・actionは維持。親も実ソースを確認した。
+実機向けビルドはnative PID34615、上限1800秒で開始。直前の競合ジョブは検出なし。
+この時点のUSB照会は端末0件のため、ユーザーへUSB接続とロック解除を依頼した。導入は未試行で、接続回答後に条件を再確認する。
+今回の証拠保存先は`.codex/eval/results/fr26-compact-header-device-2026-10-26/`。製品の実機表示はまだ未確認。
+
+余白調整版のnative buildはPID34615・154.883秒・終了0、timeoutなしで成功した。
+親が`build-result.json`と`resource-verification.json`を直接確認し、CSV同梱・byte一致・スポーツの日行・本番plist除外はPASS。
+build前後の66ファイルhashは不変、製品/基本設計/進捗の差分checkもPASS。既存133 XCTest・認可15項目は再利用した。
+USB0件の後は未回答のまま同じ照会を繰り返さず、更新は未試行。接続回答後に既存preflightと承認済みのUSB更新1回へ進む。
+現行iPhoneには前回の表示順修正版が残るため、今回の間隔を実機で確認済みとは扱わない。
+
+2026-10-27にユーザーが「接続した。プラン不要」と回答した。前日のUSB0件からの条件変化として、
+ビルド済み成果物と現在の署名/端末適合を再確認し、未試行の承認済みUSB更新1回を再開する。
+再ビルド・自動launch・Runner・DDI・本番操作は行わない。今回の導入証拠は`fr26-compact-header-usb-2026-10-27/`へ分離する。
+
+正式debuggerを新規委譲したが、最初の証拠ディレクトリ作成が`[delegation_missing]`で拒否された。
+理由は「親ターンの有効な実行委譲とSubagentStartの対応を確認できない」。USB照会・署名再検証・導入は未実施で、出力dirも未作成。
+親がフックの関連実装と状態を読み取り、当該状態のpending/authorized subagentsが空であることを確認した。
+登録が成立しなかった内部原因は未確定。フック・認可ファイルの変更や手段を変えた導入は行っていない。
+ビルド済み成果物は保持。プロジェクトAGENTS.md:8の親実行指定の扱いを確認し、通常のフック確認を受ける親による限定USB更新を次の判断点とする。
+
+その後、親の記録更新時に通常フック自身が同一スコープの認可を更新したため、正式followup_taskで再委譲した。
+子の証拠dir作成も通常フックが許可し、親での導入やフック変更へ切り替えずにpreflightを再開できた。
+現appの厳密署名・arm64/iOS・profile期限/AppID・66ソース一致・CSV一致/スポーツの日行・本番plist除外はすべてPASS。
+ビルド時のapp全体hashは未保存だが、今回138ファイルhashを保存し、実行ファイル/CodeResourcesの時刻が終了0ビルド記録と同秒であることを照合した。
+USB照会はnative PID5673・終了0・0.654秒、USB/network/totalがすべて0。Lockdown・pairing・更新は未試行で、同条件を再照会していない。
+親も各preflight/result JSONを確認した。さらにIORegistryのUSBツリーを1回読み取り、iPhone一致0件/Apple vendor node0件を確認（終了0、識別子は出力していない）。
+現在のUSB認識が成立しておらず、ケーブル等の内部原因は未確定。ケーブルの差し直しとロック解除を依頼し、条件変化後に再確認する。
+診断文のPython保存は削除コマンド解析のフックで拒否され未作成。既存JSON証拠は保存済みで、この進捗へ結果を同期した。
+
+ユーザーが「つなぎ直した」と回答したため、接続の条件変化後に`reconnect-1/`へ証拠を分離して正式再委譲した。
+USB照会PID6011・終了0・0.493秒でUSB1/network0/total1を確認。
+未試行だった承認済みUSB更新を1回実施し、native PID6034・終了0・8.670秒・timeoutなし・進捗100%で成功した。
+対象Bundle限定lookup成功、既存paired/current端末profile/署名/資材/66ソースbaseline適合もPASS。138ファイルのapp hashは導入前後で不変。
+親も`usb-install-native-result.json`と`usb-install-result.json`を直接確認した。自動起動・Runner・DDI・新pairing・本番操作は行っていない。
+標準apply_patchで`reconnect-1/diagnosis.md`も保存済み。前段の診断未作成は初回USB0の履歴であり、新版の導入は完了した。
+ユーザーがFR26Fixturesを開き直して12日/13日の間隔と私用追加→入力画面→取消を確認するまで、実機UIは未確認・総合LIMITEDを維持する。
+fixtureでは通常予定編集を無効化しているため右の緑＋は配置/領域のみが対象。通常予定追加の実操作は今回の確認対象へ加えない。
+
+2026-10-27、ユーザーが`IMG_5724.PNG`（12日）と`IMG_5725.PNG`（13日）を提示し、直前に依頼した両日の間隔と私用追加/取消の3項目へ「問題ない」と回答した。
+親が両画像を目視し、12日は日付直下の祝日名全文とその下の間隔、13日は日付直下の私用追加を確認した。
+画像で確認した配置と、入力画面/取消のユーザー申告は区別する。新しい自動UIテストを行ったわけではない。
+前ターンの記録更新はフックに拒否され未反映だったが、ユーザーの「続けて。プラン不要」で同一スコープの実行を再開し、ここへ記録した。
+FR-26主要UIの未確認項目は解消したため、既存証拠を再利用してテスト担当が最終判定し、PASSを確認してから正式レビューへ進む。
+以前のRunner遅延や署名拒否の内部原因は解明済みとは扱わない。隔離fixtureの実機結果と実製品の本番接続は区別し、本番ルールは未反映のまま。
+
+ユーザー指定によりプラン提示を省略し、操作プレビューの作成・確認を進めた。
+確定事項はTimeManager内への手入力、日付のみ（時刻は保存しない）、カレンダーへの
+「プライベート」フィルター追加、日本の祝日名と日曜同様の赤文字表示。
+2026-09-30にユーザーがホームA専用カードを選択し、時刻不要へ変更した。
+私用の時刻入力・終日切替・時刻表示を除いたプレビューへ修正済み。任意メモは維持する。
+私用のサンプルデータと保存オブジェクトからも時刻を除去し、B/C比較操作は撤去した。
+変更後の自動チェックと実操作確認はPASS。日付のみの保存・編集・日付変更の反映、
+未入力エラー、空状態、保存失敗と再試行、既存時間管理の時刻維持を確認した。
+375×812・1280×1000で横溢れなし、コンソールerror/warnは0件。
+変更版の証拠画像は`/tmp/timemanager-private-date-only.png`。以下の3案比較は変更前の確認履歴。
+
+- 保存先：`ui-preview/private-calendar/index.html`。検証記録：同ディレクトリの`review.md`。
+- 起動：`python3 -m http.server 8765 --bind 127.0.0.1 --directory ui-preview/private-calendar`。
+- ダミー予定だけで動作し、外部通信・DB・認証・永続保存なし。再読み込みで初期状態へ戻る。
+- 提示前検証：HTML範囲でPASS。Codexアプリ内ブラウザの1280×1000・375×812で横溢れなし。
+  3案切替、追加・編集・削除と取消、4フィルター、月移動、空状態、入力エラー、保存失敗と再試行を実操作で確認。
+  時刻エラー修正後に保存が2クリック必要だった問題はblur時のレイアウト移動が原因で、修正後1クリック保存を確認。
+  コンソールerror/warnは0件、`node ui-preview/private-calendar/selfcheck.cjs`もPASS。
+- 祝日は2026年9〜10月の4件のみ。内閣府CSVとの一致を確認。全期間の祝日データは製品実装時の対象。
+- プレビュー時の未再現：SwiftUI固有の操作・Dynamic Type・ダークモード・実機・Firestore保存。承認時点では製品コード未変更（現在の実装結果は下記）。
+- プレビュー承認：2026-09-30、ユーザー「これで実装」でA専用カード・日付のみの最終版を承認。対象はホーム・カレンダー・登録/編集/削除、空状態・保存失敗/再試行、祝日表示。未再現範囲は上記のとおり。
+- 実装承認：ユーザー「プラン不要で実装を続けて」。再承認せず関連設計への同期と製品実装・検証を進める。
+- 設計同期：2026-10-01、FR-26として要件・アーキテクチャ・基本設計・詳細設計へ反映済み。プレビューとの照合で当日メモ表示、次の1件、カレンダー私用先の並び順を確認。`git diff --check`はPASS。
+- 実装担当：`implementer`へ委譲済み。製品コード・XCTest・ローカルFirestoreルールを対象にする。本番ルールのデプロイは未承認・未実施。
+- 実装結果：PrivateEvent別保存とCRUD、日付だけの入力・編集・削除、ホーム専用カード、カレンダー4フィルター、祝日名と休日赤字を実装済み。XCTestを9件追加した。
+- 担当の引継ぎ：Astra担当の利用上限で停止したため、利用可能な親継承モデルの担当へ同じimplementer手順で引き継いだ。プロジェクトのモデル設定自体は変更していない。
+- コンパイル検証：`xcodegen generate`、iPhone 15／iOS 17.2向け`build`・`build-for-testing`がPASS。DerivedDataは`/tmp/TimeManagerFR26DerivedData`。アプリBundle内の祝日CSV1067件はソースと一致。
+- 実行検証：Simulator bootがexit 60（launchd_simのsession bind失敗）。起動失敗を反復せず、XCTest・SwiftUI実操作は未実施。実製品ソースを使う隔離ハーネスで日付・Codableの日付のみ保存・並び順・祝日など15項目を実行しPASS（exit 0）。CSV1067件の不正・重複は0件。コンパイル成功をXCTest実行PASSとして扱わない。
+- 総合判定：`test_report.md`のFR-26は`LIMITED`。Firestore認可は隔離Emulatorの実15項目でPASS（下記）。XCTest・SwiftUI実操作が未実施のため、Phase 7 Step Cの停止条件に従い正式なコードレビュー・セキュリティゲートへ進めない。本番Firebaseへの接続・ルール反映・DB変更は行っていない。
+- 再開：2026-10-01、ユーザー「次いこう。プラン不要」で実行検証を継続。debugger責務でSimulatorログと接続済み実機の安全な代替経路を調査し、tester責務で一時環境のFirestore Emulator導入・認可試験を進める。既存端末データ削除・本番変更・Pushは許可範囲に含めない。
+- 再調査結果：接続済みHK（iPhone 12 Pro Max／iOS 26.6.2）はavailable (paired)だが、Developer Disk Imageマウント不可・ddiServicesAvailable:falseで実機テスト/デバッグ起動は実行不可。現在のdevicectlにはDDI管理機能がない。Simulatorのsession bind失敗の直接原因は未特定で、安全な修復根拠なし。起動失敗の無条件再試行・erase・削除・サービス強制停止は行わなかった。
+- 物理ビルド：既存署名資材を使いgeneric iOSのbuild-for-testingを1回実施。部分生成後にCPU 0%・ログ0 bytes・3分超ファイル無更新となり、当該jobだけ中断（exit 130）。部分appは未署名でbuild／署名PASSではない。実機へのインストール・Apple側登録更新は未実施。診断証拠は`/tmp/timemanager-fr26-runtime-diagnosis.md`。
+- Firestore認可：Temurin 21.0.12.1・Firebase CLI 15.32.1・Rules Unit Testing 5.0.2を一時環境へ配置し、実firestore.rulesのSHA一致を確認。demo-timemanager-fr26・127.0.0.1:18080で本人CRUD/listと既存schedule読取を許可、未認証・他UIDの操作拒否を含む15項目PASS（exit 0）。XDG_CONFIG_HOMEでconfigstoreを隔離し、共通HOME・既存ユーザー設定は変更なし。終了後のEmulatorプロセス・ポート残存なし。証拠は`/tmp/timemanager-fr26-rules/emulator-test-xdg.log`。
+- 環境選択：ユーザーが「2」でこのMacの復旧を選択。全端末Shutdown・他テストなしを確認後、現在ユーザーのCoreSimulatorServiceだけを再生成し、iPhone 15／iOS 17.2の起動を1回試すプランを明示承認済み。失敗時はログ保存して停止し、データ削除・初期化へ進まない。
+- 復旧再開：2026-10-02「プラン不要」の明示後、debugger責務へ正式に委譲できた。前ターンまでの認可フック拒否を回避・無効化せず、現在の認可で実行する。本番設定・既存端末データは維持する。
+- 復旧実測：他のxcodebuild／xctestなし・全端末Shutdownを確認し、UID 501のCoreSimulatorService PID 11822だけをTERM。simctl listで新PID 12108を確認し、対象iPhone 15へbootを1回実行した。Booted表示にはなったが、bootstatusの本文は33秒後にStatus=3／isTerminal=YES／Data Migration Failed。ready失敗としてXCTest・SwiftUI実操作は未実施、追加boot・サービス再停止・erase・端末／キャッシュ削除は行わない。
+- 終了値の区別：取得した終了0はrtk xcrun経由の外側シェルの状態で、生simctlの終了値は独立未確認。本文の終端失敗を成功へ読み替えない。直接原因は未特定。証拠は`/tmp/timemanager-fr26-recovery/recovery-report.md`と`bootstatus-iPhone15.txt`。対象はBooted表示のまま残し、データ削除・初期化と本番変更は行っていない。
+- 原因調査再開：2026-10-02、ユーザー「調査して」を受けた前ターンは、調査担当への再委譲・統合ログ読取・進捗記録を認可フックが拒否して未実施。「プラン不要。続けて」の明示後は正式な再委譲が成功し、状態を変更しない詳細ログ調査を進める。追加起動・サービス停止・初期化・本番変更は対象外。
+- 原因調査結果：失敗時刻前後のホスト統合ログ・クラッシュ記録と既存端末の通常ログ・当日ASLを読取確認したが、移行処理の発信元・例外・原因コードは得られなかった。描画設定の欠落は既定値へフォールバックし、後発のSIGILLは別のホストプロセスで、いずれも移行失敗との因果は未確認。端末固有条件と共通host/runtimeの区別は未確定。既存guest tracev3の詳細読取には未解決の制約が残る。診断コマンド・観測結果・限界は`/tmp/timemanager-fr26-recovery/migration-diagnosis.md`へ保存。状態変更・製品変更はせず、XCTest／SwiftUI未実施・LIMITEDを維持する。
+- 比較起動：2026-10-02、ユーザー「プラン不要。続けて」で別の既存端末を1回比較起動する提案の実行を依頼。外部テストなしを確認し、Shutdown中のiPhone 15 Pro／iOS 17.2（D5DCBEBF-CAA9-4B19-8994-A86310AE78E2）へbootを1回実行。Python subprocessで生xcrunの終了0を記録し、bootstatusも約60.5秒で終了0・Finishedに到達した。元iPhone 15は触らず保持。元端末固有条件の疑いは強まるが、データ破損の確定ではない。証拠は`/tmp/timemanager-fr26-recovery/control-boot-report.md`。
+- 検証再開：ready成功のiPhone 15 Proで承認済みの本番非接続XCTestをtesterへ委譲。旧`/tmp/TimeManagerFR26DerivedData/Build/Products`が存在しないため、利用可能な既存成果物を確認し、必要なら隔離DerivedDataへテスト用ビルドを再生成する。並列実行なし、結果バンドル保存。SwiftUI実操作の自動化環境は未確認で、起動・表示のみを実操作PASSにしない。
+- テスト用ビルドの早期中断：既存SourcePackagesを指定したbuild-for-testingを約2分で中断（exit 130）。親PIDのCPU 0・ログ0 bytes・DerivedData未生成を確認したが、子孫プロセスや出力バッファを中断前に確認しておらず、停滞の確定根拠が不足していた。ビルド失敗とは判定しない。XCTestは未実施。無条件再試行をせず、CLI応答・実行方法の診断をdebuggerへ委譲した。
+- ビルド初期化診断：native `xcodebuild -version`は30秒上限内の約18.7秒で終了0。SourcePackagesは存在し、前試行はRTKを通さない直接ログ記録だった。一般的なCLI無応答やRTK出力バッファでは説明できず、前試行の待ち場所は未特定。診断は`/tmp/timemanager-fr26-recovery/build-init-diagnosis.md`。観測不備を修正し、親と子孫プロセス・CPU・ログ・生成ファイルを30秒ごとに監視する単一の再試行を承認済み検証範囲でtesterへ委譲した。空ログだけで停止せず、進行証拠がない場合は3分以上の継続観測と待ち場所を記録して自jobのみ中断する。
+- 観測付きビルド結果（2026-10-02）：子Swiftコンパイラの活動とPackage Graphの進行、Firebase 11.9.0保持を実測。その後Simulator destinationを検出できずnative exit 70で終了した。available destinationsはDDI未準備のHKだけで、製品コンパイル前の環境失敗。元monitorのwaitとerror xcresultで確認し、testerが`test_report.md`へ記録済み。XCTest・デモ実操作は未実施。Package.resolved変更なし。監視の再接続時に既存jobを検出し、二重起動を防いだ。
+- 比較再確認の依頼（2026-10-03）：ユーザーが別の既存Simulatorを1回起動する比較を明示依頼。昨日の結果は`test_report.md`に残るが`/tmp`証拠は現在見つからない。前ターンの事前確認はフック拒否で未実施、「プラン不要」の明示後に正式委譲して今日の比較だけを再開した。初期化・削除・サービス停止・本番変更・ビルド再試行は行わない。
+- 比較結果（2026-10-03）：他のxcodebuild／xctestなし・全端末Shutdownを確認し、既存iPhone 15 Proへbootを1回だけ実行。native exit 0・Booted表示を確認した。初回bootstatusの結果取得が不完全だったため、追加起動せず観測結果のファイル保存に修正して非`-b`監視を再取得したが、60秒上限でタイムアウト（起動・終了待ちを含む約78秒、本文なし）。readyと移行失敗のいずれも未確認で、元端末固有のデータ破損とは断定しない。元iPhone 15はShutdownのまま未操作。監視プロセスの残存なしも確認した。比較はLIMITED、XCTest・UIは未実施。
+- 比較証拠の保管：`test_report.md`と`.codex/eval/results/fr26-control-2026-10-03/report.md`へ同期した。後者のJSONには生終了値・時刻・監視タイムアウトを保存し、`git check-ignore`でテストレポートと証拠がGit除外対象であることを確認。端末データの削除・初期化、製品コード・本番設定の変更は行っていない。
+- 実行先の切り分け（2026-10-03）：選択Xcode 15.2・CLIの参照先は一致し、iOS 17.2と比較端末はavailable。静的なiOS 16.2／scheme設定にも矛盾なし。`-showBuildSettings`と`-showdestinations`は各1回、60秒上限で`Resolve Package Graph`までの出力しか取得できなかった。実効設定・実行先一覧・ハングの有無は未確認。照会由来の関連プロセス残存なしを親でも確認。対象時刻のCoreSimulatorService／SimRenderServer／launchd_simログには該当行なしで、タイムアウトや昨日のexit 70の直接原因は未特定。診断証拠は`.codex/eval/results/fr26-destination-2026-10-03/`にGit除外で保存。
+- 条件を変えた非ビルド観測：60秒だけでは低速な正常処理と区別できないため、既存SourcePackagesを明示し、自動パッケージ解決を無効にした`-showdestinations`を1回、親子のCPU活動を記録して確認。FirebaseのPackage.swiftコンパイルとgRPCのパッケージ定義処理を経て407.38秒でnative exit 0。iPhone 15 Pro／iOS 17.2を含むSimulator実行先一覧を取得できた。Firebase 11.9.0・Package.resolvedのSHAは不変。キャッシュ指定だけが成功理由とは断定せず、昨日のexit 70の直接原因は未特定。終了直前の暫定スナップショットは約1秒後の最終結果で更新された。新しい製品ビルド・XCTest・端末起動は行っていない。
+- 起動準備の再観測：実行先認識と低速処理の進行が確認できた条件で、比較端末への非`-b` bootstatusを1回だけ180秒上限で観測。15:38:37〜15:38:40 JSTの3.579秒でnative exit 0、本文は`Device already booted, nothing to do.`。Finished／移行完了の終端本文とは区別し、使用可能かはXCTest実行で確認する。stdout／stderrとJSONを同診断ディレクトリのready-*へ保存。追加boot、元端末の操作、サービス停止・削除は行っていない。
+- XCTestの再開：実行先一覧に比較端末が掲載され監視コマンドも正常終了したため、承認済みの並列無効XCTestをtesterへ委譲。既存SourcePackagesと固定版を再利用し、必要なテスト用ビルドと実行を各1回に制限してnative結果・xcresultをGit除外証拠へ保存する。本番非接続、元端末未操作、同条件失敗の再試行なしを維持する。
+- XCTest結果の回収（2026-10-05）：担当の利用上限で報告が途切れたが、保存済みの10月3日のテスト用ビルドは1118.822秒・native exit 0、並列無効XCTestは398.974秒・native exit 0で終了していた。親がログのAll tests passed・PrivateEventTests追加9件と、native xcresulttoolのtestsCount=133／issuesなしを確認。全133件・失敗0でPASS。証拠は`.codex/eval/results/fr26-native-tests-2026-10-03/`に残存し、再ビルド・再XCTestは不要。
+- SwiftUI操作検証の再開（2026-10-05）：現在の比較Proと元iPhone 15はShutdown、他xcodebuild／xctestなしを確認。tester責務を親継承モデルへ引継ぎ、成功済み環境での画面確認に必要な比較Proの起動1回と、製品を変更しない独立UIテストハーネスの最小デモ起動・画像取得から再開する。既存DEBUG appを再利用し、元端末未操作・起動失敗時の追加試行なし・本番設定維持を引き継ぐ。
+- UI最小実験の経過（2026-10-05）：親継承担当のモデルcapacityで実行開始前に停止したため、project指定testerへ引継ぎ。比較Proのbootと既存DEBUG appのinstallは終了0。未対応のbootstatus `-timeout`指定は117となり、正しい非`-b`の外側180秒監視へ訂正し、既に起動済み・終了0を確認した。独立ハーネスとRunnerは生成できたが、担当が親CPU0・180秒無出力を根拠に自身のjobへSIGINTを送り、UIテストは75／TEST INTERRUPTEDで終了。ケース実行・画面取得は未実施。install／launch workerのハングを証明した結果ではなく、監視判断による中断と訂正する。
+- UI観測設計の見直し：成功したXCTestでも全体約399秒の大半が準備待ちであることを踏まえ、親CPUだけの短時間判定を停止。同種の早期中断が10月2日にもあったため、子・該当Runnerの活動とテスト開始ログを観測する方法へ見直す。既存ハーネスのxctestrunを使い、製品・ハーネス設定を変更しないtest-without-buildingを1回・最大15分で条件付き確認する。新boot・サービス停止・初期化は行わず、再度のtimeout／明確failでは同条件を再試行しない。
+- UI再確認の停止：同担当への再委譲は`redelegation_parent_expired`フック（親認可の失効）により、レポート訂正と追加確認が拒否された。追加jobは未開始で、フックを回避・無効化していない。旧jobの終了は確認済み。担当による読取ではUIハーネスの保存済みxctestrunは存在せず、本体unit用xctestrunをUI用に流用できるとは判断しない。再開時は有効な親認可とUI用の実行設定を確認し、早期中断を製品／Simulatorのハングと断定したテストレポート記載をまず訂正する。READMEには独立した結果同期だけをdesign-writerへ委譲した。
+- UI検証プランの明示実行承認：ユーザーが完成済み「SwiftUI操作検証を再開する」を実行依頼。親が現在ターンの認可状態`executing`を読取確認し、同testerへ正規に再委譲した。フック・認可ファイルは変更していない。比較ProはBooted、元iPhone 15はShutdownを確認済み。UIハーネスのbuild-for-testingで専用xctestrunを生成し、並列無効・最大15分の最小test-without-buildingを1回実行する。成功した場合のみ主要UI操作へ進み、失敗／timeoutは証拠を保存して同条件を再試行しない。製品コード・公開API・本番設定、新boot・サービス停止・初期化は対象外。
+- 承認済みUI検証の実測結果：UIハーネスのbuild-for-testingは終了0で専用`FR26UIHarness_iphonesimulator17.2-x86_64.xctestrun`を生成。親がFR26UITestsのIsUITestBundle=true・UI Runnerと安全なdummy host参照を確認。並列無効test-without-buildingは532.685秒で自然終了65、15分timeoutや自己SIGINTではない。stderrとnative xcresulttoolのerrorSummariesに、FR26UITests-Runnerがbootstrap完了前・テストコード開始前にsignal killで終了した記録を確認。シグナル送信元と根本原因は未特定。xcresultのtestsCount=1は予定された最小ケースであり、ケース実行やassertion成功を意味しない。
+- UI検証の停止条件を適用：最小demo起動・カレンダーtab assertion・画像取得と、全主要UI操作は未実施。担当が初回自己中断の原因断定を訂正し、今回の実測をtest_reportへ反映して総合BLOCKEDとした。親も生ログ・終了値・xcresultを確認。製品コードSHAは担当測定で前後一致、旧Xcodeテストjobの残存なし。新boot・サービス停止・初期化・本番変更・同条件再試行は行わず、正式レビューとセキュリティ確認へは進めない。READMEの最新結果同期だけをdesign-writerへ委譲した。
+- UI検証経路の成立条件：Git除外の独立XCUITestハーネスからDEBUGデモを操作する案を資料・SDK・コードで確認中。`TimeManagerApp`はXCTest検出条件がtrueならdemoより先に`Color.clear`を返すが、外部UIテストが対象アプリへその条件を注入するかは未実証。製品コードを変更せずdemo引数による最小launch／captureで判定する。技術メモの「先にdemo優先変更が必須」という断定は採用しない。訂正保存はフックの`delegation_missing`で拒否されたため未保存であり、回避・無効化せずこの判断を進捗へ記録した。XCTest時もinitのFirebase設定処理は呼ばれるコードであり、Auth／Firestoreの処理やOS権限のRootが非起動であることと区別する。
+- 祝日データの成立確認：内閣府CSVをCP932で取得・解析し1067日（1955〜2027年）、プレビュー4件との一致を再確認した。外部データ取得の最小実験はPASS。
+- README：製品実装・検証結果を同期済み。readme-writer→humanizer-jaを適用し、承認済み仕様と検証境界だけを反映。既存の運用文書変更とともに未コミットで保持する。
+- README結果同期（2026-10-05）：design-writerがreadme-writer→humanizer-jaを適用し、XCTest全133件（追加9件含む）PASS、SwiftUI実操作未実施・自己中断、総合LIMITED、本番ルール未反映を注記へ反映。親が本文と`git diff --check`のPASSを確認。拒否されたUIレポート訂正・追加確認の代行はしていない。
+- 最新UI結果のREADME同期：今回の自然終了65・UI Runnerのテスト開始前signal kill・原因未確定・主要UI未実施・総合BLOCKEDへdesign-writerが注記を更新。親が本文を確認し、旧自己中断だけを現在の阻害原因とは扱わない。成功済みの各検証と本番ルール未反映は保持する。
+
+---
+
+## Runner初期化の追加診断（2026-10-05）
+
+ユーザー承認の診断付き試験を1回だけ実行し、20:05:29〜20:06:51 JST、82.545秒、
+native exit 0、最小XCUITest1件・失敗0件で自然終了した。親がxcresult、標準出力、PNGを確認。
+カレンダータブの存在とホームの当日2件・メモは取得画像で確認できるが、主要操作の完了とは扱わない。
+Runner20641とtestmanagerd26310は対象Proの同じlaunchd_sim23671配下。
+4回のsampleコマンドのうち2回は取得成功、2回はコマンドの30秒上限。2回目開始は検出約23秒後。
+旧実行の直接終了理由はRunningBoardの`XCTRunner Initialization`期限切れ、15:40:03のSIGKILLと確定。
+今回の接続処理は正常に進んだため、旧初期化停滞の内部原因は未確定で、解消・修正済みとは扱わない。
+製品Swift・単体テスト・プロジェクト設定・ローカルルール・元ハーネス・専用xctestrunの79ファイルは
+親の開始前後SHA-256照合で変更0件。新boot、サービス停止、初期化、本番操作、診断再試行はなし。
+証拠は`.codex/eval/results/fr26-ui-init-diagnostic-2026-10-05-200414/diagnostic-report.md`と同フォルダ内。
+当初承認済み「最小テスト成功後の操作確認」へ戻り、testerへホーム・4フィルター・CRUD・空・失敗再試行・
+祝日表示の実操作を委譲した。成功済み133件等は再利用し、主要操作すべてPASSまで正式レビューへ進まない。
+
+## 主要UI操作の未完了結果（2026-10-06整理）
+
+2026-10-05の隔離操作ハーネスはbuild-for-testing成功。20:25:06開始の実操作では祝日撮影caseが
+42.701秒でPASSし、親が画像で10月12日と日曜の赤文字を確認した。祝日名の画像は省略表示のため、
+全文表示の確認は未完了。空状態ホームの追加CTAは同名2ボタンの選択エラー10006が6件あり、
+タップ送信前の失敗と確定。Tap activityは20:29:22.698に終了し、その後の長い待機要因は未確定。
+900秒上限で中断し、20:40:17終了、910.22秒、timeout・exit 75。製品不良とは断定しない。
+実際のメソッド開始は2件（祝日成功・空状態中断）。xcresultのtestsCount=3は合成Runnerエラーを含む。
+同名2ボタンを下側CTAに限定するハーネス修正後、buildはexit 0。20:51:25〜21:03:30の確認は
+720秒上限で中断（725.132秒・exit 75）。ケース開始記録がなく、Install/Launch worker待ちのため、
+追加CTAの停滞を再現した結果とは扱わない。事後App sampleも30秒上限でスタックを取得できなかった。
+testerが利用上限で停止したため、未整理の証拠を2026-10-06に正式debuggerへ引き継ぎ、上記の監査を完了。
+監査レポートは`.codex/eval/results/fr26-ui-timeout-audit-2026-10-06/diagnostic-report.md`。
+削除確認の取消後は編集シートが残るなど、未実行ハーネスの期待値も実装契約へ合わせて準備済み。
+新ハーネスは`.codex/eval/results/fr26-ui-operations-2026-10-06/`。最初は一意に選んだ空状態CTAから
+編集シートが開く1ケースのみを900秒上限で確認する。DatePicker形式は実画面で確認してから日付変更へ進む。
+制御スクリプトはready証拠JSON・Booted・競合なしを要求し、終了操作を所有xcodebuild PIDだけに限定。
+親がself-check PASS、製品等79ファイルの今回開始前後SHA-256集合一致、git diff --check PASSを確認。
+READMEとtest_reportを実測結果へ同期済み。準備段階では起動・ビルド・UI試験を実行せず、許可受領後の今回の結果を区別して記録する。
+登録・編集・日付変更・削除・取消・ホーム次1件・保存失敗再試行などの主要操作は未完了。
+証拠は`.codex/eval/results/fr26-ui-operations-2026-10-05-201812/`。診断1件PASSや画像のみで総合PASSにしない。
+2026-10-06のnative simctl照会はProと元iPhone 15の両方Shutdown、試験プロセスなし。
+既存Proの1回起動をユーザーに照会し、2026-10-06に「許可する」と完成済みプランの実行依頼を受領。
+正式testerへ起動状態・競合確認、1回起動と追加起動なしの準備監視、限定ケースのビルド・実行を委譲した。
+
+2026-10-06の実行結果：既存Proへbootを1回だけ実行しnative exit 0。追加起動をしないbootstatusもexit 0、
+Booted状態とSpringBoard画像で準備を確認した。専用xctestrunから限定1ケースを並列無効で実行。
+隔離build-for-testingは専用設定を生成したが、中断された会話でnative build終了値を保存できず、
+build exit 0の独立証拠は未取得。成果物存在とテスト実行をbuild終了値へ置き換えない。
+11:58:52開始、12:06:14にnative exit 65で自然終了（441.483秒）。上限中断や終了シグナル送信はなし。
+1ケース開始・1失敗、app.launchが54.700秒のケース内でタイムアウトし、追加CTAの候補取得・タップへ未到達。
+同名ボタン選択の修正は、この結果では検証済みとしない。
+保存済み一次ログではtestmanagerdの起動要求に対し12:02:03.782にtimeout、
+OSは12:02:14.752にエラーなしで完了し、12:02:15.111にTimeManager PID8468の成功応答を返した。
+テスト失敗終了12:02:10.784より後の応答遅着は確認済みだが、内部遅延原因は未確定。
+正式debuggerの照合で、12:01:33.782の要求受理から30秒で期限切れ、12:02:07.720に
+PID8468が生成されたことを確認。直接の失敗段階はOS起動応答待ちで、AX接続不良・署名拒否・
+メモリkill・製品deadlockを原因とする証拠はない。診断はlaunch-diagnosis/diagnostic-report.mdへ保存。
+12:07:20の保存済み観測でもPID8468がdemo・empty引数で存在し、アプリ未起動とは断定しない。
+証拠は新ハーネス内のboot-ready.json、booted-springboard.png、logs/run-result.json、
+empty-cta-opening.xcresultとlaunch-diagnosis/。製品等79ファイルのSHA-256集合は今回開始前と一致。
+新規起動・同条件再試行・元端末操作・サービス停止・初期化・データ削除・本番操作は追加しない。
+README・test_report・進捗を今回の結果へ同期し、git diff --checkはPASS。
+主要UIは限定ケース成功の条件を満たさないため未実施のまま、正式レビュー・セキュリティ確認も保留する。
+
+
+### 起動済みデモへの参照専用検証（2026-10-06）
+
+ユーザーが完成済みプランの実行を明示承認。親認可は読み取り確認でvalid・executing。
+正式testerへ、既存Pro・demo/emptyプロセス・競合なし・前面表示を確認したうえで、
+再launchしない参照専用ケース1回を委譲した。前面でない場合は操作せず停止する。
+新しい隔離ハーネスのみビルドし、同名2ボタンの下側CTAが一意かつ操作可能な場合だけタップ。
+編集画面と日付入力形式・時刻入力なしを記録し、日付変更・保存は行わない。
+並列無効、最大900秒。3分無出力だけで中断せず、上限時は所有xcodebuildだけ終了する。
+起動・activate・製品変更・サービス操作・初期化・削除・本番操作は含めず、同条件再試行なし。
+結果は接続・CTA・編集画面の到達段階を分ける。133件PASSは再利用し、総合判定と正式レビュー保留は維持。
+
+保存先は`.codex/eval/results/fr26-ui-attach-2026-10-06-174205/`。
+親が事前画像で空状態ホームの前面表示を確認し、再launchなし・前面guard・同名候補2件の一意選択をコード確認。
+隔離ビルド本文はTEST BUILD SUCCEEDED、RTK proxy exit 0。native build終了値は独立未取得として別記。
+17:51:29にnative xcodebuild PID19908で参照専用ケースだけを開始し、直前にBooted・対象PID8468・競合なしを確認。
+専用caseはtestAlreadyRunningDemoEmptyCTAOpensEditor、並列無効・900秒上限。
+17:54:57にnative exit 0で自然終了（208.528秒）、1件・失敗0件、ケース全体80.816秒。timeoutやシグナル送信なし。
+親がxcresult summaryのSuccess、同名2候補のframe/hittable、操作前後PNGを照合して確認。
+既存PID8468のまま、下側CTAから新規編集画面へ遷移し、予定名・日付2026/10/06・メモと時刻項目なしを目視確認。
+DatePicker private-dateは初期表示が日付ボタン型、AX内Button value2026/10/06、wheel count0。
+日付選択を展開した画面は未確認。日付変更・保存・他ケース実行は行わず、今回の試験は1回のみ。
+保護対象79ファイルのSHA-256集合は開始前と一致、新成果物と結果JSONはGit除外対象。
+以前のOS起動応答30秒超過は今回再launchしない条件で回避しただけで、内部原因の解消とは判定しない。
+今回の接続・CTA一意選択・新規編集画面はPASS。ホーム次1件・カレンダー空状態・4フィルターの内容・
+CRUD保存/日付変更/削除/取消・保存失敗後の入力保持/再試行・祝日名全文などは未完了。
+testerのtest_report・証拠READMEとdesign-writerのREADMEを同期し、親がnative結果・候補情報・
+前後画像・DatePicker初期表示を確認した。git diff --checkはPASS。正式レビューと本番ルール反映は進めない。
+
+
+
+
+### 残る主要UIと品質確認の実行承認（2026-10-06）
+
+ユーザーが完成済みプラン「FR-26の残る検証と品質確認を順番に完了する」を明示実行承認。
+順序はDatePicker展開観測→CRUD/日付変更→取消/削除/Home分岐→隔離fixtureで4filter/保存失敗→空/祝日全文。
+前の限定ケースでは対象外だった日付変更・保存・取消・削除も、今回のメモリ内デモ検証範囲に含む。
+正式testerへ委譲し、既存Pro・既存デモの前面表示と競合を直前確認して始める。
+製品画面・ViewModel・サービスを既存注入機能で使う別Bundle IDの隔離fixtureアプリ準備も承認範囲。
+Firebase/認証/通知/ScreenTime起動、本番データ操作、元端末操作、追加boot/サービス停止/初期化は含めない。
+各caseは並列無効・最大900秒・1回。同条件の失敗は反復せず、一次証拠をdebuggerへ渡す。
+主要UIが全PASSになってから正式レビューとCodex Security差分監査、結果同期、FR26だけのローカルコミットへ進む。
+公開API/仕様/hooks/authは維持。不具合修正は原因確認後の承認済み仕様への修復に限り、製品変更時は必要なXCTestを再実行。
+本番ルールは品質確認後に現行との差分と影響を提示する準備まで。反映は別途明示承認後で、Push/PR/mergeも行わない。
+Planモード中の再委譲拒否は迂回せず、今回のDefault/明示実行依頼で通常フック経路の正式委譲を受理した。
+
+今回の保存先は`.codex/eval/results/fr26-major-ui-2026-10-06-194302/`。
+日付観測用のnative build PID24623は19:49:13にexit 0、TEST BUILD SUCCEEDED。
+その後の状態確認/証拠保存は子側でdelegation_missingにより拒否され、試験・日付tapは未実行。
+親の読み取り確認でvalid・executingを確認し、通常のfollowup_taskで同じtesterへ未実行工程を再委譲。
+既存の成功済みビルドを再利用し、二重ビルド・同条件の試験再実行はしない。
+Gitのcodex/*新branch作成は、既存local branch codexとの名前空間衝突でexit128。変更は作られていない。
+元のcodex-cloud-instruction-guardと既存変更を維持しており、コミット前に参照整理の扱いを確認する。
+
+
+
+### 2026-10-07の再開確認
+
+2026-10-06のDatePicker展開試験はnative PID25362・exit0、全体69.211秒、1件0失敗・ケース20.228秒でPASS。
+会話中断後にtesterが保存済みxcresultから画像とAXを抽出し、親が日本語の月間カレンダー展開を実画像で確認。
+DatePickerボタンから日付セルを選ぶ方式を次の検証に使う。日付選択・変更・保存はこの観測では行っていない。
+証拠は`.codex/eval/results/fr26-resume-2026-10-07-datepicker-evidence/`。test_reportへ同期済み。
+Macは2026-10-07 09:32:01 JSTに再起動済みとsysctlの一次記録で確認。旧デモPID8468の継続前提は成立しない。
+再開時のxcrun経由simctl listは30秒でTimeoutExpired。関連runtime/app/testプロセスは幅制限なしpsで0件。
+cached device.plistのstate3をライブ起動証拠にせず、読み取り専用debuggerへ準備状態の調査を委譲した。
+条件変更した直接simctl listを1回だけ実行しnative PID30939・exit0、対象ProはShutdown・availableと確認。
+15秒間隔の観測で15.126秒時点に終了検出、保存まで15.224秒であり、正確な実処理時間とは断定しない。
+通常照会でhelper4件が自動起動したが、端末boot・app起動・サービス停止/再生成・初期化は行っていない。
+直接照会成功だけでxcrunタイムアウト内部原因を断定せず、以前のOS起動遅延とも区別して未確定を維持。
+証拠は`.codex/eval/results/fr26-readiness-2026-10-07-171519/`とそのdirect-simctl配下。
+承認済みプランの対象Shutdown時停止/追加起動なし条件に従い、UI試験・新fixturebuildは再開していない。
+既存Pro1回bootと準備確認、本番非接続デモ1回起動に限る追加許可を質問中。回答受領前に起動しない。
+その後ユーザー「許可 プラン不要」を受領し、debuggerへ直前条件確認・Pro1回boot/監視・demo1回起動を委譲。
+既に起動中なら重複起動しない。失敗/準備未確定なら追加操作をせず証拠保存で停止する。
+
+直前にProShutdown/available・競合0件を確認し、直接simctl bootを1回だけ実行。
+native PID32390、2026-10-07 17:57:54.209〜17:58:07.541 JST、13.335秒で自然終了60。
+stderrはlaunchd failed to respond、SimLaunchHostService.RequestError4 could not bind to session。
+内部原因は未確定、ツールのクラッシュ可能性という説明を実クラッシュ確定としない。
+ready_confirmed=false、bootstatus・post-boot再照会・PNG・demo起動・UI試験は未実施。
+追加許可のboot1回分は使用済み。同条件再試行・追加boot・サービス操作・初期化は行わない。
+証拠は`.codex/eval/results/fr26-recovery-2026-10-07-175753/`。testerにも停止を通知し、
+新harness/fixture/runDirは作成されず、read-only準備のみと確認。共有文書には環境準備失敗として記録する。
+原因調査は対象時刻の一次OSログ/クラッシュ報告の読み取り照合のみ追加し、実験は再開しない。
+
+その照合で17:57:57.483のamfid署名無効(-420)、17:58:07.346のAppleSystemPolicy読込拒否が、
+同一iOS17.2/x86_64 dyld共有cacheへ発生し、その直後session消失/bind失敗となったことを確認。
+拒否cacheは~/Library/Developer/CoreSimulator/Caches/dyld/22H730/com.apple.CoreSimulator.SimRuntime.iOS-17-2.21C62/dyld_sim_shared_cache_x86_64。
+サイズ2,436,349,952bytes、mtime08/31。OSによる拒否段階は確定、署名無効理由/実クラッシュは未確定。
+2026-10-07に読み取り署名監査中とREADME/Vault同期中の担当が利用上限となり、10/08『続けて』で同じ役割・設定のまま再開。
+signing-audit配下の保存済み19JSONを優先し、同じboot/完了済み検証を反復せず正規の対象限定再生成手段を調査。
+キャッシュ/署名/セキュリティ設定は変更せず、修復案の対象・容量・保全・ユーザーデータ影響を具体化する。
+
+10/08署名調査ではApple同梱dyld1125.5の対象限定staging生成手段を確認し、2件計2.44GBの保全後置換を候補化。
+追加領域見積8.38GB/空き14.71GB、未実行。修復候補はsigning-audit/diagnostic-report.mdに保存。
+その後、既存cacheの60秒verify未完了を待機上限300秒へ変えたread-only検証を1回実施。
+native PID93018・exit0、135.209秒時点に終了確認、valid on disk/DesignatedRequirement一致、timeout/signalsなし。
+原cacheメタデータ前後不変。静的署名検証はPASSだが、OS実ロード成功および10/07AMFI拒否理由は未確定。
+証拠はsigning-audit/verify-extended-2026-10-08/。この結果でcache2件の再生成/置換案は保留に変更。
+許可質問を『cache変更なしで既存Proboot1回・準備確認成功後demo起動1回』へ縮小、回答待ち。
+その後ユーザー『確認してよい』と完成済み起動確認プランの明示実行依頼を受領。
+親認可valid/executingを読み取り確認し、debuggerへ新しいProboot1回/監視/demo1回の起動確認を委譲。
+cache変更・再生成・置換は行わず、成功時は既承認majorUIへ継続する。
+旧2file置換提案の許可質問は実行対象として採用せず、cacheはそのまま保持する。
+
+10/08追加許可の起動確認結果：直前ProShutdown/available・競合0件、直接simctl bootを1回実行。
+native PID92940、19:39:25.772140〜19:39:36.234833 JST、10.466秒で自然終了60。
+外側監視のタイムアウト/終了シグナルなし。stderrはlaunchd failed to respondとsession bind失敗。
+19:39:29.279のamfid -420署名無効、19:39:35.919のAppleSystemPolicy同cache読込拒否、直後のsession消失を一次ログで親も確認。
+元cacheのcodesign静的検証PASSは維持するが、OS実ロード拒否は再現。判定差の内部理由/実クラッシュは未確定。
+停止条件によりready_confirmed=false、bootstatus・デモ起動・画像取得・build/UI試験は未実施。
+cacheは変更せず、追加boot1回は使用済み。同条件再試行・サービス操作・初期化・置換へ進まない。
+証拠は`.codex/eval/results/fr26-verified-cache-boot-2026-10-08-193922/`。READMEとtest_reportへ環境準備失敗として同期済み。
+既存133件・ACL15・限定UIのPASSは再利用し、今回をXCTest失敗件数へ加算しない。残る主要UI/正式レビューは保留。
+
+その後ユーザーは『生成・検証まで』を選択し、元cache保持の再生成物検証プランを明示実行依頼。
+親認可valid/executingを読み取り確認し、debuggerへ既存signing-audit/rebuild-stagingへの生成1回と新cache静的検証1回を委譲。
+競合/空き不足/出力先既存なら開始しない。生成900秒、検証300秒上限、空き1GiB未満でも所有する生成プロセスだけ停止する。
+元cache置換・Simulator/demo起動・サービス操作・初期化・生成物削除は今回の対象外。
+結果は別のrebuild-validation証拠へ保存し、成功してもOS実ロード/以前の拒否原因解消とは扱わない。
+直前競合0件・出力先未作成・空き14,085,726,208bytesを確認し、20:55:38 JSTにnative updater PID41633を1回開始。
+証拠はsigning-audit/rebuild-validation-2026-10-08-205538/、元cache保持、製品等79ファイルの既存SHA集合一致を親も確認済み。
+生成はnative PID41633・exit0、終了観測300.514秒。署名検証はnative PID41966・exit0、終了観測165.134秒、valid on disk/Designated Requirement一致。
+各1回・signalなし・上限/容量不足未到達。15秒周期の終了検出を含む時間であり正確な処理終了時刻とは区別する。
+想定2件の通常ファイル/x86_64形式を確認。新cache2,447,638,528bytes、map677,600bytes、計2,448,316,128bytes。
+ERROR0だがWARNING239件、cache overflowによる除外149件。旧map1784パス/新2458パス、旧だけ58/新だけ732で収録内容は同一ではない。
+旧だけ58件はRuntimeRootの個別ファイル実在を確認したが、個別ロード/fallback/実行互換性は未検証。配置差の影響整理まで置換判断を保留する。
+元2件の生成前/生成後/検証後statは一致。今回限定の生成/静的署名検証はPASS、OS実ロード/Pro/demo/UI/修復成功は未検証。
+元cache置換・backup適用・追加起動は未実施。次の保全/適用追加領域は約5.96GB、観測空き約19.88GBだが適用前の再確認が必要。
+README/test_reportへ今回限定PASSと総合BLOCKEDを区別して同期済み。既存Vault Inboxも証拠更新のみ行い、新規ノート/索引変更/昇格はしていない。
+親は署名stderr・native結果・58件のRuntimeRoot実在を確認し、製品等79ファイルの既存SHA集合も再照合して一致を確認。
+
+その後の優先順位一任を受け、除外58件のfat Mach-O構造を読み取り評価。全58にSimulator用x86_64slice/platform7/署名情報/範囲内segmentがあり、cache専用フラグは0だった。
+Apple同版Loader.cppのディスク読み込み経路と合わせて実験の根拠とするが、個別の署名検証/実ロード/互換性成功とは扱わない。
+ユーザーが『Simulator復旧を優先し、残るFR-26検証を完了』プランを明示実行依頼。
+親認可valid/executingを確認し、debuggerへ元2件保全・内容一致確認・検証済み2件適用・Proboot1回・ready成功後demo1回を委譲。
+競合/同runtime端末稼働/容量不足/元または生成物の記録不一致/backup既存なら適用しない。
+途中適用失敗は元2件へ復元。boot/ready/demo失敗時も、今回起動したProだけを必要ならshutdown1回して停止確認後に復元する。
+停止確認/復元失敗では証拠と保全物を保持して停止し、サービス停止・初期化・元端末・本番操作・再試行は行わない。
+成功時は既承認の残る主要UI→品質ゲート→FR26だけのローカルコミット→本番ルールの読み取り差分提示へ続ける。
+現行codex-cloud-instruction-guardでのローカルコミット規約例外も今回プランで承認済み。既存codex参照は改名/削除しない。
+Push/PR/マージ/本番ルール反映は未許可のまま。本番反映は実差分と影響提示後の別明示承認が必要。
+復旧実行の直前照会はnative0、同runtime端末停止/競合0/元・生成物の記録一致/backup未作成/空き19,549,786,112bytesを確認。
+証拠はsigning-audit/cache-application-2026-10-08-214544/。元cacheのコピーを開始し、内容比較が成功してから適用する。
+testerは既存harness/Firestore注入経路を読み取り準備済み。新しいready/PIDを受けるまで編集/build/testは再開しない。
+復旧結果は元2件の属性付き保全・全内容cmp一致・新2件適用後cmp一致が成功。backupと生成物を保持して新cacheを適用中、復元/shutdownは不要だった。
+Proboot PID52987/native0/終了観測10.026秒、bootstatus PID53098/native0/70.722秒、Finished本文とBootedとSpringBoard画像を確認。
+demo launch PID53354/native0/10.034秒、アプリPID53359、専用demo+empty引数を実psで確認し、ホーム空状態・追加CTA・2タブの画像を親も実見。
+ready-evidence.jsonはPASS/readytrue/demo_foregroundtrue。旧AMFI拒否内部理由、全ライブラリ互換性、過去Runner/launch遅延の解消は未確定。
+新しいready証拠とPIDをtesterへ渡し、残CRUD/取消/削除/ホーム分岐/Calendar空状態/祝日全文画像、隔離fixtureの4フィルター/保存失敗再試行を実行委譲。
+元2件backupはsigning-audit/original-cache-backup、適用/起動証拠はcache-application-2026-10-08-214544/。追加boot/実製品再launchを行わず検証する。
+
+10/08 tester利用上限による中断後、10/13『続けて。プラン不要』で承認済み検証を再開。新しい親認可valid/executingを確認。
+保存済みOct8ハーネスbuildはnative PID54172/exit0/368.838秒で完了していたが、実生成物はiphoneos17.2/Runner arm64-onlyだった。
+argvにSimulator destinationは存在する一方、Xcode build-requestはAny iOS Device/iphoneos17.2へfallback。Oct6成功時とproject.yml/pbxproj/schemeはbyte-identical、標準SDKROOTiphoneosだけを設定不具合と断定しない。
+destination不採用の内部理由は未確定であり、この実機用build成功をSimulator検証PASSへ含めない。UI試験はまだ実行されていない。
+10/13直接simctl listはnative PID16340/exit0/3.454秒、ProShutdown/available、demo/競合build・Runnerなし。過去PID53359を現存PIDとして使わない。
+診断証拠は`.codex/eval/results/fr26-resume-diagnosis-2026-10-13-102817/`。起動/画面取得/サービス操作/cache変更は行っていない。
+testerへ新コピーのnativeビルドにSDK iphonesimulatorを明示し、xctestrun platformとRunner/TestBundle x86_64の実検査ゲートを設ける準備を委譲。
+generic Simulator宛てのビルド準備まで行い、端末停止中のUI試験・install・launchは実施しない。前回許可のboot/demo各1回は使用済みで、UI再開の追加起動は別明示許可が必要。
+新コピー`.codex/eval/results/fr26-simulator-build-2026-10-13/`でXcodeGen終了0。
+10:36:33 JSTにnative xcodebuild PID17006をSDK iphonesimulator/generic Simulator宛て・900秒上限で開始。
+ProShutdownのままを読み取り確認し、ビルド後にxctestrun/Runner/TestBundleのSimulator用platform/x86_64を検査してから実行可否を判断する。
+新buildはnative PID17006/exit0/300.668秒/timeoutなし、TEST BUILD SUCCEEDED。実効SDKROOT=iphonesimulator17.2とXCBuildDataのplatform iphonesimulatorを確認。
+xctestrunはFR26UIHarness_iphonesimulator17.2-arm64-x86_64.xctestrun、参照先はDebug-iphonesimulator。Runner/TestBundle/Hostの全3件にx86_64+arm64を親もfileで確認。
+ハーネスのSimulator用ビルド準備に限定してPASS、UI実行/操作は未実施。Proはビルド前後ともShutdownで、起動/install/launchを行っていない。
+4フィルター/保存失敗用fixtureは既存注入とFirebase11.9.0を使う。10/13午後の確認でSourcePackages内のSDKソース欠損が判明し、既存cacheを再ビルドに再利用できるという判断は撤回した。別プロジェクトcompiled productsの直接流用は保証しない。
+test_reportとREADMEへOct8実機用成果物とOct13Simulator準備を区別して同期済み。
+製品等79ファイルの既存SHA集合は一致、適用cache2件のsize/mtimeはOct8生成物の記録と一致。内容不変を新たな全文hashで証明したものではない。
+SDK成果物照合の発見はVault Inboxの2026-10-13-xcodebuild-destination-sdk-artifact-mismatchへ1件記録し、索引1箇所を更新。元cache拒否との因果は主張せず、昇格/運用rules変更はしていない。
+git diff --checkはPASS。追加起動許可を受領するまで停止中Proのboot/demo launch/UI操作を実施せず、準備済みSimulator専用成果物を保管する。
+その後ユーザー『起動して良い』および追加起動からUI検証再開プランの明示実行依頼を受領。Pro/demo追加各1回は許可済み。
+親認可valid/executingを読み取り確認し、debuggerへ直前状態/競合確認・Proboot1回(max120s)・非-b bootstatus(max300s)・ready成功後demo1回(max120s)を委譲。
+既Booted/同demo前面なら重複起動しない。失敗/timeout/準備未確定は証拠保存で停止し、cache変更・shutdown・サービス操作・初期化・再試行は行わない。
+ready成功後、新PID/画像をtesterへ渡し、準備済みSimulator成果物で承認済み残UI検証を継続する。
+
+10/13追加起動の実測：Proboot PID19734/native0/9.018秒、非-b bootstatus PID19867/native0/59.654秒、Finished本文とSpringBoard画像を確認。
+demo launch PID20067/native0/1.867秒、app PID20079と --private-calendar-demo --private-calendar-empty を確認した。
+Home画像PID20096は120秒timeout、所有画像プロセスへの期限処理後のnative終了-15、計133.132秒。PNGは生成されず、ready-evidence.jsonはready=false。
+前面Home画像の未取得により承認済み停止条件へ到達し、UI試験・追加boot/launch/画像再試行・サービス操作・cache変更・shutdownは行っていない。
+統合ログ照会PID20370は11:12:07〜11:14:07の1回で120秒timeout/TERM/native-15、stdout0bytes。以前の未実施扱いを訂正し、同条件再照会はしていない。
+起動証拠は`.codex/eval/results/fr26-boot-resume-2026-10-13-110208/`。画像用CLIのtimeoutや期限signalをapp自発終了・クラッシュと混同しない。
+
+ユーザーのシステムデータ整理報告後、read-only診断を実施。hostbuildは22H730のまま、iOS17.2/21C62/x86_64の現行dyld cache本体とmapは全host-tag候補0件。
+RuntimeRoot/updater、元cacheのbackup2件、新生成staging2件、インストール済みdemo、準備済みSimulator用Host/Runner/TestBundleは存在する。保全物の復元・再生成・適用はしていない。
+既存Firebase SDK checkoutは.gitディレクトリだけでPackage.swift/SDKソースがなく、HEADも無効。pin11.9.0は維持し、依存が必要な後続build用に別cacheへの取得を候補とする（未実施）。
+14:59頃の正常終了psではapp20079が生存し両demo引数が一致、Proのlaunchd_sim19760だけを確認。競合xcodebuild/xctest/FR26jobなし。app生存は前面表示やreadyの証明ではない。
+整理後のsimctl list PID43639は120秒timeout、TERM/KILL後もwait未完了でcontroller終了1、native終了値未回収。後続psでは非検出だが、照会成功へ変更しない。live端末状態は未確認。
+初回の親によるapp非検出はps解析誤りとして訂正済み。整理と画像/照会timeoutの因果、サービス・描画・kernel内の停止原因はいずれも未確定。
+診断証拠は`.codex/eval/results/fr26-cleanup-impact-2026-10-13-144357/diagnostic-report.md`。読み取りと文書記録のみで製品/API/hook/認可ファイルは変更していない。
+次の最小候補は現ユーザーのCoreSimulatorServiceだけのTERM→終了確認→通常simctl読取1回→既存demo生存時だけHome画像1回。サービス操作は直前承認範囲外のため別承認待ち。Pro/demoが終了した場合は追加起動しない。
+ユーザーは質問パネルで『良い』と回答したが、そのターンは親実行認可なしとして正式再委譲をフックが拒否し、サービスを操作しなかった。READMEの結果同期もdelegation_missingで未反映。
+その後の通常本文『実行して良い。プラン不要。』により、現ユーザーの管理サービス1回TERM・終了確認・通常照会1回・既存demo生存時のHome画像1回を正式debuggerへ再委譲した。
+直前のUID/PID・Proだけのsession・競合なし・有効な親認可の照合を必須とする。timeout/不成立/Proまたはdemo終了時は停止し、追加起動・他サービス操作・手動cache変更・初期化・データ削除・本番操作を行わない。
+限定サービス再生成の実測：16:36頃にvalid/bypassedの親認可、UID501の一意なservice16344、Proだけのsession、demo20079と両flags、競合なしを確認。
+16:37:19にservice16344へTERM1回、2.005秒でPID不存在を確認した。非子processのためサービス自体のnative終了値は未取得。KILL・他サービス停止なし。
+16:37:47から直接simctl list PID47612/native0/1.132秒/timeoutなし。新service47617/UID501を確認し、CLI応答は回復した。
+ProはShutdown/available、demo20079とlaunchd_simは消失。ready=falseの停止条件に従い、追加boot/launch/activate/shutdown/画像は実行していない。
+証拠は`.codex/eval/results/fr26-service-recovery-2026-10-13-163635/`。元サービス内の停止原因、画像timeout、AMFI拒否、Runner遅延、cache/SDK欠損修復は未確認。
+残UI再開には既存Pro1回と準備成功時の本番非接続demo1回の追加起動許可が必要。既存データと保全物を維持する。
+有効な再委譲でtest_report.mdとREADME.mdの最新結果同期を完了し、親も一次結果とREADME本文を照合した。git diff --checkはPASS。製品・公開API・本番設定は変更していない。
+追加起動は質問パネル『良い』で許可済みだが、同ターンの正式再委譲は親認可期限切れで拒否され未実施。その後の通常本文『起動して良い。プラン不要。』を受領し、Pro1回・準備成功時demo1回をdebuggerへ正式再委譲した。
+追加起動の直前状態/競合/親認可、非-b bootstatus、実画像の準備確認を必須とする。timeout/失敗/準備未確定時は証拠保存で停止し、サービス・手動cache・追加起動・初期化・本番操作はしない。
+10/14継続時にOct13の保存済みnative結果を回収。boot51376/native0/3.811秒、bootstatus51388/native0/92.857秒/Finished、SpringBoard画像51560/native0/23.560秒。
+demo launch51624/native0/1.880秒、app51629と専用両引数・同Pro一致。Home画像51654/native0/12.596秒でPNGを取得し、親も空状態カード/追加CTA/Home・Calendarタブを実見した。
+前debuggerのモデル利用上限は結果記録前に発生したが、起動controllerは完了していた。追加boot/launchは消費済み、反復しない。証拠は`.codex/eval/results/fr26-post-service-boot-2026-10-13-171756/`。
+新debuggerへ保存結果の記録回収とOct14の直接一覧1回/ps1回による現状読取だけを委譲。現在条件が成立した場合だけtesterへ残UIを渡す。履歴画像を現在の前面証明に置き換えない。
+10/14 13:14 JSTの直接simctl一覧PID10349/native0/2.466秒ではProShutdown/available、Booted端末0。ps10387/native0/0.126秒ではapp51629/launchd_sim不在、競合testjobなし。
+保存済みpsの初回抽出で調査用bash本文が誤検出されたため、同じ保存候補からbashを除外して訂正。追加照会はしていない。新boot/launch/画像/build/testは0回。
+履歴ready-evidence.json=trueと現在current-check-2026-10-14-131413/current-evidence.json=falseを別記録とした。Shutdown理由、AMFI/Runner内部原因、cache/SDK修復は未確認。
+現在のUI開始条件が不成立のため、既存Proの追加1回起動と準備成功後demo1回起動には再許可が必要。元端末、サービス、手動cache、本番は操作しない。
+Oct14の回収結果をtest_report.md・README.mdへ同期し、親もnative結果・画像・本文を照合。git diff --checkはPASS。製品変更・新テスト・ローカルコミットはしていない。
+毎回の停止状態で個別許可を求めない継続起動許可を提案する場合も、明示承認前には適用しない。対象は既存Proと本番非接続demoだけ、各作業再開時に各1回・失敗時の再試行なしとする。
+ユーザー『起動を継続許可。プラン不要。』により、FR-26検証完了まで停止時の既存Pro/非接続demoを各再開時各1回起動する継続許可を受領。以後この範囲の起動は再確認しない。
+失敗・timeout・準備未確定時の同条件再試行は許可しない。サービス操作・手動共有cache変更・初期化・データ削除・元端末・本番は対象外。Oct14の今回起動準備をdebuggerへ正式再委譲した。
+継続許可による今回の実測：boot13318/native0/2.498秒、bootstatus13330/native0/96.046秒/Finished、SpringBoard画像13541/native0/9.889秒。親も画像実見して描画を確認。
+demo launch13607は120秒timeout、所有launchクライアントへTERM後native-15/120.024秒。stdout/stderrとも空、appPID・前面・Homeは未確認でready=false。client終了をapp終了と断定しない。
+証拠は`.codex/eval/results/fr26-continuing-boot-2026-10-14-155837/`。boot/launch各1回、Home撮影/build/test0回、KILL・追加起動・サービス/cache操作なし。
+承認済み残検証プランのFAIL原因確認に沿い、debuggerへ読取専用の現在ps1回・app存在時のsample1回・今回時刻限定log1回を正式再委譲。同条件launchを再試行せず、原因未確定なら製品を修正しない。
+読取診断では16:07:58にdemoPID13800/PPID13328・同Pro/両flagsを確認。sample13941/native0/19.416秒で報告Launch Time16:07:15.875、main→初回SwiftUI/AttributeGraphレイアウト到達を確認した。起動コマンド終了から約153秒後という時刻差は観測だが、元リクエストへの帰属は推定。
+今回時刻限定log13973/native0/11.820秒にruntime discovery/SDK重複記録はあるが、timeout因果・対象AMFI拒否・watchdog・メモリ制限は未特定。製品原因の証拠がないためコードは修正しない。
+診断は`launch-diagnosis-2026-10-14/diagnostic-report.md`へ保存。旧cache読込拒否Vaultと照合し、今回のboot/SpringBoard/main到達を旧AMFI失敗と同原因にしない。
+元起動ケースはTIMEOUT/readyfalseを維持。新たに確認できた既存PIDへ、再launchを伴わない現在Home画像1回をtesterへ別条件で委譲した。画像が前面Homeであると親も確認するまでUI試験を開始せず、失敗時画像も再試行しない。
+現在条件はProBooted/available・PID13800/両flags・同session・競合なし。Home画像14369/native0/4.874秒を取得し、親も14日水曜・空状態privateCard/CTA/Home選択/CalendarTabを実見した。証拠は`.codex/eval/results/fr26-existing-demo-home-2026-10-14-162200/`。
+再launchなしの既存プロセス接続準備だけを別判定でPASSとし、元launchのTIMEOUTを成功へ書き換えない。ビルド済みSimulator用専用設定でtestExistingEmptyDemoCreatesTodayEventsAndShowsMemosを並列無効・最大900秒・1回としてtesterへ正式委譲。
+当日A/memoA・当日B/memoB登録とHome当日全件だけが今回のcase対象。134件目など新たなXCTest総数へ混ぜず、日付変更/取消/削除/4filters/failureretryはまだ未実施。
+前testerは使用上限で中断。当日2件caseの新保存先・native開始/終了記録は回収できておらず、「実行中」は委譲段階の表記だった。実行済みやPASSとは扱わない。
+Oct14 20:03 JSTに17:17のreset時刻経過を確認。同tester設定の正式担当へ、現在状態と競合/開始記録確認後に未実施caseを1回実行する再開を委譲した。二重起動・同条件再試行はしない。
+20:13 JSTの入口確認はBLOCKED。demo13800/launchd_sim13328/両flagsは存在したが、直接simctl list devices UUIDの照会23285がcallerの待機で無応答。所有wrapper23280をTERM/KILL、simctlはTERM後もPPID1/state?Eでnative終了未回収。live Booted/前面条件をPASSにしない。
+集約preflightの別script23113/23115/23116は再帰的な証拠検査中に停止され、simctlへ到達せず結果未保存。件数・終了値が不明の箇所は推定せず、UI xcodebuildは0回でUI FAILではない。
+担当の『対象case不在』報告は訂正。親のexact rg(source6行)とxctestrun参照先binaryのnative strings(終了0/hit1)でmethodを確認。広域rgはGit除外の.codex/evalを検索しなかったための誤判定で、再ビルド不要。
+証拠は`.codex/eval/results/fr26-major-ui-existing-demo-2026-10-14-200300/diagnostic-report.md`。同端末照会は再試行せず、debuggerへ管理サービス/残存clientのread-only sampleを新たな原因調査として委譲した。service停止・新画像・boot/launch・testはしない。
+管理サービス10352のsampleはnative0/6.048秒。採取時点でmain/eventはMach待ち、workerはworkqueue待ちで、無応答中のlock/XPC/I/O原因を示すstackは得られず。旧client23285は不在でsample不可、終了値は未確認のまま。
+初回psのservice basenameフィルタ取りこぼしは、親指示の限定ps追加1回で訂正。サービス名とUIDを一意照合した。記録は`.codex/eval/results/fr26-core-service-wait-2026-10-14-202100/`。
+別の直接Popen/file出力/即時PID・期限記録/20秒pending時同時sampleという計測条件を親が正式認可。新診断query25347は20:24:34開始、native0/1.035秒、JSON有効、Pro一意Booted/available。20秒前に完了しsample・signalsは0回。
+直前service10352/launchd13328/demo13800両flags・競合なしの状態証拠は`.codex/eval/results/fr26-query-instrumented-2026-10-14-203000/`。旧probe原因の確定・恒久解消・UI成功とは扱わない。
+新状態証拠を使い再照会・再帰metadata検査を挟まず、ビルド済み専用設定の当日2件caseをtesterへ再委譲。テスト内の現在runningForeground確認を必須とし、xcodebuild native開始記録取得まで実行済みとはしない。
+専用caseのnative xcodebuild PID25542開始を担当から受領。完全only-testingはFR26UITests/FR26UITests/testExistingEmptyDemoCreatesTodayEventsAndShowsMemos、並列無効/900秒上限/1回。記録先は`.codex/eval/results/fr26-major-ui-existing-demo-2026-10-14-203500/`。結果確定前にPASSへ含めない。
+保存start.jsonのnative開始は20:27:34 JST、900秒期限は20:42:34頃。Runner25608は20:29:32にRunning tests、対象Suite/Caseは20:30:59開始をlogで確認。
+target-state後、Homeタブの画面要素snapshot要求が約66秒単位で遅延し、test内t152秒時点も登録操作前。case開始とinteractive操作達成を分ける。15分上限まで無出力だけで中断せず、現在並行profilerは追加しない。
+当日2件caseは20:42:38.341 JSTに903.835秒・native終了-15。上限到達後、所有xcodebuild25542だけへTERM1回、再試行なし。ケース開始1・完了0、タップ/入力/保存なしでBLOCKED。xcresultはInfo.plistなしの未完了で、件数や画像を成功証拠へ含めない。
+20:50のread-only診断ではRunner25608と対象testmanagerdは不在。app13800のsampleはnative0/8.263秒、主スレッドは85.3%イベント待ち・14.0%DisplayLink処理で、試験中の停止原因は未確定。限定host統合ログはnative0/4.055秒・該当0件で、Simulator側ログ不在とは扱わない。
+ハーネス添付文字列の補間エスケープ誤りは診断値欠落の別問題で、AX停滞原因ではない。製品変更なし。証拠は`.codex/eval/results/fr26-ax-wait-diagnosis-2026-10-14-205000/`。CRUDは再試行せず、画面要素取得1回と待機中の関係プロセス同時採取による独立診断へ進める。
+10/15 19:43 JSTに再開。前担当の独立AX診断は`.codex/eval/results/fr26-ax-instrumented-2026-10-14-210000/`にハーネスとcontrollerのみ確認し、native実行記録は未確認。正式debuggerへ成果物確認・現在状態確認から再委譲した。未開始と断定せず、開始証拠を確認して二重実行を防ぐ。
+README同期は前writerが使用上限で未着手のため、同じ正式design-writer設定で再委譲。別担当testerは本番非接続fixtureのsource/projectと依存調査だけを準備し、診断と競合するbuild/test/Simulator操作は行わない。
+10/15再開時のnative list18832は終了0/2.723秒、ProはShutdown・available。限定psで対象app/Runner/競合なし、管理サービス18837のみを確認。継続許可の範囲でProと本番非接続demoを各1回起動し、準備が成立した場合だけ独立AX診断へ進む。旧PIDを再利用せず、現在のPIDで照合する。
+READMEは10/14のlaunchTIMEOUTと後発の既存Home画像PASSを区別し、CRUD未到達BLOCKED・AX原因未確定・残る品質ゲート保留へ同期済み。今回の追加調査で手動cache操作なしと範囲を明記した。親が内容を照合、diff --checkはPASS。
+10/15のboot19527はnative0/2.615秒、bootstatus19541はnative0/131.889秒Finished、画像20402はnative0/15.375秒。親もSpringBoardの15日木曜表示を実見。demo launch20537は19:50:03〜19:52:03 JST、120.015秒で未完了となり所有simctlへTERM1回・native-15、KILLなし、stdout/stderr0。再launchせず独立AX診断のbuild/testは未開始でBLOCKED。現在app生存/遅延起動は未照会・未確定。
+同種launch未完了が10/14に続いたため、同条件の追加起動を反復せず検証経路を見直す。サービス/cache/初期化/製品変更なし。別経路としてfixtureは`.codex/eval/results/fr26-fixture-preparation-2026-10-15/`へ準備済み。製品source参照、Button結合labelの実測前提、全Package.resolvedのbyte一致と静的selfcheckを確認した。これはUI PASSではない。
+testerへ新規package-cache内で固定依存の解決1回、成功時だけgeneric Simulator向けbuild-for-testing1回を委譲。旧cacheを変更せず、Simulator起動・install・launch・UI testは行わない。native終了値と専用成果物が確認できるまでビルドPASSにはしない。
+10/15 19:54:48の追加read-only確認ではPro19539/サービス18837は生存、対象demoは不在。アプリ出現後という採取条件が不成立のためsampleは省略。今回起動時間帯のhostログ21641はnative0/7.978秒・simctl20537のセッション初期化3件のみで、署名拒否/watchdog/メモリ制限の根拠は得られず。保存済み診断候補も指定範囲0件、内部原因は未確定。証拠は同dirの`launch-path-diagnosis-2026-10-15/`。照会や起動を反復していない。
+fixtureの固定依存解決はnative21570で開始。13pins/Firebase11.9.0 revisionとlockfile SHA256 `6be50a437db99c62c5286d44e2fd5e8071a0c265b0770af71f85d0b735e69d9e`を親も照合。初回resolveには専用clone先のみ指定され、既定共有repository cache未使用は未確認。実行を中断/反復せず、この制限を残し後続buildにはXcode15.2 helpで確認したrepository-cache隔離指定を追加する。
+10/16 15:33 JST再開時にnative21570の保存済み結果を回収。383.531秒・終了0・信号0、13pins解決済み、元/fixtureのlockfile前後byte一致、空き22,933,061,632 bytes。前担当の使用上限とnative処理の失敗を混同せず、依存解決はPASSとして再取得しない。build開始/終了記録は未確認のため正式testerへ競合確認後のgeneric Simulator向け1回ビルドを委譲した。Simulator操作やUIテストはまだ行わない。
+fixture build-for-testingは10/16 15:35:58 JSTにnative25874で開始したことを親もstart.json/生ログで確認。iPhoneSimulator17.2 SDK・generic Simulator・専用DerivedData/clone/repository cache・固定pin指定、900秒上限。準備/委譲とnative実行開始を区別し、結果が出るまでビルドPASSにはしない。
+同buildは665.271秒・native終了0・信号0でTEST BUILD SUCCEEDED、lock前後一致・空き23,244,902,400 bytes。親がSimulator17.2用xctestrun1件/IsUITestBundle/Host・Bundle・targetのDebug-iphonesimulator参照、別Bundle ID、iPhoneSimulator platform、GoogleService-Info未同梱を直接確認。ビルドPASSとUI未実行を分ける。
+承認済みの4filters/保存失敗UIを別fixtureで実行するため、debuggerへ既存Pro準備を委譲。Bootedなら追加起動せず、Shutdownなら今回再開分の継続許可により1回boot。従来TimeManagerのsimctl launchは繰り返さず、fixtureは準備成立後にtesterの専用UIケースから起動する。
+10/16のPro準備はready。boot28145はnative0/3.237秒、bootstatus28157はnative0/95.671秒Finished、画像28377はnative0/32.325秒、信号0。親もSpringBoard/Calendar icon FRI16を実見。`.codex/eval/results/fr26-fixture-ready-2026-10-16/ready-evidence.json`は15:54:33 JST ready=true、app launch/test0。ウィジェットのTHURSDAY15は古い表示として日付根拠へ使わない。
+UI準備の初回mkdirはPreToolUse delegation_missingで拒否され、書込/試験は未開始。親の正規followup後に現tester/現親のbypass_scope pending→activeをread-onlyで照合し再委譲成立、hook/auth手動変更なし。旧closed writer認可は流用していない。
+既存fixture testのassertRows失敗後に後続操作へ進む既定動作をソースで確認したため、test冒頭continueAfterFailure=falseの1行だけ補正し必要なUIbundle増分ビルドを指示。成功と直前Booted/競合なし確認後、専用4filters/初回保存失敗・入力保持/再試行caseを1回だけ実行する。native開始記録が得られるまでUI実行済みとはしない。
+増分buildはnative28928、124.111秒・終了0・信号0、TEST BUILD SUCCEEDED、全lock前後一致。UI evidenceは`.codex/eval/results/fr26-fixture-ui-2026-10-16/`、旧fullbuild成功を保持しtest側の1行だけを再コンパイルした。
+直前preflightのdirect simctl list devices --jsonが30秒TimeoutExpiredとなり、fixture UIは未開始（test.start/result/xcresult/Runnerなし）。このpreflightは開始PID/終了値を保存しないsubprocess.runで例外退出しており、native値を推定しない。担当へ例外証拠保存・既存native記録処理への最小統一を指示、照会/試験は再実行しない。
+同じ照会を反復せず、debuggerがread-onlyのlive Pro PID/同一boot session/device.plist/runtime存在/競合を照合する。cachedBooted単独でreadyとはせず、応答性の未確定を残して未実施fixture caseへ進める条件を評価中。追加boot/サービス/cache/製品操作なし。
+10/16診断の最終結果を10/19再開時に回収。訂正ps29670はnative0/0.130秒、Prolaunchd28155/state U/起動推定15:51:17が同日bootと整合、runtime実在・競合なし。ただしready時PID未保存で直接一致と現在応答性は未証明。未実施の別fixture case1回で実動作を調べる経路は妥当と判定、旧simctl照会Timeoutと旧CRUD未完了は保持した。
+10/19 21:28 JST再開。保存済み増分build結果はnative28928/124.111秒/0・lock不変、旧UI dirにtest.start/result/xcresultはなくfixture UI未実施を確認。正式debuggerに現Pro/Runtime/競合と必要時1回boot・実画面確認、正式testerに既存成果物の現存/専用caseの再開準備を委譲。新simctl状態照会を必須経路として反復せず、同Prosessionのlive根拠と実画面を使う。既存TimeManagerの同条件simctl launchはしない。
+10/19 21:32 JSTの準備はBLOCKED。device.plistはstate3だが既知iOS17.2 RuntimeRoot不在（volumeフォルダは存在）、ps24856はnative0/0.307秒・対象launchd/service/競合なし。cachedBootedでREADYにせず、boot/status/image/launch/testは0、今回boot許可は未使用。`.codex/eval/results/fr26-fixture-ready-2026-10-19/`へ保存。新UI dirにも実試験開始なし、過去のPASSを維持。
+Runtime削除は未確定のため、debuggerへImages/Volumes/Profilesとマウント情報の有限read-only inventoryを委譲し、未マウント/別path/実体消失を区別する。手動mount/復元/download/サービス操作はしない。testerの『公式対応環境が必要』という必須条件の断定は今回根拠で支持されず、runtime実体/端末session/応答性確認へ訂正を指示した。公式非対応環境での既存LIMITEDは変更しない。
+inventoryで7,351,124,481 bytesの登録DMG残存、mountPolicy automatic/readOnly、最初のmount照会に該当なしを確認。simctl help runtimeはnative25597/5.117秒/0、その後元volumeへのread-only mountとRuntimeRoot再出現を確認。profile/SystemVersionでiOS17.2/21C62/arm64+x86_64一致。helpが唯一の原因とは未確認で、手動mount/復元/downloadは0。削除ではなく未マウントを区別できた。証拠はready dirの`runtime-inventory-1019/`。
+親も一次JSONを照合し、正式debuggerへ現device.plist/psと未使用の継続boot許可でPro準備を再委譲。旧BLOCKEDは保全し、新しいmounted-runtime-ready結果を別保存する。testerは成果物現存・lock一致・continueAfterFailure=falseとcontroller selfcheckを確認済み、UI開始は新ready受領後。
+knowledge-keeperで重複検索・適用条件/適用外/証拠を確認し、Vault Inboxへ`2026-10-19-simulator-runtime-unmounted-root`を今回1件記録。RuntimeRoot単独不在から削除/再installへ進まず、登録DMG・実マウント・runtime識別を分ける知見のみで、案件進捗や生ログは複製しない。
+10/19の新しいPro準備はready=true（21:43:53 JST）。boot26102はnative0/3.304秒、bootstatus26117はnative0/163.952秒Finished、現Prolaunchd26115/UID501/targetUUID・service25600・state3・RuntimeRoot実在。画像26411はnative0/30.454秒、親もSpringBoard/Calendaricon MON19を実見、widget FRIDAY16は古い表示として除外。boot/status/image各1、app launch/test0、旧BLOCKEDは別保存。証拠はready dirの`mounted-runtime-ready/`。
+親が正式testerへ上記の同session証拠と専用4filters/保存失敗retry case1回の実行GOを引き渡した。直前live identity/競合を有限読取で照合、旧simctl listdevicesを必須経路として反復しない。native開始記録確認まではUI実行済みとしない。READMEの既存確定結果同期は正式design-writerへ委譲、UI結果未確定を維持する。
+10/19 21:45:15 JSTに専用xcodebuild PID26625をPro UUID指定で1回開始。しかし21:48:05の一次ログはMacBook10,1・com.apple.platform.macosx・SDK macosx14.2への起動試行とLaunchServices -10661を示した。Runner/ケース開始は観測されず、フィルター・保存操作は未検証。対象外への実行を止めるため所有PIDへTERM/KILLを送付、最後のbounded psは`?E (xcodebuild)`でnative終了値未回収。BUILD INTERRUPTEDを終了値と読み替えない。証拠は`.codex/eval/results/fr26-fixture-ui-2026-10-19/`。
+実行先不一致は製品assertion FAILや旧AX待ちとは別に扱い、同条件UIは再試行しない。正式debuggerへargv・xctestrun/成果物metadata・Xcode設定と保存済みログの読み取り調査を委譲した。サービス・キャッシュ・フック・認可・製品は変更せず、新たなbuild/test/launchは原因と最小検証条件が確定するまで行わない。READMEとtest_reportは今回のBLOCKED境界へ同期する。
+21:53:35 JSTにcontrollerが最終native値を保存し、親も`test.result.json`を直接確認した。PID26625は499.218秒・終了-15。controller内のsignals空配列/stopReason nullは外側の停止操作を記録していないため、`scope-stop.json`のTERM/KILL送付履歴と併記する。ケース開始・結果バンドル完成は未確認。A群サンプルも引数エラーでスタック未取得と判明し、testerがtest_reportへ訂正した。停止時点で終了値未回収だった事実と最終回収結果を区別する。
+正式debuggerの静的診断では、生成xctestrun v1・3参照先・Simulator用Mach-O/SDK metadataは整合、RunnerもXcode同梱とbinary一致。宛先文字列も正しいため、混入や引用誤りは支持されない。SDK省略による実行先解決差を候補とし、SDKを明示した60秒上限のdry-runを1回だけ委譲した。実Pro/Simulator選択を出力で証明できなければ停止、実試験へ自動移行しない。sample失敗は非対応`-interval`でexit255と確定、スタック原因は不明。証拠は`fr26-fixture-destination-diagnosis-2026-10-19/`。
+10/21の読み取り回収では、旧sdk-dry-runは事前照会だけで停止し、dry-run本体の開始記録なし。ps31017は30秒＋終了待ち10秒＋10秒の50.011秒、native終了値null。ハーネスはcommunicateの全timeout時に途中出力を保持せず、selected空を競合なしの証拠にはできない。現PIDの状態やps停止原因は未確定。ユーザーの完成済み限定診断プラン実行依頼とDefault移行を受け、正式debuggerへ全体10秒の有限事前確認→条件成立時だけSDK明示dry-run1回/60秒を再委譲した。新証拠は`fr26-sdk-dry-run-resume-2026-10-21/`へ分離し、取得不能・情報不足・別実行先なら停止、実UIへ自動移行しない。
+10/21 18:26:56 JSTの新事前照会はnative ps13280/終了0/0.084秒、パイプ取得完了・stdout 74,408 bytes、事前確認全体0.094秒。稼働中Simulatorセッションを検出できずBLOCKEDで停止し、SDK dry-run本体は0回。前回の取得timeoutとは区別し、端末Shutdownや全競合なしを断定しない。実app名FR26Fixturesが関連プロセス列挙名から漏れているため、全app不在の主張には使わず、session未検出だけを停止根拠とする。追加boot/launch/test・サービス/cache/data/本番操作なし、主要UIや実行先不一致の原因は未解決。README・test_reportへ同期する。
+正式design-writerとtesterがREADME・test_reportへ上記結果と前回native-15/499.218秒を同期し、親も一次JSON・診断レポート・更新本文を照合した。README/progressの`git diff --check`はPASS。XCTest133件・ACL15件・限定UI/赤字画像の既存PASSは維持し、今回の未実行dry-runや主要UIのPASSへ加算しない。
+その後ユーザーが「続けて」と再開を依頼。既存の「起動を継続許可」を引き継ぎ、正式debuggerへ既存Proの直前状態・競合確認、必要時boot1回/120秒、非-b bootstatus1回/300秒、成功時画面1回/60秒による再準備を委譲した。旧限定診断の停止結果は維持し、新証拠は`fr26-pro-ready-resume-2026-10-21/`へ分離する。cachedstate矛盾時に手動サービス/cache操作はせず、不成立なら停止。新準備証拠確認まではSDK dry-runも実UIも開始しない。
+10/21再準備は、直前inventory15299/0.108秒/終了0で593行を取得・競合なし。simctl help boot15300/4.219秒/0の後、device state1・iOS17.2/21C62/RuntimeRoot実在を確認。boot15327は3.091秒/0、非-b bootstatus15340は125.050秒/0、画面15535は32.721秒/0。現launchd15338/UID501/targetUUID・service15303を照合し、親もSpringBoard画像のCalendar icon WED21を実見、widget TUESDAY20は古い表示として除外した。手動サービス/cache/runtime操作なし、boot/status/image各1、app launch/test/dryrunは0。新証拠をSDK明示dry-runへ引き継ぎ、以前の原因解消や主要UI PASSとは扱わない。
+debuggerも画像実見後ready=trueを確定し、親から別の正式再委譲でSDK明示dry-run1回/60秒へGOした。新証拠先は`fr26-sdk-dry-run-ready-2026-10-21/`。直前有限確認で同Prosession・競合なしが成立する場合だけ実行し、出力が実ProUUID/SimulatorSDK選択を証明しない場合は停止する。実UIへの自動移行なし。
+10/21 18:43:05 JSTの直前inventoryはps15879で10.001秒timeout。所有PIDへのTERM/KILL送付を保存したがnative終了値null・現在生存も未確定、取得stdout/stderr各0 bytes・pipes未完了。今回は途中出力を捨てない非ブロッキング取得でも期限内取得0であり、競合なしやPro停止を示さない。停止条件に従い追加照会せず、SDK診断xcodebuild/実UIは0回。直前のPro準備PASSは別証拠として維持する。旧ps31017等と同系取得失敗が続くため、同じ全件psを反復せず観測経路の設計から見直す。内部原因は未確定。正式writer/testerへ2段階の結果同期を委譲した。
+正式writer/testerがREADME・test_reportへPro準備PASSと後続取得timeoutの両段階を同期し、親が一次JSON・SpringBoard画像・診断レポート・更新本文を確認した。README/progressの差分チェックはPASS。製品・公開API・本番設定は変更せず、主要UI/正式レビュー/セキュリティ/コミットの未完了を維持する。
+次の継続依頼では再委譲がredelegation_parent_expired、履歴読取もrecovery_unavailableで拒否され、フック/認可は変更せず停止した。その後ユーザーが「プラン不要」と明示し、正式debuggerへの再委譲が受理された。全件psを繰り返さず、ローカル同版libproc等の読み取りAPIを最小実験で検証し、PID/開始時刻/実行名から現Proと競合を判定できる別観測経路を調査する。新証拠は`fr26-process-observation-redesign-2026-10-21/`へ分離。SDK dry-runは新観測証拠の確認後に判断し、未検証APIの出力や取得失敗を競合なしの証拠にしない。
+19:13のlibproc最小実験はnative20112/0/0.358秒、自己PID/PPIDと構造体136bytesを検証。全836PID中604件の基本情報を取得、232EPERMがあり全体競合なしには使わない。19:16のPROC_UID_ONLY補完実験はnative20325/0/0.310秒、現在UID501の604件すべてを失敗なく取得し、競合xcodebuild/xctest/Runner/fixtureは未検出。同Prolaunchd15338の開始18:36:21.308709/UID501/対象UUID引数完全・service15303を再照合。旧15879/26623/26625/31017は不在でsample0、過去終了値は推定しない。親も一次JSONL・候補判定を確認し、UID501に属する今回fixture/CoreSimulatorの直前条件へこの観測経路を採用する。他UID全体の競合なしや過去ps停止原因の解明とはしない。SDK dry-runへ続行する。
+10/22再開時に、前日のdebuggerはモデル利用上限でSDK診断開始前に中断し、予定したSDK新証拠dirも未作成と確認した。モデル利用上限をnative診断の失敗とは扱わず、SDK本体は未実行。ユーザーの継続/プラン不要依頼を受け、同じdebugger設定へ現在のUID限定観測→必要時継続許可済みPro準備→SDK明示dry-run1回/60秒を委譲した。新証拠は`fr26-sdk-diagnostic-resume-2026-10-22/`へ分離し、過去の最小API実験を再利用、全件psの反復や製品変更はしない。
+10/22 10:03のUID限定観測後、通常simctl help bootを経てstate1/RuntimeRoot/iOS17.2/21C62を確認。継続許可済みの既存Probootを1回実行し、PID3350は3.516秒・native終了0。非-b bootstatus3365を300秒上限で監視中。新準備証拠が成立した場合は同委譲内でSDK dry-runへ進み、報告だけで区切らない。追加boot/サービス/cache手動操作・製品変更なし。
+bootstatus3365は112.827秒/終了0Finished。postboot UID観測3630は4.182秒/0・504/504失敗0で、現launchd3363/UID501/開始10:04:04.142845/対象UUID引数完全・service3320/Bridge3397と整合。最初のready判定は短縮されたBSDサービス名を完全名として扱い誤ってBLOCKEDとしたため、その初期証拠を保全し、診断用識別を検証済み実行pathへ合わせた。既存JSONで再現2FAIL→修正後2PASSを確認し、観測やbootを反復せず再評価した。画像4072は40.497秒/0、親もTHU22のSpringBoardを実見。製品/API変更ではなく診断helperだけの修正で、SDK dry-runへ続行する。
+SDK明示dry-runは10/22 10:08:47開始のnative4531、26.152秒・終了0・シグナル0・stderr0で完走した。manifest SHA-256は不変。stdoutはSDKROOT=iphonesimulator17.2と「Skipping test action with -dry-run.」を返し、実Pro選択を証明していない。親も一次結果を読み、コマンド正常終了と診断目的未達を区別し、同dry-runは反復せず別の非実行実行先照会を検討する。実UIは0回、SDK省略仮説や過去の内部原因を解消済みとしない。正式writer/testerへUID別観測・本日準備・helper修正・SDK診断結果の同期を委譲した。
+別の非実行照会は`fr26-destination-recognition-2026-10-22/`へ保存。同版help6176/7.461秒/0で-skipPackageUpdatesの意味を確認し、直前UID501は486件全取得・同Pro継続・既知競合なし。固定13pin/9成果物/入力6hash一致のfixture project/schemeで-showdestinationsを1回実行したが、6400は60秒枠の回収処理で58.074秒/TERM/-15、最終出力Resolve Package Graph、実行先一覧なし。UID取得失敗ではなく非実行照会の期限切れであり、hangやPro失敗を断定しない。入力hash前後一致、同条件再試行・実UI・追加bootなし。
+親は報告だけで区切らず、正式debuggerへ帰属する既存Packageログの限定読取と、依存ゼロの隔離診断projectで端末認識を分離する最小実験を委譲した。新証拠は`fr26-destination-package-isolation-2026-10-22/`。製品/fixture/依存cacheを変更せず、別project metadata生成と非実行-showdestinations1回/60秒だけを行う。15秒以上の待機時は所有queryだけのsampleを1回採取して待機箇所の証拠を残し、端末認識・SPM・xctestrun実選択・実UIの検証境界を混同しない。
+依存ゼロquery8126も60秒でTERM/KILL送付・native未回収となり、取得済み一覧はgeneric placeholderだけ。sample8340は実採取後のsymbolication中に8.021秒/TERM/-15となりstackファイル未取得。SPMだけを原因とせず、正式debuggerへ既知PIDだけのlibproc状態・Xcode/CoreSimulator版・限定時刻/対象PIDのログをread-onlyで調査委譲した。
+親が過去の本ファイル86-87行と`fr26-destination-2026-10-03/`を再確認し、同じ60秒中断の後に407.38秒/native0でProを認識した既存成功実測を再発見した。今回も60秒の中断では低速正常処理を区別できないため、generic-onlyを最終利用不可/ハングと断定しない。現在の限定読取と当時のnative証拠を照合し、次の観測を短い打切りの反復から設計し直す。製品・サービス・cache変更や追加queryはまだ行っていない。
+provider診断中にdebuggerがモデル利用上限で中断。既知PID限定観測は8126/8340/6400をESRCHと返し、対象時刻/PID限定log show9085は2.636秒・終了0で取得済みだったため、これをnative診断失敗とは扱わない。10/22 15:43JST、案内された15:00の再開時刻を過ぎたことをclockで確認し、ユーザーの継続/プラン不要依頼を同じrole/modelへ正式再委譲した。既存ログを再取得せず評価と未完の静的読取を終え、明確原因がなければ既知407秒を踏まえた単一長時間観測へつなぐ。別モデル切替や認可/フック変更なし。
+provider評価では、10:21:05.719917のservice3320が正しいDeveloper Directoryに対してUnable to discover any Simulator runtimesを記録していた。隣接するSimError402はXROS/Apple Vision Pro profile対象で、iPhone15Proやランタイム検出失敗との因果は未確定。署名拒否・版非互換・別device-setは確認できず、許可リスト環境overrideも未設定。Xcode15.2/15C500b、CoreSimulator/service944.5、SDK/runtime17.2・両arch対応の実在を確認した。親も一次assessmentと過去407.38秒/native0/7観測/pins不変のJSONを直接照合し、条件付きでfixtureの単一showdestinationsを最大900秒・親子活動逐次保存へGOした。新証拠は`fr26-destination-long-observation-2026-10-22/`、途中の無出力/genericだけで早期中断せず、実build/test/依存fetch等の停止条件は維持する。製品/サービス/cache変更なし。
+15:56:39に長時間非ビルド照会21721をnativeで1回開始、900秒deadline。直前UID501の581件を失敗なく取得し、同Pro3363/同service3320/対象UUID・競合なしを照合した。CPU観測APIは自己PID21511/0・136byte BSD/96byte task構造と自己負荷counter単調増加を最小確認済み。30秒ごとに親子PID/開始時刻/状態/CPU rawcounterと途中ログを逐次保存し、15:57:10にはFirebase Package.swiftを処理するswift-frontend21774の子プロセスを確認。これは製品コンパイルではなくパッケージ定義処理で、ログはResolve Package Graph段階。実UI controllerはtesterが別dirで準備のみ行い、実行GO前にUIを開始しない。
+
+長時間照会21721は15:58:30、110.355秒/native0・シグナルなしで自然終了し、Available destinationsへ対象Pro UUID/iOS17.2を列挙した。途中4観測でFirebase等のPackage.swift処理と親CPUの進行を確認し、所有queryのsampleも正しい位置引数で採取できた。今回の60秒中断は完了前だったと判断し、過去のRunner内部原因解消や実UI成功には読み替えない。
+入力6件のうちXcode所有workspace-state.jsonだけが変化。旧内容は保存しておらず全体同一性は未確認だが、固定13pin/各checkout revision一致・9artifact存在、Package.resolved/project.yml/project.pbxproj/scheme/xctestrunのhash不変を確認した。既存3binaryはx86_64を含み、mtimeは照会前・既存Info.plist一致だが過去binary hashがなく同一byteとは断定しない。手動cache復元や再resolveをせず、既存compiled artifactでtest-without-buildingを行う境界を採用する。実行前にtesterのcontrollerへUID限定preflight・30秒活動観測・対象外起動時停止・親終了後pipe待ちの有限化を追加する。製品コード変更なし。
+
+16:15、親が修正版controllerと保存済みUIDログreplayを含む自己確認を読み、testerへSDK17.2明示・既存fixtureの単一ケース実行GOを出した。実端末bootstrap pathをargv配列の短い文字列と完全一致比較していた監視側バグをsuffix比較へ修正し、再観測せず既存ログで確認した。直前UID限定preflight PASSが実開始条件。30秒活動記録、900秒上限、終了後pipe drain有限、範囲逸脱時の所有jobだけ停止を備え、実UI結果はこれから取得する。製品不具合の修正やPASS追加とは扱わない。
+
+16:15:28、直前確認後にSDK明示の隔離UIケースをnative23314として1回開始した。証拠は`fr26-fixture-sdk-ui-2026-10-22/`へ分離。900秒上限、既存compiled fixture、並列無効、追加build/boot/独立launchなし。最初のstdoutはSDKROOT=iphonesimulator17.2を返し、実ケース開始/成功はまだ未確認。実行先照会の成功をそのままUI成功に読み替えず、同一jobの結果を待つ。
+
+SDK明示UI試験23314は16:18:12、164.025秒/native65・signalなし・pipe完全取得で自然終了した。SBMainWorkspaceがRunner bundle ID `com.hoshikenta.timemanager.fr26fixtures.tests.xctrunner`をUnknown application display identifier/NotFoundとして拒否し、install/launch準備失敗を返した。UI assertionや製品仕様のFAILとは判断せず、testerが既存xcresultの実行先/件数を読取中。同条件再試行は行わず、debuggerへ元stderr・bundle/manifest照合・対象時刻とID限定の登録/インストール記録の原因調査を委譲した。新証拠先は`fr26-fixture-runner-registration-2026-10-22/`、追加build/boot/launch/install/サービス操作なし。
+
+10/22の登録原因調査はdebuggerのモデル利用上限で中断した。保存済み部分結果はbundle/manifest評価までで、対象統合ログ・登録状態照会の開始/結果は未確認のため成功/失敗に数えない。10/23 12:27JST、前日の再開可能時刻20:43を過ぎたことをclockで確認し、ユーザーの継続/プラン不要依頼で同じdebugger role/modelへ正式委譲し直した。新証拠先`fr26-fixture-runner-registration-2026-10-23/`で読み取り調査を完了する。testerは別保存先`fr26-fixture-result-recover-2026-10-23/`で既存xcresultだけを回収し、writerはREADMEへ実開始1回/起動失敗を同期する。追加test/build/boot/launch/installやモデル切替は行わない。
+
+10/23のtester初報は完成xcresultのrunDestination/testsCount確認を述べたが、親が一次抽出の所在を照会し、実際は未読取と判明したため断定を撤回した。直接根拠はstart argvとstderrのPro名/UUID/SDKで、完成bundle自体の有限読取1回を正式に続行依頼した。6活動観測のtarget_runner空・case/assertion/操作画像の記録なしを区別し、総合BLOCKEDを維持する。debuggerは対象MobileInstallationログで16:16:32にRunnerのDeveloper install successful、16:16:34にLS save後のpending登録操作removeを確認し、単なるinstall失敗と区別した。16:16:52のSBMainWorkspace NotFoundへ至る内部原因は未確定で、対象時刻/ID限定の追加読取を継続する。対象Simulator内log show子プロセスはアプリlaunchを伴わない読取として1回/60秒以内を許可し、サービス/端末/キャッシュへ変更しない。
+
+現在登録の読取はRunner16275が8.046秒/期限TERM/-15/出力なし、fixture16287が2.552秒/native149でShutdown/SimError405を返した。cached device.plist state3を現Bootedの証明にせず、container照会を反復しない。host log showはSimulator内部datastoreを直接扱えずnative64で停止、同経路を繰り返さない。
+親は既存のユーザー『起動を継続許可。プラン不要。』を適用し、内部ログ診断のためだけに既存Proを現在の有限UID/競合/runtime確認後1回boot可とした。boot120秒/非-b準備300秒、成功後のみ対象3分/ID/PID限定simctl spawn log showを1回/60秒。元端末・サービス手動操作・手動cache変更・アプリ/Runner launch/install/testは行わない。読取段階の親制限を更新したもので、ユーザーへの再許可依頼や新しい仕様追加ではない。
+
+10/23の新準備はUID16635/native0/0.204秒でUID501の370件全成功・競合なし、service16286を完全pathで確認、対象Pro Shutdown/runtime17.2(21C62)実在。直接boot16683は4.705秒/native0。非-b bootstatus16789を300秒上限で監視し、準備成功後だけ内部ログ1回へ進む。boot終了0だけでreadyやUI成功とはしない。
+
+完成UI xcresultの直接読取は10/23 12:39:41のnative xcresulttool17199で初めて実施し、0.952秒/native0・stderr0で取得した。親も保存済みfield抽出を読み、actions[0].runDestination.targetDeviceRecordの対象UUID/17.2/iOS SimulatorとtargetSDKRecordのiphonesimulator17.2を確認した。localComputerRecordのmacOSは実行先ではなくホスト記録として区別。actionResultはfailed/Runner NotFoundで、case開始/操作成功は依然未確認。diagnosticsRefが実在するため、同版構文を確認後に未作成保存先へ1回/60秒の読取exportをtesterへ依頼し、関連ログをdebuggerへ渡す。bundle refだけでUI実行を断定しない。
+
+内部ログ用bootstatus16789は297.916秒/native0・signalなしでFinished。親も終端本文を確認した（UI画面ready未検証）。内部log17706は12.278秒/native65、getpwuid_r 25/logd接続不可・イベント0で終了したため反復しない。この現在のlogd失敗を前日NotFoundの原因とはしない。
+完成xcresultのdiagnosticsRefはnative17680/19.790秒/0で未作成dirへexportできた。対象Session/Testmanagerd/登録関連などの保存済みログをdebuggerへ引継ぎ、746件の全内容を広く読むことや資格情報ファイルの読取は避ける。アプリ/Runner起動や試験を追加せず、当時の診断資料で因果を絞る。
+
+10/24、ユーザーの手動検証への切替え希望と実機iPhone選択を受け、Runner復旧調査を停止した。ケーブルがないため、明示承認『プラン不要で、Wi-Fi接続と署名条件の確認を実行して』の範囲で読取確認だけを行った。証拠先`fr26-wifi-signing-check-2026-10-24/`。訂正版devicectl一覧21338は1.187秒/native0で実機iPhone12ProMaxのavailable/pairedを確認し、details21340は10.007秒/期限kill/-9で実通信/transport/OSは未確認。初回は誤ってSimulator IDで集計したため無効とし、訂正版は実機全件を対象にした。
+既存9profileをwildcard含めて評価し、fixture Bundle ID/期限/iOS/有効identityに適合する1件を確認した。完全一致0件だけで署名不足NOとした初報を親が差戻し、既存資材あり・実機UDID照合未実施のUNKNOWNへ訂正。親の独立照合でも適合1件。追加のxcdevice一覧21851は10.033秒/期限kill/-9で取得不能となり反復しない。未取得を実機0件や接続不可に読み替えない。実機へのprofile登録とWi-Fi実通信は未確認、署名実行/build/install/launch/Apple登録変更は0回。本番アプリ・データ・製品コード・設定は変更していない。
+Apple公式Xcode対応表は15.2のSDK17.2とDevice Support iOS12以降を別に記載しているため、新しいOSであることだけを根拠に導入不可とは判定しない。過去DDI失敗や既存のLIMITED判定とは区別し、今回の導入・起動は未実証のまま保持する。
+
+ユーザーがiPhoneのロック解除・MacをそのiPhoneのインターネット共有へ接続していると回答したため、その条件で対象実機を1回確認した。一覧21974は1.179秒/native0、実機details21976は8.398秒/native0で成功し、現在実機のUDIDをメモリ内だけで既存署名資材と照合した。fixture Bundle IDにwildcard適合・期限内・iOS platform・有効identity一致のprofileが現在実機にも適合し、接続と署名の事前条件が成立した。証拠`unlocked-hotspot-result.json`。OS/transport個別フィールドは未抽出のため断定せず、条件変更だけが成功原因だったとも判断しない。確認スコープは完了、実際の署名/build/install/launch・本番/Apple登録変更は未実施で、FR-26全体は未完了。
+
+10/24、ユーザーが「Runnerを使わず、iPhoneでの検証へ進む」完成済みプランを実行承認。Default modeと親認可executingを確認し、正式testerへ実機用の隔離fixture build・署名検証・devicectl install各1回を委譲した。build上限30分、install上限120秒、既存署名資材/固定依存を使用し、Runner・Apple登録変更・製品変更・自動launchは行わない。成功後はユーザーのアイコン通常起動から5手順以内で確認を進める。今回の証拠先は`fr26-device-fixture-install-2026-10-24/`。主要UIは未実施のまま、正式レビュー・セキュリティ・コミットを保留する。
+
+実機向け初回buildはPID23745・142.735秒・native65で自然終了した。訂正版preflightは実機通信と既存profile1件のhardware UDID適合を確認済み。初回の確認スクリプトはCoreDevice UUIDとhardware UDIDを誤比較していたため訂正し、初回誤判定も保全した。既存Xcode activity logから、CLIのglobal PROVISIONING_PROFILEがSPM resource bundleへ適用されるエラーと、managed profileにManual方式を指定したエラーを確認。製品/fixtureソース68件は不変、install/launchは未実行。同条件buildは反復せず、debuggerへ既存managed profileに合うAutomatic方式とglobal profile override削除だけの修正検証を委譲した。allowProvisioningUpdates/Apple登録変更は禁止。修正証拠先`fr26-device-signing-fix-2026-10-24/`、二度目のbuild失敗時は追加実行を止める。
+
+署名修正後のbuild24955は138.088秒/native65。初回の2エラーは解消したが、Automaticと具体certificate SHAのglobal identity指定が衝突する46 targetの診断を確認し、担当は停止して親へ返した。親が署名設定全体を見直し、Xcodeが明示する`Apple Development`へidentity指定を合わせる条件変更を承認範囲内でdebuggerへ再委譲。同条件再試行ではなく、この署名不具合の2回目の修正検証（build通算3回目）とする。証拠先`fr26-device-signing-automatic-2026-10-24/`。以後の失敗では追加build/署名修正を止める。導入は依然0回で、成功後も主要UIはユーザー確認が必要。
+
+10/26、ユーザーの継続依頼で中断中の保存済み結果を親が回収した。10/24のbuild25784は274.021秒/native0/timeoutなしで成功。arm64かつIOS platform、codesign verify、embedded profileの端末適合と選定一致、署名application-identifier/team、leaf証明書identity一致を全PASSと確認した。ソース68件は不変。続くinstall26537は1.403秒/native1、CoreDeviceError1000「The specified device was not found」で失敗し、launchは未実行。証拠は`fr26-device-signing-automatic-2026-10-24/`。追加buildや同条件installは行わず、debuggerへ現在の実機接続と既存appの端末適合だけの有限読取を委譲した。今回の接続証拠先`fr26-device-connection-resume-2026-10-26/`。新規インストールは接続条件を確認してから判断し、主要UI/正式レビュー/セキュリティ/コミットは引き続き未完了。
+
+10/26の新接続確認は一意実機iPhone12ProMax available/paired、list8613=10.284秒/native0・details8629=7.882秒/native0。現在実機が既存署名済みapp profileに適合することも確認した。新しい接続条件が成立したため、親判断で既存appをhardware UDID指定し導入を1回再開。直前の署名/arm64IOS/profile有効と端末適合/leafidentity/ソース68件一致はすべてPASS。install8811は4.188秒/native1、トンネル接続成功後、DDI mountが端末ロック（CoreDeviceError10003/kAMDMobileImageMounterDeviceLocked、上位12040）で拒否された。同条件の追加installはしていない。再build/再署名/launchは0回。親がロック解除・ホーム表示・MacとのWi-Fi維持を質問し、回答待ち。解除後のDDI mount互換性/導入/主要UIの成功は未確認のため完了とはしない。証拠は同10/26ディレクトリの`install-existing-result.json`・`install.log`。
+
+ユーザーがロック解除と実行継続を明示した後、既存appの導入10652は3.777秒/native1で停止。トンネル接続は成功しdevice lockedは消えたが、DDI mountが0xe8000076/kAMDMobileImageMounterImageMountFailed「Could not support development」で失敗した。署名/端末適合/ソース68件/バイナリhashは前回と一致。追加installは停止。1回の技術状態読取10779は6.442秒/native0で、現OS27.0.1/build24A446、developerModeStatus=enabled、ddiServicesAvailable=falseを確認した。DeveloperMode無効や署名不足とは判断しない。Apple対応表はSDKとの差だけで導入不可の根拠にしない。証拠は`unlocked-attempt/`とその`compatibility-check/`。既存MacにDDI不要の導入ツールは見当たらず、debuggerへ隔離venv内のpymobiledevice3/既存pairingだけを使う通常Lockdown installation_proxy経路の有限実現可能性確認を委譲。新たな信頼設定・管理者権限・端末設定変更は禁止、接続確認までで導入は未実施。
+
+通常導入経路の準備はPython3.9.6ではcryptographyソースビルドが240.036秒で上限（pip10966/native-15）。同条件反復はせず、既存のCodex同梱Python3.12.14/cryptographyを利用した別の隔離venvでpymobiledevice3==11.44.0をbinary-only導入し、pip11973は39.648秒/native0で成功した。準備済みvenvで通常usbmux列挙13409は1.254秒/native0、Network0/USB0/total0。CoreDeviceでの通信成功と通常usbmuxからの検出0は別経路の結果として区別する。初回wrapper13331の相対パス誤り（exit2/0.041秒）は端末照会前の無効試行として保全。通常Lockdown/TLS/InstallationProxy/app query/installはいずれも未実施で停止し、同条件反復はしない。証拠`fr26-lockdown-install-feasibility-2026-10-26/modern-python/`。既存の承認は継続するが現接続条件で導入へ進めないため、ケーブルを用意できた時のUSB検出と署名有効性確認→通常経路導入可否から再開する。USBでの成功は未検証であり、全Wi-Fi経路が不可能とも断定しない。新たな信頼設定・端末設定変更・グローバルPython/Appleツール更新は行っていない。導入/起動/主要UI、正式レビュー/Security/コミットは未完了のまま。
+
+ユーザーがUSB接続を報告し、Default modeで継続を依頼した。親が有効なscope認可を確認し、testerへ既存Python3.12/準備済みpymobiledevice3によるUSB一意端末検出→既存pairing/署名有効性/端末適合確認→通常installation_proxy導入1回（最大120秒）を委譲した。新たなpair/信頼設定変更、DDI mount、再build、再署名、自動launchは行わない。証拠先`fr26-usb-install-2026-10-26/`。成立条件を満たさなければ同条件反復せず停止し、成功後のみユーザーのアイコン通常起動から手動UI確認へ進む。
+
+USB最小列挙15176は0.058秒/native0、USB1/Network0/total1。その一意端末にautopair=Falseで既存Lockdown/InstallationProxy接続が成立し、通常導入15323は7.914秒/native0で成功した。progress100、fixture Bundle IDだけのlookupでinstalled=trueを親も確認。codesign strict/deep・arm64・profile期限/iOS/wildcardAppID・署名AppID・現在USB端末適合はすべてPASS。DDI/devicectl・再build・再署名・自動launchは行っていない。証拠`fr26-usb-install-2026-10-26/usb-install-result.json`。親がユーザーへアイコン通常起動→ホーム私用A/Bとメモ→買い物テスト/メモ確認追加→初回保存失敗後の入力保持→再保存成功の5手順を案内し、回答待ち。ユーザー操作結果はまだ未受信であり主要UI/正式レビュー/Security/コミットは未完了。
+
+ユーザーが最初の5手順を「すべて確認できた」と回答した。実機アイコン起動、ホームの私用A/Bと各メモ、買い物テスト/メモ確認の当日登録、意図的な初回保存失敗→OK後入力保持→再保存でホーム追加は、ユーザー目視報告としてPASS。自動UI取得やスクリーンショットの証拠ではない。次の手順として買い物変更/変更メモへの編集と明日への移動、元の日からの消失、映画テストを明後日に追加し各変更先で表示されること、時刻入力なしを案内し回答待ち。後のホーム「次の1件だけ」確認に備えて将来候補2件を作る。主要UI全体/正式レビュー/Security/コミットは引き続き未完了。
+
+ユーザーが編集・日付変更の5手順も「すべて確認できた」と回答。買い物テスト→買い物変更、メモ確認→変更メモ、日付を明日へ移動、ホームから旧当日項目が消えA/Bが残る、明日で変更後予定とメモ確認、明後日に映画テストを追加し表示、時刻入力なしはユーザー目視報告としてPASS。次は今日の4フィルター4/1/1/2件と今日+3日のカレンダー空状態を案内し回答待ち。現在の検証データは当日A/B、明日買い物変更、明後日映画テスト、通常予定は当日2件。
+
+ユーザーが4フィルター/空状態の手順も「すべて確認できた」と回答。今日のすべて4件（私用A/B・約束予定/約束外予定）、約束1件、約束以外1件、私用2件、今日+3日のすべて空状態は、ユーザー目視報告としてPASS。次は未保存編集取消と削除確認取消による保持、当日A/B削除後の次の1件だけの表示、明日予定削除後に明後日予定へ切替を案内し回答待ち。
+
+ユーザーが取消・削除・ホーム次1件の手順も「すべて確認できた」と回答。未保存編集をキャンセルすると元の私用Aが保持され、削除確認をキャンセルしても保持されること、A削除後Bだけ、B削除後は買い物変更だけ（映画テストは非表示）、買い物変更削除後は映画テストだけに切替はユーザー目視報告としてPASS。残る映画テスト削除後のホーム空状態/追加→キャンセル、今日の私用空と通常2件保持、2026-10-12のスポーツの日全文と画像添付を案内して回答待ち。日曜/祝日赤字は既存実画面の証拠を再利用する。
+
+ユーザーが最後の手順で「祝日名の表示に問題があった」、詳細では「祝日名が表示されない」と報告したため、祝日を未PASSとして正式レビューを保留。別の質問で、全私用削除後のホーム追加導線・入力画面からの取消・今日の通常2件保持の3項目は「3項目とも確認できた」と明示回答を取得し、ユーザー目視PASSとして記録した。親が現物を調査し、sourceCSVに2026-10-12,スポーツの日が存在する一方、実機用fixture appにCSVが無く、生成fixture pbxprojにも参照が無いことを特定。fixture YAMLのCSV除外と無効なresources指定が原因であり、製品pbxprojには正しいResources登録がある。debuggerへfixture設定だけの最小修正→XcodeGen再生成→増分build→bundle資材一致検査→通常USB更新1回を委譲。製品code/CSV/本番設定は変更しない。更新でダミーデータが初期化される旨はユーザーへ説明済み。他の実機UI PASSは製品不変なら再利用し、更新後は祝日の全文画像だけ再確認する。証拠先`fr26-fixture-holiday-resource-fix-2026-10-26/`。
+
+fixture資材修正はXcodeGen1回で成功し、生成Resources phaseへCSV登録を確認。増分build16540は287.028秒/native0。実app内JapaneseHolidays.csvがsourceとbyte一致し2026-10-12,スポーツの日を含むこと、本番GoogleService plist除外、製品関連66件のhash不変を親も確認。通常USB更新17493は外側12.720秒/helper9.662秒/native0、全preflight PASS・進捗100・対象Bundle導入済みlookupで成功した。DDI/devicectl・新pair・製品変更・再署名単独操作・自動launchは無し。ユーザーへfixtureを開き直し2026-10-12のスポーツの日全文と日付が見える画像を添付する4手順を案内し、画像待ち。資材検査成功だけで祝日UIをPASSにせず、正式レビューはまだ保留。
+
+READMEは拒否段階と未確定理由へ同期、knowledge-keeperで2026-10-08-simulator-dyld-cache-policy-denialをInboxに1件記録。
+既存Vault2026-10-02-simulator-boot-stage-readinessを参照し、cachedBooted/段階ログだけでreadyを判定しない。
+
+
+testerのbuild/testは現在の端末・デモ・競合条件の照合後に限り再開する。停止条件に到達した試験は同条件で再試行しない。
+サービス停止・元iPhone15操作・初期化・データ削除・本番操作は追加許可の対象にも含めない。
+製品等79ファイルのSHA-256集合は元baseline f01512ccc0f56cd01c28b34586a5c619b316616bf83b2f17672d64ead74bb13eと一致。
+CRUD・日付変更/保存・4filter通常予定内容・Home次1件・Calendar空・Failure入力保持/retry・祝日名全文は未完了。
+正式レビュー・セキュリティ・FR26ローカルコミット・本番ルール反映はまだ進めない。
+
 
 ## Git・クラウドの状態
 
@@ -86,14 +746,16 @@ iOSの製品ビルド・XCTest・実機機能は、macOSとXcodeを使うロー�
 
 FR-25の実測結果、画面仕様、モデル、監視、復旧、テスト設計を4設計書へ反映済み。
 FR-25範囲の整合性確認と承認ゲート2は完了し、製品実装は未コミットの作業ツリーに実装済み。
+FR-26は承認済みの日付のみ・ホームA専用カード・4フィルター・祝日表示を4設計書へ同期済み。
+詳細設計の更新契約は実装の`updateData`へ合わせ、作成日時維持と削除済み予定の再作成防止を記録した。
 
 ---
 
 ## README 最新化の状態
 
 ```
-最終更新：2026-09-14（ローカル変更）
-最終確認したタスク：FR-25の実機XCTest結果を反映
+最終更新：2026-10-27（FR-26の最終実機報告・正式再レビュー・Security結果を同期済み）
+最終確認したタスク：両テーマの実機確認とFR-26品質ゲート
 ```
 
 | 日付 | 契機となった変更 | README の対応 |
@@ -103,6 +765,10 @@ FR-25範囲の整合性確認と承認ゲート2は完了し、製品実装は�
 | 2026-08-23 | このMacからHKへの実機導入確認 | 製品仕様の変更なし。更新不要と判断 |
 | 2026-08-27 | FR-25の設計・実機スパイク完了 | 「開発予定」として機能一覧へ追加。製品未実装と`LIMITED`境界を明記 |
 | 2026-09-14 | FR-25のHK実機XCTest全124件PASS | 実装済み機能と`LIMITED`境界を更新 |
+| 2026-10-01 | FR-26製品実装とローカル検証 | 概要・機能・使い方・Resources・Firestoreルール・FAQへ同期。Simulator build／test build／純粋ロジック15項目・Firestore認可15項目PASSと総合LIMITED、本番ルール未反映を区別 |
+| 2026-10-02 | 承認済みSimulator復旧実験 | サービス再生成後もData Migration Failedで使用可能にならず、XCTest・SwiftUI実操作が未実施のためLIMITEDを維持したことを検証注記へ反映 |
+| 2026-10-03 | 別の既存Simulatorでの比較起動 | 比較端末のBooted表示と起動準備の完了未確認、Xcode実行先検出の問題を区別して注記を訂正。XCTest・UI未実施とLIMITED、本番ルール未反映を維持 |
+| 2026-10-27 | FR-26の最終品質確認 | 主要UIと両テーマのユーザー報告PASS、133件・認可15項目・隔離build/USB更新、再レビュー未解決0・Security差分指摘0を同期。過去の失敗と現在、本番未反映を区別 |
 
 READMEドリフト検出：`有効`
 
@@ -133,6 +799,7 @@ READMEドリフト検出：`有効`
 | FR-12 / FR-16 / FR-17 / FR-18（Gemini） | 保留 | 環境未整備 | 保留中 |
 | FR-07（事前通知） | 既存 | 2026-08-18報告の未着通知を未解決 | 要調査 |
 | FR-22（アプリロック） | 既存 | 一部修正後の実機再確認が未完了 | 要確認 |
+| FR-26（プライベート予定・祝日表示） | 実装・設計・結果を本コミットに保存 | XCTest133件・認可15項目、主要UIと両テーマのユーザー報告、隔離build/署名/USB更新PASS | 合意済み範囲PASS・再レビュー未解決0・Security差分指摘0。本番ルール実差分確認済み・未反映 |
 | FR-25（時間帯指定の強制ロック） | 実装済み（未コミット） | Simulator build・test build、HK向け署名付きbuild・インストール・起動、2タブUI・入力制約・新規登録・開始／終了解除・即時追加・編集／削除翌日反映・アプリ終了中・日跨ぎ・重複Store・権限取消／再許可を確認。実機XCTest全124件PASS。タイムゾーン変更の実機確認は対象外 | Phase 7 Step C・`LIMITED` |
 
 ---
@@ -156,6 +823,21 @@ READMEドリフト検出：`有効`
 ---
 
 ## 品質ループの状態
+
+FR-26（2026-10-27現在）：合意済み試験範囲はPASS。XCTest133件・認可15項目を再利用し、
+隔離実機fixtureの主要UIはユーザー本人が確認。最終余白2pt/8pt/非祝日4ptの画像2枚を親も実見した。
+私用追加フォーム表示と取消、新配色の両テーマ確認はユーザー報告として区別する。
+正式再レビュー未解決0・Codex Security差分監査complete/指摘0。実装・設計・結果を本コミットへ保存する。
+本番ルールは読み取り済みで、必要な本人限定CRUDの3行追加のみ確認。反映は別の明示承認待ち。
+旧Runnerの原因、DDIによるデバッグ、本番への接続・反映は確認済みと扱わない。
+以下の10月1日およびFR-25の判定は履歴である。
+
+FR-26（2026-10-01）：実装とSimulator向けbuild・build-for-testingはPASS。
+純粋ロジックの代替確認とHTMLプレビューのPASSは、ネイティブ実操作の代替とは扱わない。
+Firestoreルール認可は実ルールを使う隔離Emulatorの15項目がPASS。
+XCTestは2026-10-03に全133件PASSし、2026-10-05に保存済みxcresultを親が確認。
+最小UI試験のRunnerがテストコード開始前にsignal killで終了し、SwiftUI実操作は未実施。総合`BLOCKED`。
+Phase 7 Step Cで停止し、Step C.5以降の正式レビュー・セキュリティ確認は未実施。
 
 ```
 ループ回数：1周目（FR-25）
@@ -224,6 +906,7 @@ Simulator test runnerは起動前に停止したが、HKでXCTest全124件・失
 
 | 日付 | 発生元 | 内容 | 状態 |
 |---|---|---|---|
+| 2026-10-07 | Simulator再開 | Mac再起動後の既存Pro1回bootと準備確認、本番非接続デモ1回起動を追加許可するか | 回答済み（ユーザー「許可 プラン不要」。Proとデモ各1回起動を許可、サービス停止/初期化は対象外） |
 | 2026-08-22 | 既存プロジェクト移行 | 次に着手する改修内容 | 回答済み（FR-25） |
 | 2026-08-22 | Git・Cloud | `main`への初回Push、およびCodex Cloud設定を続行するか | 部分回答済み（今回の専用ブランチPushと読取専用taskのみ許可。main Pushとenvironment変更は未許可） |
 | 2026-08-24 | FR-25承認ゲート1 | 更新したrequirements・architectureの内容を承認し、HK実機スパイクへ進めてよいか | 回答済み（承認） |
@@ -233,6 +916,47 @@ Simulator test runnerは起動前に停止したが、HKでXCTest全124件・失
 ---
 
 ## ブロッカー
+
+2026-10-27配色修正後：新ビルドと署名/資材はPASS。当初USB0で停止したが、ユーザーの再接続後にUSB更新PASS。
+両テーマのHome/Calendar配色と私用追加/取消はユーザーの「両テーマ問題なし」で確認済み。
+新画像や自動実測とは区別し、従来の主要機能PASSを保持する。
+
+2026-10-27現在：FR-26主要手動UIの必須未確認は0件。通常USB導入・アイコン起動の隔離fixtureを使用し、
+以前のRunner障害は機能確認の停止理由から外した。内部原因の未確定は保持する。
+正式再レビュー・Security差分監査は完了、未解決指摘0。本番ルール反映には差分提示後の明示承認が必要。
+以下は過去の調査・端末状態の記録であり、現在の実機導入状態を示さない。
+
+2026-10-24の最新FR-26：Runner復旧を止め、実機手動検証へ切り替えた。
+ロック解除・テザリング下の実機通信と、既存署名資材の現在実機への適合は確認済み。
+実機用の隔離アプリのビルド・導入・起動と主要操作の確認はまだ行っていない。
+Runnerの内部原因は未解決のまま保持し、以下の起動失敗履歴と区別する。
+
+2026-10-23の最新FR-26：対象Proの準備とXcodeによる実行先認識は成立した。
+10/22のSDK明示試験はRunnerの未登録NotFoundで起動準備失敗（164.025秒/native65）。
+原因の対象ログと既存xcresultを読み取り調査中で、主要UI全PASSには至っていない。
+同条件の再試験、サービス/手動cache/初期化/本番操作は行わない。下記は過去の失敗履歴。
+
+2026-10-07の最新FR26：Mac再起動後、許可済み既存Proboot1回がnative60/session bind失敗。
+ready証拠不成立でデモ起動・主要UIは停止、原因の一次ログ照合中。過去の限定PASSは維持する。
+
+FR-26の最新状態（2026-10-06）：再launchしない参照専用UI1件がPASSし、接続・下側CTA・
+新規編集画面と日付のみの初期表示を確認した。主要UI全体は未完了で正式レビューは保留。
+過去のOS起動要求30秒期限切れの内部原因は未確定で、今回の成功を根本原因の解消としない。
+同条件の追加試験は行わず、日付変更・保存を含まない今回の範囲を維持。下記の過去の失敗段階と区別する。
+
+FR-26：2026-10-02のiPhone 15／iOS 17.2はサービス再生成後にBooted表示となったが、
+bootstatusでData Migration Failed（Status=3、isTerminal=YES）。2026-10-03はShutdownのまま未操作。
+元端末の再起動・サービス停止・初期化は行わない。
+2026-10-02の比較端末はFinishedに達したが、テスト用ビルドはXcodeのSimulator実行先検出失敗でexit 70。
+2026-10-03は既存キャッシュを指定した非ビルド照会が407秒でexit 0となり、比較端末の実行先認識を再確認。
+2026-10-03の比較端末は当初bootstatusが60秒でタイムアウトしたが、実行先認識後の非`-b`監視は3.579秒・終了0で既に起動済みと返った。
+Finishedの終端本文は取得していなかったが、同端末で並列無効XCTest全133件がPASSしたことを保存結果で確認。
+SwiftUI主要シナリオは未実施。XCTestだけで品質ゲート解消とは扱わない。
+親認可の阻害は完成済みプランの明示実行依頼で解消し、初回の早期自己中断についてもレポート訂正済み。
+追加した承認済み最小UI試験は532.685秒で自然終了65。UI Runnerがテストコード開始前にsignal killで終了し、送信元・根本原因は未特定。
+同条件再試行は停止条件により行わない。最初の自己中断からハングを断定したものでも、製品仕様のassertion失敗でもない。
+HKはpairedだがDDIをマウントできずデバッグ起動不可。Firestore認可の動的試験は解消済み。
+本番ルール反映は別途明示承認が必要で未実施。
 
 Codex Cloudの初回taskで判明したGit参照構成への不一致は修正済み。
 修正版の読取専用taskは`PASS`し、Cloud指示読込ゲートのブロッカーは解消した。
@@ -248,5 +972,6 @@ Xcode 15.2とiOS 26.6の組み合わせはApple公式の対応範囲外のため
 
 ## 次のアクション
 
-1. 正式対応するmacOS・Xcode環境を用意できた場合、FR-25のbuild・XCTestを再実行して`LIMITED`を再判定する
-2. PushまたはPR作成へ進む場合は、対象ブランチと許可範囲を確認する
+1. `time-manager-f4eaf`の本人限定privateEvents CRUD追加3行と影響を提示し、本番反映の別承認を得た場合だけdeployerへ委譲する。現行ルール取得と差分確認は完了。
+2. FR-26の実装・設計・検証結果を本コミットへまとめる。progressは部分ステージし、別作業の運用設定とFR-25履歴修正は作業ツリーに残す。
+3. XCTest133件・認可15項目と実機PASSを再利用し、追加build/起動/Runner試験・本番予定データ操作は行わない。Push・PR・マージは行わない。
