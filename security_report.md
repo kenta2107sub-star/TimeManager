@@ -27,11 +27,19 @@
 
 承認済みライト`#6C496F`／ダーク`#D3A7D8`・淡色面上の固定濃紫は実装済み。新配色のnative buildは199.185秒・終了0、再接続後のUSB更新は11.609秒・終了0、hash一致を確認済み。ユーザー回答「両テーマ問題なし」は直前のHome見出し・追加・アイコンとCalendar 10/12追加→取消の両テーマ確認に対する操作報告として扱う。新しい画像や自動色測定は取得していない。XCTest133件、認可15項目、主要CRUD手動PASSを再利用し、正式コード再レビューは未解決の必須0・推奨0・任意0。今回の監査と文書同期では追加テスト・build・端末操作は行っていない。
 
-本番の実効ルール・設定は監査時点では未確認だった。監査後のメインによる読取ではrelease／rulesetのGETが200で、`privateEvents`の許可は含まれていなかった。認証更新のPOSTのみ200、本番書込み0件・予定データアクセスなし・認証ファイル不変（[読取結果](.codex/eval/results/fr26-production-rules-read-2026-10-27/result.json)）。owner限定privateEventsルールの反映は未承認・未実施で、正規監査成果物は監査時点の記録として保持する。
+本番の実効ルール・設定は監査時点では未確認だった。監査後のメインによる読取ではrelease／rulesetのGETが200で、`privateEvents`の許可は含まれていなかった。認証更新のPOSTのみ200、本番書込み0件・予定データアクセスなし・認証ファイル不変（[読取結果](.codex/eval/results/fr26-production-rules-read-2026-10-27/result.json)）。この読取時点ではowner限定privateEventsルールの反映は未承認・未実施だった。正規監査成果物は監査時点の記録として保持する。
 
 本番現物は基準コミットの`firestore.rules`と完全一致し、ローカルとの差分はprivateEventsの本人限定allow 3行だけとメインが確認した。既存schedules／categories／records／scheduleExceptionsのルールに差分はない（[必要差分](.codex/eval/results/fr26-production-rules-read-2026-10-27/required.diff)）。読取は監査完了後の別作業で、正規scanのoffline scopeは変更しない。
 
-実SDKエラー文の内容は未実測。DEBUGデモはFirebase構成を避ける一方、通常のXCTestホストは`FirebaseApp.configure()`を通り、私用CRUDだけ注入先を使う。Runner／SDK／署名問題の内部原因は未解決。本番反映には別の明示承認が必要。
+実SDKエラー文の内容は未実測。DEBUGデモはFirebase構成を避ける一方、通常のXCTestホストは`FirebaseApp.configure()`を通り、私用CRUDだけ注入先を使う。Runner／SDK／署名問題の内部原因は未解決。
+
+## 監査後の承認済み本番反映（2026-10-27）
+
+ユーザーの明示承認後、`time-manager-f4eaf`の`cloud.firestore`へ本人限定privateEventsのallow 3行を反映した。実行は16:31:19.918〜16:31:28.336 JST、8.418秒・native exit 0。旧現物と切替直前の参照一致をGETで確認し、RulesetのPOST作成1回・ReleaseのPATCH切替1回はいずれも200、反映後のrelease／ruleset GETも200で承認内容と完全一致した。既存4種のルールと認証ファイルは不変、予定データアクセスなし・書込み0件。
+
+旧ruleset `c82cb597-8f7c-452d-a467-a29cf3fedd94`から新`b50e4e71-cb10-494c-84e4-9c76648eda9b`へ切り替え、新ルールのSHA-256は`3f06dc773d3a337289086ea7565ad668763f945f158f88efbd192ad34aff0fd7`。rollbackは不要で、旧参照と復旧計画を保全している。[反映結果](.codex/eval/results/fr26-production-rules-deploy-2026-10-27/result.json)、[承認済み差分](.codex/eval/results/fr26-production-rules-deploy-2026-10-27/approved.diff)、[反映後Release](.codex/eval/results/fr26-production-rules-deploy-2026-10-27/after-release.json)、[復旧計画](.codex/eval/results/fr26-production-rules-deploy-2026-10-27/rollback-plan.json)を参照。
+
+この反映は正式監査後の別作業で、正規scanのoffline scopeと成果物は変更していない。既存133件XCTest・認可15項目・build・手動確認・再レビュー・監査結果を再利用し、追加build／Runner／端末操作／実製品経由の本番CRUDは未実施。反映後GETの設定一致だけをPASSとし、FR-25のLIMITEDと過去の内部原因未解明は維持する。実装は`fd42ba2`へローカルコミット済みで、今回の結果記録を別のローカルコミットにまとめる。Push／PR／mergeは行っていない。
 
 ---
 

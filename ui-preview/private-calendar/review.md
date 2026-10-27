@@ -132,4 +132,10 @@ JSONの`desktop-light-add.date:null`はフォームの日付inputのHTML attribu
 
 ユーザーは、ホームの私用見出し・追加・淡色面アイコン、カレンダーの2026-10-12の私用追加→入力画面→取消、ライト／ダーク双方の確認案内に「両テーマ問題なし」と回答した。新配色の実機確認はこのユーザー操作報告を根拠にPASSとする。新しい実機画像や自動色測定は取得していない。余白調整版の12日／13日の画像・追加／取消の先行確認とは証拠を分ける。
 
-合意済みFR-26試験範囲はPASS。既存XCTest133件・隔離Emulator認可15項目・主要CRUDの手動PASSを再利用し、正式コード再レビューは未解決の必須0・推奨0・任意0、正式Codex Security差分監査はcoverage complete・検出0・deferred 0となった。監査後の本番ルール読取で`privateEvents`の許可がないことを確認し、本番書込み0件・予定データアクセスなし。反映は未承認・未実施で、実SDKエラー内容とRunner／SDK／署名問題の内部原因は未解決。実装・関連設計・検証結果は同じローカルコミットにまとめ、過去節の「実機再確認待ち」「未承認・製品未反映」「LIMITED」はそれぞれ記載時点の履歴とする。
+合意済みFR-26試験範囲はPASS。既存XCTest133件・隔離Emulator認可15項目・主要CRUDの手動PASSを再利用し、正式コード再レビューは未解決の必須0・推奨0・任意0、正式Codex Security差分監査はcoverage complete・検出0・deferred 0となった。監査後の本番ルール読取で`privateEvents`の許可がないことを確認し、本番書込み0件・予定データアクセスなし。この読取時点では反映は未承認・未実施だった。実SDKエラー内容とRunner／SDK／署名問題の内部原因は未解決。実装・関連設計・検証結果は`fd42ba2`へローカルコミット済みで、過去節の「実機再確認待ち」「未承認・製品未反映」「LIMITED」はそれぞれ記載時点の履歴とする。
+
+## 2026-10-27：承認済み本番ルール反映後の現在値
+
+ユーザー承認後、16:31 JSTに本人限定privateEventsのallow 3行を本番`time-manager-f4eaf`／`cloud.firestore`へ反映した。Ruleset作成1回・Release切替1回はいずれもHTTP 200、8.418秒・native exit 0で完了し、反映後GETで承認内容の完全一致、既存4種ルール・認証ファイル不変を確認した。予定データアクセスなし・書込み0件。[反映結果](../../.codex/eval/results/fr26-production-rules-deploy-2026-10-27/result.json)を参照する。
+
+製品source・build設定・UI・API・保存形式は変更していない。既存のXCTest133件・認可15項目・build・手動UI・正式再レビュー・Security結果を再利用し、追加build／Runner／端末操作・実製品経由の本番CRUDは未実施。設定一致のPASSから本番CRUD成功は判断しない。正規Security成果物は過去のoffline監査として保持し、FR-25のLIMITEDと内部原因未解明は維持する。今回の結果記録を別のローカルコミットにまとめ、Push／PR／mergeは行っていない。
