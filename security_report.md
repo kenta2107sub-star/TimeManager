@@ -41,6 +41,16 @@
 
 この反映は正式監査後の別作業で、正規scanのoffline scopeと成果物は変更していない。既存133件XCTest・認可15項目・build・手動確認・再レビュー・監査結果を再利用し、追加build／Runner／端末操作／実製品経由の本番CRUDは未実施。反映後GETの設定一致だけをPASSとし、FR-25のLIMITEDと過去の内部原因未解明は維持する。実装は`fd42ba2`へローカルコミット済みで、今回の結果記録を別のローカルコミットにまとめる。Push／PR／mergeは行っていない。
 
+## 監査後の製品版実機更新（2026-10-28）
+
+`DesignTokens.swift`の固定色2行だけを同ファイルの既存`UIColor(hex:)`経由へ修復し、色値・文字色・表示・公開API・保存形式・依存を維持した。認証・認可・外部入力・DB・秘密情報・パス／プロセス実行の変更がないため、メインはSecurity再監査トリガー非該当と判定した。今回の独立コード再レビューも未解決の必須0・推奨0・任意0。10月27日の正規監査は当時の対象と結果のまま保持し、今回の再監査として扱わない。
+
+製品版の署名buildは510.177秒・native exit 0、本体と3拡張の署名・entitlement・profile・端末適合、Firebase plist全値と祝日CSVの一致を確認した。iOS 27.2の既存ペアリング済みUSB端末へ`Upgrade`し、11.812秒・native exit 0・進捗100%、対象製品Bundle・version・Teamの一致を確認した。[導入時点の集計](.codex/eval/results/fr26-product-iphone-2026-10-27/attempt-3/verification-summary.json)は`INSTALLATION_PASS_RUNTIME_LIMITED`を保持する。
+
+その後、通常起動・Homeの私用予定・Calendarの4フィルター・以前の予定を確認する案内に、ユーザーが「開けた。表示と以前の予定に問題なし」と回答した。通常起動・当該表示・以前の予定はユーザー操作報告としてPASS。新画像・自動UI測定・全sandbox内容の照合は行っていない。更新後のContainerメタデータのパスは変化し、GroupContainersは一致した。パス変化だけでデータ消失とは判定しない。
+
+更新時のnative stderrは存在したが未保存で由来は未確定。終了0・100%・導入後lookup成功とは分けて保持する。追加XCTest／Runner／Simulator／本番CRUD、Portal・profile・認証ファイル変更は行っていない。iOS 27.2でのScreen Time・Live Activity・Sign in with Apple全経路、FR-25のLIMITED、過去のRunner内部原因は未解決・未検証のまま。本番反映結果は`b81a9a6`へ記録済みで、今回の2行修復と導入結果のローカルコミットは別作業とする。Push／PR／mergeは行っていない。
+
 ---
 
 # 過去記録: FR-25 セキュリティレビュー

@@ -14,9 +14,9 @@ Codex運用導入日：`2026-08-22`
 ## 現在のフェーズ
 
 ```
-FR-26：合意済み範囲PASS／正式再レビュー・Security差分の指摘0／実装fd42ba2へ保存済み／本人限定privateEventsルール3行を本番反映しGET完全一致PASS／予定データ参照・変更0／本結果をローカル保存
+FR-26：本番ルール反映済み／配色を維持する2行のコンパイル修復・製品signed build・USB Upgrade完了／ユーザーが製品TimeManagerの通常起動・Home私用表示・4フィルター・以前の予定を確認済み／修復と導入結果を本コミットへ保存
 Phase 7品質ループ完了・FR-25は公式対応外環境のためLIMITED
-最終更新：2026-10-27
+最終更新：2026-10-28
 ```
 
 設計書、iOS実装、XCTest、READMEが既存であることを確認済み。
@@ -41,6 +41,57 @@ Xcode 15.2とiOS 26.6が公式対応外のため、Phase 7 Step Cは`LIMITED`と
 ---
 
 ## プライベート予定・祝日表示のプレビュー
+
+### 2026-10-28：製品版ビルドとデータ保持更新の再開
+
+ユーザーの「プラン不要で続けて」を受け、前日のusage limit中断後の結果を読み取り確認した。
+attempt-2はPID25784、2026-10-27 16:50:39〜16:53:20 JST、161.427秒・native65。source不変・導入未実施。
+署名チームの45件は解消し、新しい失敗はDesignTokens.swiftのColor(hex:)参照2件だった。
+ActivityReport拡張は同ファイルを共有するがColor+Hex.swiftを含まず、必要なinitializerがないことをソースとログで確認した。
+同ファイルの既存UIColor(hex:)をColor(uiColor:)へ渡す2行だけの修復をSol担当へ正式委譲し、attempt-3へ証拠を分離する。
+固定色#6C496F/#F3EAF2、文字色、配置、公開APIは変えない。承認済み配色のコンパイル修復で、新しいUI案ではないためプレビュー再承認を省略する。
+今回の製品差分は固定色2件のconstructorだけ。認証/認可、外部入力、DB、秘密情報、依存、パス/プロセス実行には変更がなく、flowのSecurity再監査トリガーに該当しない。前回の正規監査結果と今回の判定を分けて保持する。
+既存TeamのCLI指定・固定依存・DerivedDataを再利用する。接続は前日から変わり得るため更新前に再確認する。
+既存アプリの削除・初期化・本番予定データCRUDは行わず、Upgradeによる更新とユーザー本人の通常起動確認へ進む。
+
+10月28日の再preflightはUSB1・既存paired・製品Bundle/Team・全4profileとidentity/登録端末/Firebase一致でREADY。
+実測OSは27.2。前日の27.0.1の状態をそのまま流用せず、現状の接続と資材適合を確認した。
+指定2行のみの修復、hex値とdynamic text不変、変更sourceはDesignTokens.swiftだけとassertし、構文parseとdiffcheckはPASS。
+attempt-3のnative buildはPID2543、2026-10-28 09:27:14 JSTに開始。Debug/iphoneos17.2/generic iOS/既存Team指定、既存DerivedData/13pinsを使用し上限30分。
+親も実diffを確認し、Sol code-reviewerへ2行の再レビューを正式委譲した。製品build/署名検証/Upgrade/通常起動は結果待ち。
+
+2行の正式再レビューは必須/推奨/任意すべて0件。attempt-3はPID2543、09:27:14〜09:35:44 JST、510.177秒・native0・error0で製品signed build成功。
+本体と3拡張のstrict/deep署名・実entitlements・embedded profile・arm64/iOS・Firebase全plist値・祝日CSVがすべてPASS。
+Firebase plistはXcodeでXMLからbinaryへ変換されるため、bytes比較からplist全値等価へ検証helperだけを修正。App/sourceは不変。
+Appは153ファイル、SHA256 `1a1bbf0d02af4d057f435d8d262b41a21f23ed9e1f574833dd0bfb2c36c2cbfa`、6時点のhash一致を確認した。
+USB UpgradeはPID3800、09:36:36〜09:36:48 JST、11.812秒・native0・進捗100%。対象製品Bundleの存在・version/Team一致をlookupで確認。
+既存アプリの削除・新規pair・自動起動・データAPIは未実行。Containerメタデータは一致せず、GroupContainersは一致した。
+パス変化だけで消失を断定せず、ユーザーへ内容確認を依頼。native stderrは存在するが未保存・由来未確定で、exit0/完了100/lookup成功とは区別する。
+親も署名/導入resultを実見した。証拠は`.codex/eval/results/fr26-product-iphone-2026-10-27/attempt-3/`（実行日は10月28日）。
+その後、製品「TimeManager」のHome私用表示・Calendar4フィルター・以前の予定を尋ね、ユーザーが「開けた。表示と以前の予定に問題なし」と回答した。
+通常起動・当該表示・以前の予定はユーザー報告PASSで、新しい画像・自動UI試験とは区別する。全sandbox項目/全OS連携を保証しない。
+前回の133XCTest/認可15項目/fixture主要UI結果を再利用し、追加Runner/Simulator/本番データCRUDは行わない。
+README等は導入時点のruntime未確認と今回のユーザー回答を区別して同期する。製品差分2行と結果だけを本コミットへ保存し、別作業差分は残す。
+旧文書担当への継続委譲はdelegation_missingで未編集停止。フックを回避せず、新規正式design-writer委譲で記録同期を再開した。
+
+### 2026-10-27：製品版TimeManagerをユーザーのiPhoneへ導入
+
+ユーザーが「それじゃ私のスマホでアプリ使えるようにして」と依頼し、製品版の導入を指示した。
+前回の記録保存はPlan Gateに拒否され、build/端末更新は未実施。「プラン不要で続けて」を受けて承認済み範囲を再開する。
+同一Bundle IDの既存アプリを削除せず、接続・既存署名・本番設定を確認し、製品版をbuildして更新する。
+拡張機能を含む既存profile適合を先に確認する。Developer Portal・認証情報・依存関係・製品コードは変更しない。
+本番予定データを使う自動CRUD、データ初期化、Runner試験は行わない。導入後の通常起動はユーザー本人が確認する。
+本番ルールのowner限定許可と既存品質PASSを再利用し、別作業差分は保護する。
+
+Sol担当の初回preflightは2.973秒でREADY。USB1・既存paired・製品アプリ既存/Team互換を確認した。
+本体と3拡張のprofile・必要entitlement・既存identity・現在端末登録がすべて適合し、FirebaseのBundle/Project一致もtrue。
+実測端末OSは27.0.1で、以前の26.6とは異なる。最短署名証明書期限は2027-06-26 16:38:56 UTC。
+親もpreflight結果を実見。接続・署名条件の成立と、未実施の製品build/更新/通常起動を区別する。
+
+初回製品buildはPID24522、16:42:34〜16:49:01 JST、387.758秒・native65。導入は未試行、sourcehash不変。
+45件すべてSPM依存targetへのDEVELOPMENT_TEAM未伝播で、製品/拡張のprofile不足ではないとログで確認した。
+成功済みfixtureのCLIは既存Teamを明示していたため、debug-runnerに従い同じ指定を1項目追加する修正1回目へ進む。
+attempt-2へ結果を分離し、既存DerivedData/固定依存を再利用。製品・設定・署名資材・Portalは変更しない。
 
 ### 2026-10-27：承認済み本番ルール反映の再開
 
@@ -775,8 +826,8 @@ FR-26は承認済みの日付のみ・ホームA専用カード・4フィルタ�
 ## README 最新化の状態
 
 ```
-最終更新：2026-10-27（FR-26の本人限定ルール本番反映・GET照合結果を同期）
-最終確認したタスク：承認済みprivateEventsルール3行の反映と読取確認
+最終更新：2026-10-28（製品版のcompile修復・署名build・USB更新・ユーザー通常起動確認を同期）
+最終確認したタスク：iPhoneで製品TimeManagerを利用するための更新導入
 ```
 
 | 日付 | 契機となった変更 | README の対応 |
@@ -791,6 +842,7 @@ FR-26は承認済みの日付のみ・ホームA専用カード・4フィルタ�
 | 2026-10-03 | 別の既存Simulatorでの比較起動 | 比較端末のBooted表示と起動準備の完了未確認、Xcode実行先検出の問題を区別して注記を訂正。XCTest・UI未実施とLIMITED、本番ルール未反映を維持 |
 | 2026-10-27 | FR-26の最終品質確認 | 主要UIと両テーマのユーザー報告PASS、133件・認可15項目・隔離build/USB更新、再レビュー未解決0・Security差分指摘0を同期。過去の失敗と現在、本番未反映を区別 |
 | 2026-10-27 | 承認済み本番ルール反映 | privateEvents本人限定3行だけを反映し、Release/source GET完全一致PASS。既存ルール不変・予定データ参照変更0、実データCRUD未実施を区別 |
+| 2026-10-28 | 製品版の実機利用 | 配色不変の2行compile修復、signed buildと4target署名、USB Upgrade、通常起動/表示/以前の予定のユーザー確認を同期。導入時点の未確認と回答後のPASSを区別 |
 
 READMEドリフト検出：`有効`
 
@@ -821,7 +873,7 @@ READMEドリフト検出：`有効`
 | FR-12 / FR-16 / FR-17 / FR-18（Gemini） | 保留 | 環境未整備 | 保留中 |
 | FR-07（事前通知） | 既存 | 2026-08-18報告の未着通知を未解決 | 要調査 |
 | FR-22（アプリロック） | 既存 | 一部修正後の実機再確認が未完了 | 要確認 |
-| FR-26（プライベート予定・祝日表示） | 実装fd42ba2・今回の反映結果を本コミットに保存 | XCTest133件・認可15項目、主要UIと両テーマのユーザー報告、隔離build/署名/USB更新PASS | 合意済み範囲PASS・再レビュー/Security指摘0。本番ownerルール反映・GET完全一致PASS、実予定データCRUDは未実施 |
+| FR-26（プライベート予定・祝日表示） | 実装fd42ba2・本番反映b81a9a6。配色不変2行修復と製品導入結果を本コミットに保存 | 既存133件/認可15項目/fixture主要UIを再利用。製品signed build/4target署名/Upgradeと通常起動/表示/以前予定のユーザー確認PASS | 本番ownerルール反映済み、2行再レビュー指摘0。実データCRUD自動試験とOS27.2全OS連携は対象外 |
 | FR-25（時間帯指定の強制ロック） | 実装済み（未コミット） | Simulator build・test build、HK向け署名付きbuild・インストール・起動、2タブUI・入力制約・新規登録・開始／終了解除・即時追加・編集／削除翌日反映・アプリ終了中・日跨ぎ・重複Store・権限取消／再許可を確認。実機XCTest全124件PASS。タイムゾーン変更の実機確認は対象外 | Phase 7 Step C・`LIMITED` |
 
 ---
@@ -845,6 +897,10 @@ READMEドリフト検出：`有効`
 ---
 
 ## 品質ループの状態
+
+2026-10-28製品版利用：配色不変2行のcompile修復は正式再レビュー0件、signed buildと4target検証/USB UpgradeはPASS。
+通常起動・Home私用表示・Calendar4フィルター・以前予定の表示はユーザー報告PASS。Containerパス変化と内容確認を分けて記録した。
+旧133件/認可15項目/fixture主要UIを再利用。全OS連携・本番データCRUDの自動試験は行わず、2行の固定色生成はSecurity再監査トリガー非該当と判定した。
 
 FR-26（2026-10-27現在）：合意済み試験範囲はPASS。XCTest133件・認可15項目を再利用し、
 隔離実機fixtureの主要UIはユーザー本人が確認。最終余白2pt/8pt/非祝日4ptの画像2枚を親も実見した。
@@ -939,6 +995,9 @@ Simulator test runnerは起動前に停止したが、HKでXCTest全124件・失
 
 ## ブロッカー
 
+2026-10-28現在：製品版のcompileエラーを修復し、署名・USB更新・通常起動と既存予定の確認まで完了。今回の実機利用を妨げるブロッカーは解消した。
+全OS連携の再検証、Runner内部原因、FR-25のLIMITEDは今回の完了に含めず保持する。開発署名の証明書期限は既存資材の確認値で2027-06-26 16:38:56 UTC。
+
 2026-10-27配色修正後：新ビルドと署名/資材はPASS。当初USB0で停止したが、ユーザーの再接続後にUSB更新PASS。
 両テーマのHome/Calendar配色と私用追加/取消はユーザーの「両テーマ問題なし」で確認済み。
 新画像や自動実測とは区別し、従来の主要機能PASSを保持する。
@@ -994,6 +1053,6 @@ Xcode 15.2とiOS 26.6の組み合わせはApple公式の対応範囲外のため
 
 ## 次のアクション
 
-1. FR-26の実装・品質確認・承認済み本番ルール反映とGET照合は完了。以後の追加要望・不具合はユーザーの依頼から扱う。
-2. 今回の結果記録だけを本コミットへ保存し、運用設定とFR-25履歴修正は作業ツリーに残す。本番予定データCRUDは今回の対象外で未実施。
-3. 既存PASSを再利用し、追加build/起動/Runner試験・Push・PR・マージは行わない。Runner内部原因とFR-25のLIMITEDは別の未解決事項として保持する。
+1. 製品TimeManagerはiPhoneへ更新導入済みで、ユーザーが通常起動・所定表示・以前予定を確認済み。今回の利用準備は完了し、追加要望・不具合は以後の依頼から扱う。
+2. 配色不変の2行compile修復と導入・確認結果を本コミットへ保存し、運用設定とFR-25履歴修正は作業ツリーに残す。
+3. 本番データCRUD自動試験・全OS連携再検証・Runner調査・Push/PR/マージは今回の対象外。署名資材の有効期限は既存記録で管理する。

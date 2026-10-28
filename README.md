@@ -53,7 +53,11 @@ TimeManagerは、「自分で決めた生活習慣を守れない」という開
 >
 > 本番Firestoreルールは、ユーザー承認後の10月27日16:31 JSTに本人限定`privateEvents`の許可3行を反映しました。Ruleset作成1回とRelease切替1回はHTTP 200、8.418秒・終了0で完了し、反映後のGETで承認済みルールとの完全一致を確認しました。既存の予定・カテゴリ・記録・例外ルールと認証ファイルは不変、予定データのアクセス・書込みは0件です。実製品経由の本番CRUDは未確認で、設定一致の確認とは分けています。証拠：[本番反映結果](.codex/eval/results/fr26-production-rules-deploy-2026-10-27/result.json)。
 >
-> fixtureの右の緑＋は配置と44×44pt以上の領域のみ確認し、通常予定追加は無効にしています。XCTestホストはFirebaseを構成しますが、私用CRUDは注入先を使います。実SDKエラー文の内容、Runner・SDK・署名問題の内部原因は未確認のままです。FR-26の実装・関連設計・検証結果は`fd42ba2`へローカルコミット済みで、今回の本番反映結果の記録を別のローカルコミットにまとめます。FR-25の`LIMITED`とPhase 7全体の保留は維持します。実機証拠：`.codex/eval/results/fr26-dark-purple-device-2026-10-27/`。
+> 10月28日、製品版TimeManager（`com.hoshikenta.timemanager`）をiOS 27.2のiPhoneへ更新しました。ActivityReport拡張のコンパイル失敗は、固定色2行を同ファイルの既存変換処理へ渡す修復で解消し、配色・表示・API・保存形式・依存は維持しています。署名buildは510.177秒・終了0、本体と3拡張の署名・profile・端末適合、Firebase plist全値・祝日CSVの一致を確認しました。既存ペアリングを使うUSBの`Upgrade`は11.812秒・終了0・進捗100%、製品Bundle・version・Teamの一致を確認しています。証拠：[導入時点の集計](.codex/eval/results/fr26-product-iphone-2026-10-27/attempt-3/verification-summary.json)。
+>
+> 更新後、通常起動・ホームの私用予定・カレンダーの4フィルター・以前の予定を確認する案内に、ユーザーが「開けた。表示と以前の予定に問題なし」と回答しました。通常起動・当該表示・以前の予定はユーザー操作報告としてPASSです。導入時点の`INSTALLATION_PASS_RUNTIME_LIMITED`は当時の測定として保持し、新画像・自動UI測定・全保存データの照合とは分けています。Containerのメタデータはパスが変わり、GroupContainersは一致しました。パス変化だけでデータ消失とは判断していません。native stderrは存在しましたが未保存で由来は未確定です。
+>
+> fixtureの右の緑＋は配置と44×44pt以上の領域のみ確認し、通常予定追加は無効にしています。XCTestホストはFirebaseを構成しますが、私用CRUDは注入先を使います。今回の製品更新では追加XCTest・Runner・Simulator・本番CRUDは行っていません。実SDKエラー文の内容、Runner・SDK・署名問題の内部原因、iOS 27.2のScreen Time・Live Activity・Sign in with Apple全経路は未確認です。FR-26実装は`fd42ba2`、本番反映結果は`b81a9a6`へローカルコミット済みで、今回の固定色2行修復と製品導入結果は別のローカルコミットの対象です。FR-25の`LIMITED`とPhase 7全体の保留は維持します。先行fixture証拠：`.codex/eval/results/fr26-dark-purple-device-2026-10-27/`。
 
 以下は2026年10月15〜26日の検証履歴です。記録内の未完了・BLOCKEDは当時の状態で、FR-26の現在値は上記を正とします。
 
@@ -91,7 +95,7 @@ TimeManagerは、「自分で決めた生活習慣を守れない」という開
 >
 > 10月22日16:15:28〜16:18:12に、既存compiled fixtureのSDK明示`test-without-building`を、既存ProのUUID指定、並列なし、既存`xctestrun`、選択した1ケースに限って1回実行しました。`xcodebuild`（PID 23314）は164.025秒、native exit 65、シグナルなしで終了しました。`stderr`ではiOS Simulatorの対象UUID・iPhone 15 Pro環境で、Runner bundle `com.hoshikenta.timemanager.fr26fixtures.tests.xctrunner`のinstall/launch準備に失敗し、SBMainWorkspaceのNotFound（Unknown application display identifier）が記録されています。UIケースの開始、UI assertion、主要操作の成功は確認できていません。製品assertionのFAIL、過去のmacOS選択、以前の署名拒否と同一視せず、原因は未確定です。Runner経路の調査は停止し、実機手動検証へ切り替えました。試験起動は1回、UIケース開始は未確認です。
 >
-> 10月22日の時点では、4フィルターの通常予定に対する絞り込み、登録・編集保存・日付変更・削除・取消・次の1件・カレンダー空状態・保存失敗後の再試行、祝日名の全文確認、正式レビュー、セキュリティ確認を保留していました。その後の主要UI・配色・レビュー・監査結果は上記の10月27日現在値に更新済みです。XCTest133件、Firestore認可15件、限定UI、祝日・日曜の赤字画像の既存PASSは再利用しています。
+> 10月22日の時点では、4フィルターの通常予定に対する絞り込み、登録・編集保存・日付変更・削除・取消・次の1件・カレンダー空状態・保存失敗後の再試行、祝日名の全文確認、正式レビュー、セキュリティ確認を保留していました。その後の主要UI・配色・レビュー・監査・製品導入結果は上記の10月28日現在値に更新済みです。XCTest133件、Firestore認可15件、限定UI、祝日・日曜の赤字画像の既存PASSは再利用しています。
 
 Gemini APIの利用に必要な開発環境が整っていないため、次の機能は保留しています。詳細は[よくある問題](#よくある問題)を参照してください。
 

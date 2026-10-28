@@ -87,8 +87,8 @@ extension Color {
     static let appShadowTint = Color(light: "#1F2A22", dark: "#000000")
     static let privateEventText = Color(light: "#6C496F", dark: "#D3A7D8")
     /// 淡い紫の面上では、ダーク表示でも濃い紫を保つ。
-    static let privateEventIcon = Color(hex: "#6C496F")
-    static let privateEventBackground = Color(hex: "#F3EAF2")
+    static let privateEventIcon = Color(uiColor: UIColor(hex: "#6C496F"))
+    static let privateEventBackground = Color(uiColor: UIColor(hex: "#F3EAF2"))
 }
 
 // MARK: - 「絵日記帳」時間帯パレット

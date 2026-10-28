@@ -139,3 +139,13 @@ JSONの`desktop-light-add.date:null`はフォームの日付inputのHTML attribu
 ユーザー承認後、16:31 JSTに本人限定privateEventsのallow 3行を本番`time-manager-f4eaf`／`cloud.firestore`へ反映した。Ruleset作成1回・Release切替1回はいずれもHTTP 200、8.418秒・native exit 0で完了し、反映後GETで承認内容の完全一致、既存4種ルール・認証ファイル不変を確認した。予定データアクセスなし・書込み0件。[反映結果](../../.codex/eval/results/fr26-production-rules-deploy-2026-10-27/result.json)を参照する。
 
 製品source・build設定・UI・API・保存形式は変更していない。既存のXCTest133件・認可15項目・build・手動UI・正式再レビュー・Security結果を再利用し、追加build／Runner／端末操作・実製品経由の本番CRUDは未実施。設定一致のPASSから本番CRUD成功は判断しない。正規Security成果物は過去のoffline監査として保持し、FR-25のLIMITEDと内部原因未解明は維持する。今回の結果記録を別のローカルコミットにまとめ、Push／PR／mergeは行っていない。
+
+## 2026-10-28：製品版の更新と通常起動の確認
+
+ActivityReport拡張で解決できなかった`Color(hex:)`の固定色2行だけを、`DesignTokens.swift`内の既存`UIColor(hex:)`を使う`Color(uiColor:)`へ修復した。固定色`#6C496F`／`#F3EAF2`、文字のライト`#6C496F`／ダーク`#D3A7D8`、配置・44pt領域・操作・API・保存形式は不変。承認済みUIを維持するコンパイル修復のため、新しいプレビュー承認は省略した。独立コード再レビューの未解決は必須0・推奨0・任意0。メインはSecurity再監査トリガー非該当と判定し、前日の正規監査結果を今回の再監査とは扱わない。
+
+製品Bundle `com.hoshikenta.timemanager`を署名buildし、510.177秒・native exit 0。本体と3拡張の署名・entitlement・profile・現在端末適合、Firebase plist全値・祝日CSVを確認した。iOS 27.2の既存ペアリング済みUSB端末への`Upgrade`は11.812秒・native exit 0・進捗100%、対象Bundle・version・Team一致。App153ファイルのhashは6時点で同一、ソースは承認済み2行以外不変だった。[導入時点の集計](../../.codex/eval/results/fr26-product-iphone-2026-10-27/attempt-3/verification-summary.json)の`INSTALLATION_PASS_RUNTIME_LIMITED`は当時の測定として保持する。
+
+その後、通常起動・Homeの私用予定・Calendarの4フィルター・以前の予定を確認する案内に、ユーザーが「開けた。表示と以前の予定に問題なし」と回答した。通常起動・当該表示・以前の予定はユーザー操作報告としてPASS。新しい画像や自動UI測定、全保存データの照合は行っていない。更新後のContainerメタデータはパスが変化し、GroupContainersは一致した。パス変化だけでデータ消失とは判定しない。
+
+native stderrは存在したが未保存で由来は未確定。終了0・進捗100%・lookup成功と分けて記録する。追加XCTest／Runner／Simulator／本番CRUD、Portal・profile・認証ファイル変更は行っていない。FR-25のLIMITED、Runner等の内部原因未解明、iOS 27.2でのScreen Time・Live Activity・Sign in with Apple全経路の未確認は維持する。実装`fd42ba2`・本番反映記録`b81a9a6`に続く今回の2行修復と導入結果は、別のローカルコミットの対象とする。
