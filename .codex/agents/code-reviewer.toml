@@ -1,6 +1,6 @@
 name = "code-reviewer"
 description = "Phase 7 Step D のコードレビュー担当。設計書と照合し、code_review_report.md を生成する。"
-model = "gpt-5.6-sol"
+model = "gpt-6.1-sol"
 model_reasoning_effort = "high"
 developer_instructions = '''
 

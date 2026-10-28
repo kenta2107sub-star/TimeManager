@@ -6,8 +6,8 @@
 ユーザーとの対話、フェーズ判断、`progress.md` の更新を担当し、
 工程の実作業は `.codex/agents/` のカスタムエージェントへ委譲する。
 
-メインモデルは `.codex/config.toml` で `gpt-5.6-sol`、
-推論工数は `high` に固定している。
+モデルと推論工数のプロジェクト設定は `.codex/config.toml` を参照する。
+設定値と現在のタスクで実際に使用しているモデルは区別する。
 
 ## TimeManager固有の前提
 
@@ -19,6 +19,8 @@
 - Gemini関連のFR-12・FR-16・FR-17・FR-18は、設計書記載の環境制約により保留中
 
 製品コードを変更した場合の標準確認は、変更範囲に応じて次から選ぶ。
+共有ファイル変更時の製品ビルド範囲とテスト証拠の区別は、`.codex/flow.md`「Phase 7 Step B」の
+「TimeManager固有のSwiftUI・iOS確認」に従う。
 
 ```bash
 xcodegen generate
@@ -36,6 +38,9 @@ Firebase、本番Firestore、Apple Developer Portalへ変更を加えるコマ�
 2. `.codex/` の構成と、このタスクに該当するスキルを確認する
 3. `.codex/flow.md` は現在のフェーズに必要なセクションだけ読む
 4. Git 管理済みなら `git status --short --branch` で既存変更を確認し、ユーザーの変更を保護する
+
+承認済み作業の再開、実機確認、結果記録では、`.codex/flow.md`の
+「継続作業と証拠の扱い」を参照する。承認済みの範囲・停止条件を引き継ぐ。
 
 `progress.md` がなければ、プロジェクト直下の Markdown と実装コードを確認し、
 現在地を特定してから進める。

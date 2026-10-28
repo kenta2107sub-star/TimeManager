@@ -4,12 +4,13 @@
 
 | エージェント | モデル | 主な担当 |
 |---|---|---|
-| `mock-builder` / `implementer` / `debugger` / `code-reviewer` / `security-reviewer` | `gpt-5.6-sol`・high | 複雑な生成、実装、原因分析、レビュー |
-| `researcher` / `design-writer` / `detailed-designer` | `gpt-5.6-terra`・high | 調査、設計書作成、詳細設計 |
-| `consistency-checker` / `tester` / `deployer` | `gpt-5.6-terra`・high | 整合性確認、テスト、承認済みデプロイ |
+| `mock-builder` / `implementer` / `debugger` / `code-reviewer` / `security-reviewer` | `gpt-6.1-sol`・high | 複雑な生成、実装、原因分析、レビュー |
+| `researcher` / `design-writer` / `detailed-designer` | `gpt-6.1-sol`・high | 調査、設計書作成、詳細設計 |
+| `consistency-checker` / `tester` / `deployer` | `gpt-6.1-sol`・high | 整合性確認、テスト、承認済みデプロイ |
 
 定義は `.codex/agents/*.toml` に置く。
-メインは `gpt-5.6-sol`・high を使う。
+メインと既定サブエージェントの設定は `.codex/config.toml` の `gpt-6.1-sol`・high を使う。
+実際の使用モデルはタスク開始時に確認し、設定値だけで切り替え済みとは判断しない。
 
 ## フェーズ別の必須スキル
 
@@ -38,6 +39,7 @@
 
 Codex Security は `security-and-hardening` スキルや `code-reviewer` の代替ではない。
 通常テストとコードレビューを通過した後の独立したセキュリティゲートとして使用する。
+了承済みの環境制約による`LIMITED`でレビューを先行する場合は、`.codex/flow.md`「Phase 7 Step C」に従う。
 
 Plugin はプロジェクトローカルのスキルやカスタムエージェントではない。
 Phase 0 で利用可否を確認し、利用できない場合は `security-reviewer` と

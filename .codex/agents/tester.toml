@@ -1,6 +1,6 @@
 name = "tester"
 description = "Phase 7 Step B の総合テスト担当。テストを実施し test_report.md を生成する。"
-model = "gpt-5.6-terra"
+model = "gpt-6.1-sol"
 model_reasoning_effort = "high"
 developer_instructions = '''
 
@@ -16,6 +16,8 @@ developer_instructions = '''
 3. requirements / setup / basic_design / detailed_design から、主要導線と正常・空・不正入力・
    失敗状態を対象に実操作シナリオを作る。全UI部品の総当たりは不要だが、各シナリオに
    「対象環境」「操作」「期待結果」「証拠」を定義する
+   ユーザーへ渡す実機手順と証拠の区別は、`.codex/flow.md`「継続作業と証拠の扱い」に従う。
+   メインへは直近の1シナリオの手順を返し、目視報告と自動取得した結果を分けて記録する。
 4. **自動テストや表示確認だけで終えず、プロジェクトタイプに応じて実際に操作する**：
    - Webはアプリ内ブラウザで起動し、デスクトップ幅と375px幅の両方でクリック、入力、
      スクロール、画面遷移、モーダル・ダイアログ等の該当操作を実行する。
@@ -32,11 +34,9 @@ developer_instructions = '''
    - CLI / パッケージはクリーンなシェルと一時ディレクトリで、正常・空・不正引数と失敗条件を
      実行し、終了コード、標準出力、標準エラー、生成ファイルを確認する
 5. **TimeManager固有のSwiftUI・iOS確認**：
-   - AGENTS.md記載の `xcodebuild test` とXCTest / XCUITestを実行したうえで、
-     公式対応範囲のシミュレータまたは実機で主要導線を操作する
-   - Screen Time、Live Activity、Sign in with Appleは実機確認対象とする。
-     実機で確認できない場合は静的確認で代替して `PASS` にせず、`LIMITED` とする
-   - Xcode 15.2からiOS 26.6の実機だけで確認した結果は、公式対応範囲外のため `LIMITED` とする
+   - `.codex/flow.md`「Phase 7 Step B」の「TimeManager固有のSwiftUI・iOS確認」に従い、
+     製品ビルド、XCTest単体、主要UI操作、自動UIRunner、OS連携の証拠と未検証範囲を分ける。
+     環境障害の累計管理と安全な代替経路への切替は、同ファイルの「継続作業と証拠の扱い」に従う
    - 本番Firestore、実ユーザーデータ、Apple Developer Portal、課金APIを変更しない。
      `GoogleService-Info.plist` の内容をログやレポートへ出力しない
 6. `window.confirm` 等のネイティブダイアログは、対象環境で処理できることを確認してから操作する。
