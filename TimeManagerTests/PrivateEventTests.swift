@@ -148,7 +148,7 @@ final class PrivateEventTests: XCTestCase {
         XCTAssertTrue(service.privateEvents.isEmpty)
     }
 
-    func test_calendarFiltersKeepPrivateEventsOutOfTimeFilters() {
+    func test_calendarMonthContainsOnlyPrivateEventsAndDayHasSeparateTimeSegments() {
         let date = Date().dateKey
         let privateEvent = event(id: "private", date: date)
         let protected = schedule(id: "protected", date: date, protected: true)
@@ -156,16 +156,11 @@ final class PrivateEventTests: XCTestCase {
         let service = FirestoreService(schedules: [protected, other], categories: [], records: [], privateEvents: [privateEvent])
         let viewModel = CalendarViewModel(firestoreService: service)
 
-        XCTAssertEqual(viewModel.entries(on: Date()).map(\.id), ["private_private", "schedule_protected", "schedule_other"])
-        viewModel.scheduleFilter = .protectedOnly
-        XCTAssertEqual(viewModel.entries(on: Date()).map(\.id), ["schedule_protected"])
-        viewModel.scheduleFilter = .nonProtectedOnly
-        XCTAssertEqual(viewModel.entries(on: Date()).map(\.id), ["schedule_other"])
-        viewModel.scheduleFilter = .privateOnly
         XCTAssertEqual(viewModel.entries(on: Date()).map(\.id), ["private_private"])
+        XCTAssertEqual(Set(viewModel.daySegments.map { $0.occurrence.schedule.id }), ["protected", "other"])
     }
 
-    func test_homeUsesTodayThenNextAndDoesNotChangeAchievementRate() async {
+    func test_homeUsesIndependentDisplayDateWithoutFutureFallbackOrRateDuplication() async {
         let today = Date().dateKey
         let tomorrow = Calendar.current.date(byAdding: .day, value: 1, to: Date())!.dateKey
         let service = FirestoreService(
@@ -178,17 +173,19 @@ final class PrivateEventTests: XCTestCase {
         await fulfillment(of: [loaded], timeout: 1)
 
         XCTAssertEqual(home.todayPrivateEvents.map(\.id), ["today"])
-        XCTAssertEqual(home.nextPrivateEvents.map(\.id), ["later"])
         XCTAssertEqual(home.protectedTotalCount, 1)
         XCTAssertEqual(home.protectedDoneCount, 0)
 
         let futureOnly = FirestoreService(schedules: [], categories: [], records: [], privateEvents: [event(id: "later", date: tomorrow)])
         XCTAssertTrue(HomeViewModel(firestoreService: futureOnly, checkNotificationPermission: false).todayPrivateEvents.isEmpty)
-        XCTAssertEqual(HomeViewModel(firestoreService: futureOnly, checkNotificationPermission: false).nextPrivateEvents.map(\.id), ["later"])
+        home.moveDay(by: 1)
+        XCTAssertEqual(home.todayPrivateEvents.map(\.id), ["later"])
+        XCTAssertFalse(home.isDisplayingToday)
+        home.showToday()
+        XCTAssertTrue(home.isDisplayingToday)
 
         let empty = HomeViewModel(firestoreService: FirestoreService(schedules: [], categories: [], records: [], privateEvents: []), checkNotificationPermission: false)
         XCTAssertTrue(empty.todayPrivateEvents.isEmpty)
-        XCTAssertTrue(empty.nextPrivateEvents.isEmpty)
     }
 
     func test_holidaysIncludeOfficialSamplesAndColorPriority() {

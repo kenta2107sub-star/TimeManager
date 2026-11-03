@@ -76,7 +76,7 @@ Swiftの`Codable`自動合成では書き込み対象フィールドに含まれ
 | `id` | string | ✅ | - | 1-2の方針でクライアント生成 |
 | `title` | string | ✅ | - | 1〜50文字（NF-03） |
 | `startTime` | string (HH:mm) | ✅ | - | |
-| `endTime` | string (HH:mm) | ✅ | - | `startTime`より後（NF-03） |
+| `endTime` | string (HH:mm) | ✅ | - | 同時刻不可、終了＜開始は翌日。開始日から24時間未満（NF-03、Section 10） |
 | `repeatType` | string enum(`daily`\|`weekly`\|`once`) | ✅ | `daily` | 2026-07-24：`once`（単発）追加 |
 | `repeatDays` | array\<string\>（`Weekday.rawValue`） | ❌ | `[]` | `repeatType`が`weekly`の場合のみ意味を持つ |
 | `date` | string (YYYY-MM-DD) \| null | ❌ | `null` | `repeatType`が`once`の場合のみ意味を持つ、単発予定の対象日（2026-07-24追加） |
@@ -1387,6 +1387,8 @@ extension ManagedSettingsStore.Name {
 
 #### `HomeViewModel`（2026-07-29改訂：FR-09開始・終了2段階記録に対応）
 
+> 2026-10-28：下記の`Date().dateKey`を記録対象にするコード例は旧実装の履歴。現行契約はSection 10で、表示日／現在日時／occurrence開始日を分離し、記録・取消・Live Activityへ元開始日を渡す。
+
 ```swift
 @Published private(set) var isOffline: Bool = false                    // FirestoreService.isOfflineを購読して反映
 @Published private(set) var notificationPermissionDenied: Bool = false // 新規追加。ERR-13バナー用（下記参照）
@@ -1908,6 +1910,8 @@ Firestore接続化に伴うメソッドの`async throws`化以外の構造変更
 `ExcuseViewModel`の`init`は`unrecordedFollowUpTargets(asOf:)`（2-3）の結果を`pendingTargets`の初期値として使う
 （モックの`MockData.unrecordedExcuseTargets`固定値から置き換える）。
 
+> 旧仕様の履歴（2026-10-28廃止）：以下の3択および後続の4択フィルターは使用しない。月間私用帯・日別2カードは9-3／Section 10を適用する。
+>
 > ⚠️ 2026-08-07追加（FR-05予定フィルター）：`CalendarViewModel`に`scheduleFilter: ScheduleFilter`
 > （`@Published`。画面のローカル状態。既定値`.all`）を追加する。
 >
@@ -2062,9 +2066,11 @@ struct Record: Identifiable, Codable, Hashable {
     ) -> Int? {
         guard status == .done,
               let actualStartAt, let actualEndAt,
-              let scheduledStart = Self.combine(date: date, timeString: scheduleStartTime, calendar: calendar),
-              let scheduledEnd = Self.combine(date: date, timeString: scheduleEndTime, calendar: calendar)
+              let interval = ScheduleTiming.interval(startDate: date,
+                  startTime: scheduleStartTime, endTime: scheduleEndTime, calendar: calendar)
         else { return nil }
+        let scheduledStart = interval.start
+        let scheduledEnd = interval.end
         let totalSeconds: TimeInterval
         switch mode {
         case .endTimeOnly:
@@ -2113,7 +2119,7 @@ Firestoreのフィールド名になる）。
 | 検証内容 | 実装箇所 | エラーコード |
 |---|---|---|
 | `title`が空文字 | `ScheduleFormViewModel.validate()` | ERR-02 |
-| `endTime`が`startTime`以前 | 同上 | ERR-03 |
+| 開始＝終了、または不正な`HH:mm` | 入力を保持して保存しない。終了＜開始は翌日として有効 | ERR-03 |
 | `categoryId`が未選択（空文字） | 同上 | ERR-04（2026-08-01改訂：旧`preNotifyCount`等の数値バリデーションはホイールピッカー化・8回目の＋ボタン方式により構造上不要になったため、同じERR-04番号をこちらに再利用。basic_design.md SCR-04参照） |
 | `name`（カテゴリ）が空文字 | `CategoryManagementView.CategoryFormSheet`内のインライン検証（`CategoryViewModel.validateName(_:)`は定義済みだが未使用。本実装で置き換える） | ERR-09 |
 | `reasonNote`が空文字（`other`選択時） | `ExcuseViewModel.recordCurrent()` | ERR-12 |
@@ -2325,6 +2331,8 @@ Widget Extensionのソースには含めない。これによりLA-01用に個�
 `OathMark`に統一した。
 
 ### 6-5. ウィジェット内での実施記録（2026-08-11新設）
+
+> 2026-10-28：以下の当日固定dateKey／同日合成は旧実装の履歴。現行はSection 10で、前日継続を含むoccurrenceの元開始日をdateKeyに保存し、表示・記録・終了判定に同じ実区間を使う。共有sourceの構成はproject.ymlを正とし、全Models共有を前提にしない。
 
 requirements.md FR-20「ウィジェット内での実施記録」の技術設計。iOS 17以降限定（`AppIntent`を
 使うインタラクティブウィジェットの最小要件）。`TimeManagerWidget`ターゲットは既に`project.yml`で
@@ -3647,7 +3655,9 @@ extension AppLockViewModel {
 struct PrivateEvent: Identifiable, Codable, Hashable {
     var id: String
     var title: String
-    var date: String              // yyyy-MM-dd、端末ローカル日付
+    var date: String              // 開始日、yyyy-MM-dd、端末ローカル日付
+    var endDate: String?          // 両端を含む終了日。nilは単日
+    var colorHex: String?         // nilは既定紫、不透明6桁RGB
     var memo: String?
     var createdAt: Date?
     var updatedAt: Date?
@@ -3660,12 +3670,14 @@ struct PrivateEvent: Identifiable, Codable, Hashable {
 |---|---|---:|---|
 | `id` | string | はい | クライアント生成ID。ドキュメントIDと同じ |
 | `title` | string | はい | 前後空白を除いた1〜100文字 |
-| `date` | string | はい | ローカル日付の`yyyy-MM-dd` |
+| `date` | string | はい | 開始日。既存と同じローカル日付の`yyyy-MM-dd` |
+| `endDate` | string / null | いいえ | 終了日。未保存／nullは開始日。更新時nilならNSNullを明示 |
+| `colorHex` | string / null | いいえ | `#RRGGBB`。未保存／nullは`#6C496F`。不透明sRGB |
 | `memo` | string / null | いいえ | 空白のみは`null`。1,000文字まで |
 | `createdAt` | Timestamp | はい | `addPrivateEvent`でサーバー時刻を設定 |
 | `updatedAt` | Timestamp | はい | 新規・更新でサーバー時刻を設定 |
 
-Firestoreルールには次を追加する。ローカルの`firestore.rules`変更は実装に含むが、デプロイは本番操作のため実装完了時に親が別途扱う。
+以下の本人限定ルールは既存実装・反映済み。今回の任意フィールド追加にルール変更・本番デプロイは不要。認証・所有者境界は維持する。
 
 ```
 match /privateEvents/{eventId} {
@@ -3682,37 +3694,44 @@ func addPrivateEvent(_ event: PrivateEvent) async throws
 func updatePrivateEvent(_ event: PrivateEvent) async throws
 func deletePrivateEvent(id: String) async throws
 func privateEvents(on date: Date) -> [PrivateEvent]
-func upcomingPrivateEvents(after date: Date) -> [PrivateEvent]
 ```
 
 - `startListening(uid:)`は`privateEvents`の`addSnapshotListener(includeMetadataChanges: true)`を追加する。`stopListening()`では解除・空配列化し、`retryListening()`でも再設置する。
 - `privateEventIsFromCache`と`privateEventLoadFailed`を既存集約式へ追加する。既存4コレクションのフラグを消去・上書きしない。
-- 追加は`Firestore.Encoder()`で`PrivateEvent`を辞書化し、`createdAt`／`updatedAt`の`FieldValue.serverTimestamp()`を加えた辞書を`document(event.id).setData(...)`で1回だけ書き込む。更新は先に`getDocument()`で存在を確認し、不在なら既存`FirestoreServiceError.documentNotFound`を投げてERR-30へ変換する。存在する場合は`createdAt`を辞書から除き、`memo == nil`なら`NSNull()`、`updatedAt`にはサーバー時刻を入れて`updateData(...)`で1回だけ更新する。これにより作成日時を維持し、削除済みドキュメントを更新操作で再作成しない。削除も存在確認して同じ扱いにする。
-- `privateEvents(on:)`は`event.date == date.dateKey`で絞り、`createdAt ?? .distantFuture`昇順、同値は`id`昇順とする。`upcomingPrivateEvents(after:)`は`date.dateKey`より辞書順で大きい日だけを同じ順序で返す。
+- 追加は`Firestore.Encoder()`で`PrivateEvent`を辞書化し、`createdAt`／`updatedAt`の`FieldValue.serverTimestamp()`を加えた辞書を`document(event.id).setData(...)`で1回だけ書き込む。更新は先に`getDocument()`で存在を確認し、不在なら既存`FirestoreServiceError.documentNotFound`を投げてERR-30へ変換する。存在する場合は`createdAt`を辞書から除き、memoキーは`memo == nil`の場合、endDateキーは`endDate == nil`の場合にそれぞれ`NSNull()`を明示し、colorHexの保存値も辞書に含める。`updatedAt`にはサーバー時刻を入れて`updateData(...)`で1回だけ更新する。これにより作成日時を維持し、削除済みドキュメントを更新操作で再作成しない。削除も存在確認して同じ扱いにする。
+- `privateEvents(on:)`は`event.date <= targetKey && targetKey <= (event.endDate ?? event.date)`で両端を含めて絞る。共通順序は開始日昇順／実効終了日降順／`createdAt ?? .distantFuture`昇順／ID昇順。未来1件のフォールバック取得は表示契約から外す。旧予定は読取時に単日・既定紫として解釈し、一括書換えをしない。
 - `NotificationService`、`WidgetDataBridge`、`LiveActivityService`、Screen Time関連、`schedules(on:)`、`records`にはprivateEventsを渡さない。
 
 ### 9-3. ViewModelとViewの契約
 
-| ファイル | 追加・変更 | 契約 |
-|---|---|---|
-| `PrivateEventFormViewModel` | 新規 | `title`、`date`、`memo`、`validationErrors`、`isSaving`を保持。新規／編集／削除を呼び分ける |
-| `HomeViewModel` | 変更 | `todayPrivateEvents`と`nextPrivateEvents`を公開。今日が空なら後者、全件空ならCTA状態を返す。達成率計算には入れない |
-| `CalendarViewModel` | 変更 | フィルタを`.all/.protectedOnly/.nonProtectedOnly/.privateOnly`に拡張し、通常予定とPrivateEventの統合表示モデルを返す |
-| `HomeView` | 変更 | A案の専用カードを時間付き一覧より上に配置。タップ／CTAで入力シートを開く |
-| `CalendarView` | 変更 | 4タブ、private用チップ・日別行、`＋ プライベート予定`、祝日名・曜日色を描画する |
+| ファイル | 契約 |
+|---|---|
+| `PrivateEventFormViewModel` | 予定名・開始／終了日・メモ・色・検証エラー・保存中を保持する。未変更の単日は開始変更へ終了日追随、終了を個別変更した後は保持。期間→単日の更新はendDateをnilにする |
+| `HomeViewModel` | 独立homeDateの前後日／今日復帰、同日の私用全件と時間occurrenceを公開。未来1件へ置換しない。現在日時は実績の可否・OS連携にだけ用い、日付移動から書込みを呼ばない |
+| `CalendarViewModel` | 4フィルターを廃止。月用の私用週帯と日別私用全件／時間segmentを個別に返す。Calendar選択日はHomeと独立 |
+| `HomeView` / `CalendarView` | 私用／時間の別カード、各見出しの＋、共通の24時間軸。共通＋／文字追加は廃止。私用は行、時間は帯から元の予定を編集 |
+| `PrivateEventFormSheet` / カテゴリ色選択 | 共通`EventColorPicker`で既存8色＋標準の自由色選択。自由色は10-3の仮選択・取消／確定の契約を使う。私用期間を削除確認に表示 |
 
-統合表示には、View専用の最小の型を使う。
+旧`CalendarEntry`統合リスト／`ScheduleFilter`の包含関係は使用しない。PrivateEventをScheduleの時刻・集計・通知へ変換しない。月帯は週の先頭から7日への交差を計算し、共通順序で空く最上段へ配置する。同じ週の予定は同じ段、非重複なら再利用、上限3段と日ごとの隠れた件数を返す。日付・帯・＋Nは日付選択だけを行う。
 
-```swift
-enum CalendarEntry: Identifiable, Hashable {
-    case schedule(Schedule)
-    case privateEvent(PrivateEvent)
+#### `MonthGridView`の100pt週高（2026-10-30承認済み同期）
 
-    var id: String { /* "schedule_" または "private_" を付与 */ }
-}
-```
+基本設計Section 8の「SCR-05 月表示の高さ短縮」に従い、`TimeManager/Views/Calendar/CalendarView.swift`内の`MonthGridView`を変更する。承認元は`ui-preview/private-calendar/index.html`のSHA-256 `9fcd78c8a274f4a8914c7fb4fea6a8a64b85671c5b50129e97ac55ea2f13c32d`。この追記は月セルの高さ・内部配置の従来値を上書きし、9-2／9-3の抽出・段割り・操作契約を維持する。同期時点の製品と端末は142ptのv6であり、100pt版は未反映である。
 
-`all`は同日のPrivateEventを作成日時順で先に、通常予定を既存時刻順で後に並べる。`protectedOnly`と`nonProtectedOnly`は`Schedule`のみ、`privateOnly`は`PrivateEvent`のみを返す。これによりPrivateEventを時刻順・達成率・通知対象へ偽装しない。
+| 対象 | 実装へ引き継ぐ条件 |
+|---|---|
+| 週と日付Button | 全週100pt固定。空週も同高。週／日付Buttonの142pt指定を揃えて更新し、全高の`contentShape`と日付選択を維持する。縦横罫線、選択枠、今日背景を残す |
+| 日付 | 通常14pt／狭幅13pt相当、行高16pt相当。選択枠を含めて位置を揃える。HTMLのcompact時は選択セル固有の上余白4pxを0pxへ変更した |
+| 祝日 | 9pt相当、行高10pt相当×最大2行、日付から2pt。全文折返しを保ち、帯の開始位置までに収める |
+| 帯 | 高さ14pt、段間1pt、最大3段。文字は通常11pt／狭幅10pt相当。配置基準は週上端から41pt相当、段の増分は15ptとする |
+| ＋N件 | 行高12pt相当、下1pt相当。選択枠の補正時は下0pt相当。3段目の後ろへ独立して置く |
+| 狭幅 | 320pt幅では月表示周辺の余白を調整し、日付セル幅44pt以上と全高の操作領域を維持する |
+
+HTMLは上罫線1px＋セル99pxで週100pxとなり、帯の配置値41pxに対して週原点からの実描画先頭は42px、3段目末尾は86px、件数は88〜100pxだった。祝日2行の末尾は41px、320px幅での最小セル幅は44.57px。根拠は`.codex/eval/results/calendar-compact-preview-2026-10-30/layout-final.json`。SwiftUIのptとブラウザのpx、フォントの実描画・行高は区別する。製品は論理週高100ptを基準に配置し、実機で祝日全文・3段・件数の文字の切れ／重なりがないことを確かめる。文字を極小化したり祝日を省略したりして高さだけを合わせない。OSごとの行高差の確認に新しいOS制御を追加しない。
+
+`PrivateEventWeekLayout`の段割り、`lane < 3`の表示上限と`lane >= 3`かつ当該列に交差する帯を数える超過式は維持する。帯の`allowsHitTesting(false)`と下の日付Buttonへの選択、＋N件による日付選択、日別全件からの元期間編集を変えない。日付生成・月送り・期間型・モデル・API・DB・配色・Home・時間軸も今回の変更対象外。比較142／100と祝日重なり4件のボタンはHTML専用とし、製品へ追加しない。
+
+後続実装では、この寸法・維持条件と必要な元source／型を照合してから変更し、既存の段割り・超過・日付／期間ロジックの証拠を確認する。製品の必要ビルドと隔離fixtureで、明暗・狭幅・空週・祝日2行＋3段＋件数・週月年跨ぎ・全高選択・日別全件／元期間編集を確認する。HTMLの8レイアウト条件PASS、selfcheck15群exit0、操作観測18件、console error0はブラウザ内の証拠としてだけ扱い、SwiftUI・Dynamic Type・VoiceOver・実機のPASSへ読み替えない。安定後の色コントラスト最小4.5123:1と、テーマ補間中に1回観測した4.499677:1も分け、切替中の連続保証とはしない。
 
 ### 9-4. 入力検証・失敗処理
 
@@ -3720,7 +3739,8 @@ enum CalendarEntry: Identifiable, Hashable {
 |---|---|---|
 | `title.trimmingCharacters(in: .whitespacesAndNewlines)`が空 | 保存しない | ERR-28（空） |
 | タイトルが100文字超 | 保存しない | ERR-28（上限） |
-| `date`を`Date.mockDateFormatter`で復元できない | 保存しない | ERR-29 |
+| 開始／終了日を復元できない、または終了＜開始 | 全入力を保持して保存しない | ERR-29（不正日付／期間逆転） |
+| 色が不透明6桁RGBへ変換できない | 全入力を保持して保存しない | 色欄下に訂正を求める |
 | メモが1,000文字超 | 保存しない | メモ欄下に`メモは1000文字以内で入力してください` |
 | 対象ドキュメントなし | シートを閉じず最新リスナー状態へ戻す | ERR-30 |
 | Firestore読取・書込失敗 | 入力を保持し、再操作可能にする | 既存ERR-05／ERR-07 |
@@ -3741,13 +3761,166 @@ func isHoliday(_ date: Date) -> Bool
 
 | テスト対象 | 検証内容 |
 |---|---|
-| `PrivateEvent` | Codable往復でタイトル・日付・メモを保持し、時刻関連プロパティを持たない |
+| `PrivateEvent` | 旧データを単日／既定紫としてdecode、新データの期間／色をCodable往復、日毎の複製なし |
 | 入力検証 | 空／101文字タイトル、不正日付、1,001文字メモを保存前に拒否する |
 | `FirestoreService` | 追加・更新・削除、存在しない更新・削除の`documentNotFound`、サインアウト時の空配列化を注入済みデータで検証する |
-| `HomeViewModel` | 今日あり、今日なしで未来あり、全件なし、同日作成順を検証する。達成率分母・Record操作に混入しない |
-| `CalendarViewModel` | 4フィルタの包含関係（all=両方、中央2=Scheduleのみ、private=PrivateEventのみ）と月セル件数を検証する |
+| `HomeViewModel` | 表示日に含まれる全件、未来だけでも空、日送り／今日復帰、Calendar選択との独立、非当日参照のみを検証。私用が達成率／Recordへ混入しない |
+| `CalendarViewModel` | 週／月／年境界の連続帯、安定順、段再利用、3段超過の日別＋N、選択後の全件表示、別カード各＋を検証する |
 | 祝日Provider | 内閣府CSVの2026-09-21/22/23、2026-10-12の名称、1955-01-01と2027-11-23の境界、範囲外の`nil`を検証する |
 | 日付色 | 日曜、土曜、祝日、土曜祝日、選択中祝日の優先順位を純粋関数で検証する |
 | Firestoreルール | `privateEvents`への本人許可・他UID拒否をFirebase Emulatorまたはルールテストで確認する。実機テストは本番Firestoreへ書き込まない |
 
 `TimeManagerApp`／`RootView`は起動時にFirebase Authと本番リスナーへ接続するため、XCTestはアプリの`RootView`を起動せず、注入済み`FirestoreService(schedules:categories:records:privateEvents:)`だけを使う専用test rootでViewModelを生成する。GoogleService-Info.plistをテスト前に確認し、本番Firestore・ルールデプロイを標準テストから分離する。
+
+
+## 10. 承認済みの期間・色・時間軸・翌日終了の実装契約（2026-10-28）
+
+本節はrange-20261028版と追加timeline-20261028版の操作承認、および通常モードの継続指示に基づく。既存FR/ERR・外部公開API・Firestore保存フィールドの意味は維持する。追加の保存フィールドはPrivateEventの任意`endDate`／`colorHex`のみ。FR-25の時間帯ロック枠、Gemini保留、権限・費用・公開範囲は変更しない。
+
+### 10-1. 共通の時間区間、開始日所属、日別表示
+
+Foundationだけに依存する`ScheduleTiming`を`TimeManager/Utilities/ScheduleTiming.swift`へ置き、同じ計算を本体とWidgetで共有する。Firebase・SwiftUI・DesignTokensへ依存させない。内部契約は次の3層に分ける。
+
+```swift
+// HH:mmを検証し、開始日と実終了日時を一度だけ解決する。
+static func interval(startDate: Date, startTime: String, endTime: String,
+                     calendar: Calendar = .current) -> DateInterval?
+
+struct ScheduleOccurrence: Identifiable {
+    let schedule: Schedule       // 元ID、対象開始日の例外適用済み
+    let startDateKey: String     // 元の開始日。Record／例外のキー
+    let interval: DateInterval   // 日切り詰め前の実開始／実終了
+    var id: String              // schedule.id + "_" + startDateKey
+}
+
+struct ScheduleDaySegment: Identifiable {
+    let occurrence: ScheduleOccurrence
+    let visibleStart: Date
+    let visibleEnd: Date
+    var id: String              // occurrence.id + "_" + 表示日キー
+}
+```
+
+- 時刻は厳密な`HH:mm`（00:00〜23:59）とし、同時刻はnil。終了＜開始なら開始日の翌暦日へ終了時刻を合成する。端末の既存ローカルCalendar／タイムゾーンを使い、翌日計算を固定86,400秒加算にしない。フォームはこの結果から具体的な終了年月日・時刻を表示する。
+- `FirestoreService.schedules(on:)`は従来どおり「指定日に開始する回」を返す。単発日／曜日／毎日、作成日前除外、指定開始日の例外・削除の解決を維持し、集計用の全呼出元を重複表示の抽出へ置換しない。
+- 追加の内部`occurrences(overlapping:calendar:)`は、表示日とその前日の`schedules(on:)`をそれぞれ解決し、元開始日ごとに区間へ変換する。`start < dayEnd && end > dayStart`の回だけを返す。同じscheduleIdの毎日予定が2回含まれても、開始日キーで区別する。
+- `ScheduleDaySegment`は`max(start, dayStart)`〜`min(end, dayEnd)`とし、終了＞開始のものだけを作る。日表示は半開区間`[start,end)`で比較し、DateIntervalの包含APIへ終了境界の扱いを委ねない。00:00終了の翌日0分帯は生成しない。
+- 日表示用segmentをFirestoreへ保存しない。編集／削除・例外・Record・WidgetRecordStoreの対象には常に元ID＋元開始日を渡す。開始日を表示日に書き換えない。繰り返しの「この回のみ／今後すべて」は既存の選択を維持する。
+- 型／関数は内部向け。既存メソッドを利用する集計・履歴・通知の公開契約は保ち、必要な呼出箇所へ開始日を明示して渡す。追加の引数には既存呼出しと互換の入口を残し、日跨ぎ経路でDate()へ暗黙フォールバックしない。
+
+### 10-2. 表示モデルと状態の分離
+
+- Homeは`@Published private(set)`の表示日を今日で初期化し、前後日／今日復帰の操作メソッドで更新する。各追加に表示日、継続帯編集にoccurrence開始日を渡す。CalendarのtargetDateと共有しない。
+- 実時刻は注入可能なnowで判定する。非当日のHome日別は実績参照だけとし、新規開始・再計測をUIとViewModelの両方で制限する。共通固定パネルの既存計測に対する停止・取消は表示日から切り離し、10-7の操作別guardを使う。今日の表示に含まれる前日継続も、記録先・実績参照・遅れ表示は元開始日キーとする。
+- 私用の日別抽出／月帯は9-2／9-3、時間の帯は共通`ScheduleTimelineView`へ分離しHome／Calendarで同じ描画と配置を使う。色選択は既存のフォーム構造へ共通部品を追加する。
+- 時間帯のtopは日内分×1.5pt、高さは実時間の分×1.5ptを基本とする。操作付きは最小56pt／その他44pt。配置用の衝突判定は拡大した操作領域も含め、開始位置／終了位置／元開始日／IDの安定順を維持し、重なりを右へ16ptずつ最大48ptずらす。横スクロール・108pt列分割は廃止し、時刻列の重複マークから全件一覧へ進む（10-7）。
+- 色面本体は帯の全高を塗り、captionへ独立した固定高を置かない。時刻と保護状態は読める形で残し、長文／正確な全日時はaccessibilityLabelとフォームへ渡す。初期縦位置は最初の予定の手前、空状態はスクロール不要の既定文言とする。
+
+### 10-3. 色と期間の保存境界
+
+- `PrivateEvent.isValidDate`の厳密な日付往復検証を両日に使う。effectiveEndDateは`endDate ?? date`。逆転はERR-29で全入力を保持する。期間から単日に戻すとモデルのendDateをnilにし、updateDataの辞書に`endDate: NSNull()`を必ず含める。Encoderがnilを省略するだけの更新では古い期間が残るため不可。
+- 色は既存8色と共通`EventColorPicker`の標準の自由色選択から選び、sRGBへ変換した不透明RGBを大文字6桁`#RRGGBB`で保存する。自由色には`UIColorPickerViewController`を使い、`supportsAlpha = false`で透明度選択を無効にする。カテゴリの既存`colorHex`形式と標準／自作の編集可否を維持し、私用にカテゴリIDを追加しない。
+- `Color+Hex`の既存変換／文字色計算を拡張して使う。sRGBの各成分を線形化し、相対輝度`0.2126R + 0.7152G + 0.0722B`から白／黒のコントラスト比が高い方を採る。4.5:1以上を検証する。共有DesignTokensにColor+Hex依存を持たせない（ActivityReportはColor+Hexを共有していない）。
+- 作成日時・サーバー更新時刻、存在しない編集／削除のERR-30、オフラインキャッシュ、入力保持／重複保存防止は既存契約を維持する。
+
+#### 自由色ポップアップの仮選択・取消／確定（2026-10-28操作承認済み）
+
+- `EventColorPicker`の親向け入力は既存の`Binding<String>`の`colorHex`を維持する。既存8色はフォーム内で直接選べるままとし、自由色だけをポップアップ内の仮選択に分離する。私用／カテゴリの両呼出元は同じ部品を使い、各表示の状態を独立させる。
+- SwiftUIとの橋渡しとUIKitの表示制御は同部品内に置く。共通コンテナを`.overFullScreen`で表示し、`UIColorPickerViewController`を`addChild`→子view追加→制約設定→`didMove(toParent:)`の公開containment手順で埋め込む。`supportsAlpha = false`、`selectedColor`は開いた時点の親の現在色で初期化する。選色UI本体は標準部品を維持し、private API、内部view探索、標準pickerの追加モーダル表示は使わない。
+- 選択delegateは仮の色だけを更新し、親bindingへ書き込まない。上部に1つの×、下部に「確定」を置く。外側は背景`UIControl`でタップを受け、パネル内の操作は外側へ伝播させない。×／確定の操作領域は44pt以上とし、既存テーマに合わせる。キーボード表示中も両操作へ到達できる配置を保つ。
+- ×、Escape、VoiceOverの`accessibilityPerformEscape()`は取消として仮の色を破棄する。標準pickerの終了通知を受けた場合も取消へまとめ、終了通知から外側タップを推測しない。取消では親bindingへ書き込まず、色ポップアップだけを閉じる。
+- 「確定」と外側タップは同じ確定処理を使う。入力編集を終えて`picker.selectedColor`から最新色を取り直し、既存の`Color.opaqueSRGBHex`で不透明sRGBの大文字6桁`#RRGGBB`へ正規化して親bindingへ1回だけ反映する。全終了経路を終了済みフラグで保護し、連打・重複通知・閉じる際のdelegate通知で再反映しない。終了後の選択通知も親の色を変更しない。親フォームは閉じず、再表示時はその確定済みの色で新たな仮選択を開始する。
+- 色の確定は親フォーム内の編集だけで、Firestoreへ書き込まない。親の保存／キャンセルと既存の保存失敗時の入力保持を維持する。probeの反映回数、HEX状態表示、4assert確認UIは製品へ持ち込まない。
+
+### 10-4. 実終了日時を使う呼出経路
+
+| 対象 | 同期する契約 |
+|---|---|
+| `ScheduleFormViewModel` / `ScheduleFormView` | 単発・毎日・曜日指定の全経路で同時刻のみ拒否、終了＜開始を翌日として表示／保存。既存HH:mm保存と開始変更時の30分後初期化を維持 |
+| `Record.delayMinutes` / 実績参照 | occurrenceの元開始日＋共通区間で予定開始／終了を解決。終了遅れのみ／開始終了合計の既存算式・丸めを維持し、翌日終了を同日へ戻さない |
+| `NotificationService` | 開始／事前は実開始、フォローアップは実終了を基準に生成。識別子の日付は元開始日。前日開始で未終了の回も更新対象とし、7日範囲・上限・例外・取消の既存規則を維持 |
+| `LiveActivityService` / Activityボタン | scheduledStartAt／scheduledEndAtを同じ区間から設定。属性のdateKeyは元開始日、refreshや記録で現在日へ差し替えない。既存Activityの検索もscheduleIdと開始日で別の回を混同しない |
+| `WidgetDataBridge` / `TodayScheduleWidget` | 今日に重なるoccurrenceを渡し、dateKeyは元開始日。既存HH:mm＋dateKeyから共通区間を復元し、表示の残り時間／終了で並べる既存規則を実終了へ適用。開始／停止も元キー。App Groupへの保存形式に日別segmentを追加しない |
+| `unrecordedFollowUpTargets` | 集計用開始日から抽出し、実終了＋フォローアップ時刻で未実施を判定。元開始日を保持し、継続の重複表示から追跡を二重生成しない |
+| `ScreenTimeService` / RootViewの再計算 | 前日開始の未完了回はnow＜実終了の間、未実施ペナルティへ入れない。実終了後の既存再計算契機では未完了として扱う。完了済みは共通区間で遅れを計算。開始遅れ判定は維持し、日付移動を再登録契機にしない |
+| 振り返り／ストリーク／庭／達成率 | 引き続き開始日所属のschedules(on:)とRecordを使う。日別segmentで分母・分子を増やさない |
+
+Screen Timeの既存再計算契機・権限・バックグラウンド制約は維持する。実終了時刻まで未完了確定を待つために新しいOS権限／監視枠は追加しない。FR-25のロック区間と今回の時間予定の区間を相互変換しない。
+
+### 10-5. 製品の検証条件
+
+既存iPhone fixtureの製品画面／ViewModel／メモリFirestoreServiceとprivateEventWrite注入を再利用する。現状のallowScheduleEditing=falseを単にtrueへ変えてFirebase実書込みへ到達させず、同じ注入方式を時間予定・例外・カテゴリのCRUDへ最小限拡張してからフォームを有効にする。依存は既存本番サービスを既定のまま注入可能にし、fixtureの全書込み先をメモリへ固定する。UI試験から実績・通知・Screen TimeなどのOS処理を起動しない。
+
+Recordの設定分岐は既存注入または必要最小限の設定注入で隔離する。実製品Foundation sourceのCLI検証はUserDefaults.standardへsetせず、専用suite／メモリまたは明示引数を使う。接続先・保存先・外部送信を確認してから試験し、本番アカウント／本番設定の読書きを避ける。
+
+| 層 | 必須確認 |
+|---|---|
+| 純粋ロジック | 実製品sourceを使うMac隔離harnessで同日／翌日／同時刻／不正HH:mm、月年閏日境界、半開区間／00:00 ghostなし、単発／毎日／曜日指定／作成日前／開始日例外・削除、開始日集計重複なしを検証 |
+| 期間・色・配置 | 旧decode、単日追随／終了個別保持、逆転／保存失敗の入力保持、期間→単日の明示null、安定順／段再利用／3段＋N、両テーマの帯文字4.5:1、30分45pt／2時間180pt、短時間44ptと別列／列再利用を検証 |
+| 通知／実績／OSデータ | 隔離データで終了日時・元開始日キー、遅れ算式、未実施の終了待ち、Widget／Activityへの値、今日以外の実績書込み拒否を検証。本番FirestoreへのCRUDを行わない |
+| ネイティブUI | 本番非接続のiPhone fixtureで日送り・今日復帰、Calendarとの独立、各＋初期日、継続から元予定編集／削除取消、期間と自由色、翌日終了年月日の明示、短時間／多列／全文アクセス、両テーマとDynamic Typeを確認 |
+| 自由色の確定・取消 | 私用／カテゴリの実フォームで選択中の親色不変、×／Escape／VoiceOver取消、確定／外側タップの1回反映、内側タップ維持、再表示の開始色、両フォーム間の漏れなし、親キャンセルでDB書込みなしを確認。RGB／HEXの入力直後の最新色、キーボード時の操作到達性、文字拡大、横向き、両テーマも確認 |
+| ビルドとレビュー | project.ymlを正としてXcodeGen後、本体＋Widget＋DeviceActivityMonitor＋ActivityReportを署名build。正式レビュー／Security差分監査後に同BundleのUSB上書きとユーザー確認へ進む。Push／PR／merge／本番自動CRUDは今回の範囲外 |
+
+新しいテストで変更部分を検証する。既存133件は未変更範囲の証拠としてだけ再利用する。HTML追加版の38件PASS（sourceSHA `4315054f5c6140520ba7d4c247aef3cb4732d8c10a5756fd1cfd5c9038701754`）をSwiftUI・OS連携のPASSへ読み替えない。Xcode 15.2と対象実機OSの既知の互換制約は維持し、結果へ未検証範囲を明記する。
+
+色操作版HTML（sourceSHA `5c6dd96ecc172a8625092d404080f1a9a81f39b640b09db685907d7136286d4f`）の24群PASSと操作承認に加え、`.codex/eval/results/native-color-transaction-probe-2026-10-28/`のUIKit独立proofは署名build・同検証Bundle version2の導入後、状態4/4、×1つ、色変更後の×で元色／反映0回、確定1回、外側2回・カテゴリ側0回をユーザーが目視確認した。最新結果は`progress.md`の2026-10-28記録に従い、実機待ちのまま固定した`run-1/probe-report.md`と`usb-attempt-1/test_report.md`を上書きしない。新画像や自動計測の証拠ではなく、SwiftUI実フォームとの接続、キーボード、文字拡大、横向き、Escape／VoiceOver、他OS実機のPASSにはしない。フルfixtureは同検証Bundleのversion3以上で確認する。
+
+### 10-6. 公式資料の確認（2026-10-28）
+
+2026-10-31の共有計測UIの公式資料は10-7末尾に追記する。以下の色・日付・保存の契約は維持する。
+
+- [Apple UIColorPickerViewController](https://developer.apple.com/documentation/uikit/uicolorpickerviewcontroller)：`selectedColor`、選択delegate、`supportsAlpha = false`を使う。Apple公式資料とSDK 17.2ヘッダーで公開APIとiOS 14以降の提供を確認し、iOS 16.2の既存下限を変えない。SwiftUIの`ColorPicker`へ親bindingを直接つなぐ方式は上記の仮選択方式へ置き換える。
+- [Appleのカスタムコンテナ](https://developer.apple.com/documentation/uikit/creating-a-custom-container-view-controller)：公開containment手順を確認した。標準pickerを子として使う今回の操作成立性は、公式資料の一般的な手順と上記実機proofを分けて判断する。
+- [Apple overFullScreen](https://developer.apple.com/documentation/uikit/uimodalpresentationstyle/overfullscreen)：下のviewを階層に残す表示方式。共通ポップアップの外側タップ判定は独自の`UIControl`で行い、モーダル終了理由の推測に頼らない。
+- [Apple Calendarの日付加算](https://developer.apple.com/documentation/foundation/calendar/date(byadding:value:to:wrappingcomponents:))：端末Calendarに基づく翌暦日の算出に使う。
+- [Firebaseのドキュメント更新](https://firebase.google.com/docs/firestore/manage-data/add-data)：既存updateDataによる特定フィールド更新を維持する。SDKはproject.ymlの11.9.0固定を変更しない。
+
+### 10-7. 重ね時間軸と小型共通計測パネル（2026-10-31承認済み）
+
+承認版は`ui-preview/private-calendar/index.html`、SHA-256 `34a4b865f2f6178b7d86c7b232f387168956fa91489b275baa36fdc1ec7ac474`。ユーザーの「問題ない。それでいこう。プラン不要」を受領し、基本設計Section 8の累積仕様を製品へ同期する。以下は実装契約であり、製品検証完了の記録ではない。既存のRecord保存型は`inProgress`を使い、HTMLの`running`を新しい保存statusとして追加しない。
+
+#### 所有・入力と選択
+
+- `TimeManager/Views/MainTabView.swift`の`MainTabView`が既存`HomeViewModel`を共有所有し、`HomeView(viewModel:)`へ渡す。`RootView`は呼出元である。Calendarの`CalendarViewModel`とtargetDateは独立のままとする。共通パネルは両Navigation領域で同じ描画部品を使い、入力をoccurrence・Record状態・now・選択・操作callbackに限定する。
+- パネル対象は`service.records`内の`inProgress`全件を起点にし、`record.date`の元日のscheduleから`ScheduleOccurrence`を復元する。今日の予定・今日segments・閲覧日の抽出結果から作らない。キーは元`scheduleId＋date`で固定し、複数計測を許す。表示用の安定した並びを秒数更新のたびに入れ替えない。
+- 選択キーは共有状態に保持する。開始・再計測成功時にそのキーを選び、tick・タブ・閲覧日変更では保持する。選択対象が消えたら削除前の位置に来る次の対象、末尾なら直前を選ぶ。非選択対象の除去では選択キーを変えず、件数・位置だけを更新する。0件で非表示にし、他対象のRecordや開始時刻を変更しない。
+- 全`inProgress` Recordを元日の`schedules(on:)`が返す有効予定へ結合し、occurrenceを復元できる対象だけをパネルへ渡す。通常の前日開始・予定終了後の計測中も元日で解決して表示する。`deleteSchedule`はRecordを保持し、削除例外は`isDeleted = true`で予定を抽出対象から外す。Recordには予定名・時刻のsnapshotがなく、既存Live Activityも元日の有効予定が不在なら対象を飛ばす。孤立Recordはこの既存仕様を踏襲して削除・補正せず、raw schedule fallback、別予定・現在日への付替え、推測した予定時刻による遅れ算出は追加しない。
+
+#### 操作のguardと副作用
+
+- 既存`writeRecord`の一律`isDisplayingToday`判定を操作別に整理する。新規開始・再計測はHomeの今日という既存制約を維持し、停止・取消は指定キーに一致する計測中Recordへ適用できる入口を共通パネルに用意する。表示日が過去／未来、タブがCalendarでも、元日付の既存計測だけを操作する。
+- `isProtectedTime`、検証用メモリサービスへの書込み禁止、認証等の既存guardを残す。Record保存・通知取消・Live Activity等の副作用本体は既存の一箇所を再利用し、パネル用の別実装を増やさない。表示用の選択更新は記録成功後の対象集合へ合わせ、拒否・失敗を成功として扱わない。
+- Homeの実績カードは進行中・完了とも描画しない。帯／重複一覧の未着手はスタート、進行中はストップ、完了は遅れ全文の再計測確認ボタンとする。文字領域の編集を同時発火させない。Calendar日別へ新規開始・再計測を追加しない。
+- 再計測確認は既存の文言・取消／はいを使う。取消では旧Record不変、「はい」で元キーの対象だけ新しい開始時刻へ置き換え、終了を消し`inProgress`にする。既存遅れ算式と保存・通知・OS連携を共用し、他の計測を変えない。
+
+#### 配置とアクセシビリティ
+
+- 時刻列48pt、重複マークはカード重なりアイコン＋実件数で見た目32×24pt／操作44×44pt以上。グループ開始の09:00直下／22:30中間を保ち、時刻文字・帯の操作領域と重ねない。一覧はグループ全件を含み、月間私用の3段上限を適用しない。
+- 右スタート／ストップは見た目64×28pt／操作64×44pt以上、帯は操作付き最小56pt／その他44pt。タイトル→時刻＋鍵、前日継続と元開始日、00:00終了翌日の0分帯なしを維持する。完了ボタンは64×44pt以上、長い遅れ（120分等）も2行で全文を示し、読み上げ名に対象・全文・再計測を含める。
+- 固定パネルは通常文字で72ptを目安とする2段。上段に予定名・短い元開始日・位置、下段に経過・ストップ・キャンセルを置く。操作44×44pt以上を維持し、文字拡大時は自動的に高くする。全件を1件ずつ左右スワイプ・左右キーで切り替え、読み上げで対象全文・元日付・経過・位置を確認できるようにする。
+- 下部メニュー直上8pt、内容の下余白は実パネル高に追随させる。確認・編集モーダルを最前面に保つ。NativeのTabView・Navigation・安全領域による位置と、最後の行・操作への到達を両画面で実測する。HTMLのpxをpt相当の目安とし、字形・文字拡大・ジェスチャーは実機で照合する。
+
+#### 隔離検証と製品検証の境界
+
+| 対象 | 必要な確認・証拠 |
+|---|---|
+| 実ロジック | 既存のFoundation配置テストで横幅内の重ね・短時間・3件／4件以上重複・全件一覧・時刻対応・日跨ぎを確認する。共有選択の先頭／中間／末尾と非選択除去、開始／再計測選択、0件非表示、元日付キーも検証する |
+| 実VM | 開始の今日制約と停止・取消の元キー制約、保護・メモリ書込み禁止、既存副作用の単一経路を確認する。既存fixtureには記録書込み注入がないため、メモリguardを外して成功ケースを作らない |
+| UI隔離fixture | 共通描画へ独立Record所有storeとnow・callbackを渡し、0／1／複数、別日開始、タブ・閲覧日・tick保持、Stop／Cancel、確認取消で旧値保持・はいで対象のみ再開、他対象継続、カード非表示でもRecord保持を確認する。fixture storeの結果を実VM保存・通知副作用の証拠にしない |
+| 製品UI・実機 | Home／Calendar×明暗×狭幅／通常幅、通常72ptと文字拡大、8pt間隔・下余白・末尾到達、モーダル前面、全文読み上げ、左右キー、物理スワイプ・VoiceOverを確認する |
+| build・既存連携 | `project.yml`を正に必要な生成を行い、本体と共有変更の影響を受ける拡張をbuildする。XCTest／隔離harness／手動実機の各証拠とLIMITED範囲を分け、既存通知・OS・保存の回帰を変更範囲に応じて確認する。本番APIや本番Firestoreへ接続した自動操作は行わない |
+
+新規DB/API・保存フィールド・認証・権限・依存ライブラリは不要。Firebase 11.9.0、iOS 16.2以上、Xcode 15.2の制約を維持する。[Apple StateObject](https://developer.apple.com/documentation/SwiftUI/StateObject)／[ObservedObject](https://developer.apple.com/documentation/SwiftUI/ObservedObject)の共有所有と子Viewへの入力を2026-10-31に公式資料で確認した。既存ObservableObject方式を継続し、新SDKのAPIへ置換しない。HTMLのPASS・承認は製品build／XCTest／実機／OS確認の代わりにしない。
+
+#### 左右スライドの追加契約（2026-11-02操作承認済み）
+
+ユーザーが`sliding-stopwatch-20261102&review=final`を「承認」。対象HTMLのSHA-256は`c996ef6ebe8c804523b8aaeee39d5af6ada89a9c60eb580ee22c34743040fcc1`。10-7の所有・入力・元日付キー・guard・保存・副作用を維持し、従来のドラッグ終了時即時切替だけを以下へ更新する。実装・実機確認の完了記録ではない。
+
+- `Views/Components/RunningRecordDockView.swift`内で、背景・枠と予定名・元開始日・位置・経過・停止／取消を含むカード全体を横へページ送りする。左ドラッグで旧カードは左外、次カードは右外から入り、右は逆とする。指追従、弱いドラッグの戻り、離したときの1件への吸着、端の非ループを満たす。
+- 既存initializer（occurrences・records・now・selectedID・onSelect・onStop・onCancel・allowsRecording）と呼出元を維持する。製品側は`MainTabView.swift`、隔離側は既存`CompactRecordFixture.swift`の共通View呼出しを使い、別の記録storeや汎用ページ送り基盤を追加しない。`selectedID`とRecordは既存共有`HomeViewModel`と元日付キーから受け取り、表示用の移動状態を記録状態と混同しない。
+- 秒数更新でページ送りコンテナのView identity（同じViewとして扱う識別）を変えず、ドラッグ・選択・入力フォーカス・スクロールを保持する。新規開始／再計測で選択、選択対象の停止／取消で次・末尾なら前、非選択除去で選択維持、0件非表示の既存規則を使う。タブ・閲覧日で対象や他の計測を変えない。
+- 通常72pt、Dynamic Type（システムの文字サイズ設定）での可変高、メニュー上8pt、操作44×44pt以上を維持する。非選択カードを操作・読み上げ対象から除外し、ボタンのタップとドラッグを分離して停止／取消の誤発火を防ぐ。左右キー・VoiceOver選択・動きを減らす設定への対応と既存の操作制約を維持する。
+- 内部方式は実装担当がiOS 16.2下限・実SDKで利用できる標準ページ送りと既存構成を確認し、最小の方法を選ぶ。未検証のAPI・ジェスチャー競合解消・可変高の成立を本書で断定せず、選択方式の確認後に製品を変更する。
+
+Webは24群・先行16表示条件・実IAB左右と7操作がPASS。最後のkeyboard guard補正は自動確認の赤→緑後、IAB接続障害で実操作の再確認ができずLIMITEDである。UI承認を最終ブラウザ再実測、SwiftUI・物理タッチ・OSのPASSにしない。製品反映後は必要な署名buildと本番非接続fixtureで、Home／Calendar・明暗・狭幅／通常幅・文字拡大、左右／連続／端／弱いドラッグ、tick・入力・選択保持、他計測継続、停止／取消の対象と誤発火なし、左右キー・VoiceOver・動きを減らす設定を確認する。既存保存・OS副作用の証拠はfixture表示の証拠と分ける。

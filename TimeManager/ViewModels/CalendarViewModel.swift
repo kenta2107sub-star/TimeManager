@@ -1,41 +1,10 @@
 import Foundation
 import Combine
 
-/// カレンダー画面の予定フィルター（2026-08-07新設。FR-05）。画面のローカル状態のみで、
-/// Firestoreへの保存・クエリ変更は行わない（既存の`schedules(on:)`の結果に対して
-/// クライアント側で`.filter`をかけるだけの軽量な実装）
-enum ScheduleFilter: CaseIterable, Hashable {
-    case all
-    case protectedOnly
-    case nonProtectedOnly
-    case privateOnly
-
-    var label: String {
-        switch self {
-        case .all: return "すべて"
-        case .protectedOnly: return "約束の時間のみ"
-        case .nonProtectedOnly: return "約束以外の時間のみ"
-        case .privateOnly: return "プライベート"
-        }
-    }
-
-    func matches(_ schedule: Schedule) -> Bool {
-        switch self {
-        case .all: return true
-        case .protectedOnly: return schedule.isProtectedTime
-        case .nonProtectedOnly: return !schedule.isProtectedTime
-        case .privateOnly: return false
-        }
-    }
-}
-
 /// FR-05月間カレンダー表示・選択日のスケジュール一覧取得ロジック。
 @MainActor
 final class CalendarViewModel: ObservableObject {
     @Published var targetDate = Date()
-    /// 予定の絞り込み条件（2026-08-07新設）。画面のローカル状態のみで、既定は`all`
-    @Published var scheduleFilter: ScheduleFilter = .all
-
     let firestoreService: FirestoreService
     private var cancellables = Set<AnyCancellable>()
 
@@ -55,6 +24,9 @@ final class CalendarViewModel: ObservableObject {
                 self?.objectWillChange.send()
             }
             .store(in: &cancellables)
+        firestoreService.$categories.receive(on: DispatchQueue.main)
+            .sink { [weak self] _ in self?.objectWillChange.send() }
+            .store(in: &cancellables)
     }
 
     /// FR-05 Step5・ERR-07（2026-07-30追加）
@@ -65,22 +37,10 @@ final class CalendarViewModel: ObservableObject {
         firestoreService.retryListening()
     }
 
-    func hasSchedule(on date: Date) -> Bool {
-        !entries(on: date).isEmpty
-    }
-
-    /// 2026-08-07：`scheduleFilter`による絞り込みを適用する。Firestore側のクエリは変更せず、
-    /// 取得済みの結果にクライアント側で`.filter`をかけるだけ（月表示のマーカー・日表示の一覧の
-    /// 両方がこのメソッドを経由するため、絞り込みは自動的に両方へ反映される）
-    func schedules(on date: Date) -> [Schedule] {
-        firestoreService.schedules(on: date).filter { scheduleFilter.matches($0) }
-    }
-
-    func entries(on date: Date) -> [CalendarEntry] {
-        let privateEntries = (scheduleFilter == .all || scheduleFilter == .privateOnly)
-            ? firestoreService.privateEvents(on: date).map(CalendarEntry.privateEvent) : []
-        return privateEntries + schedules(on: date).map(CalendarEntry.schedule)
-    }
+    func hasSchedule(on date: Date) -> Bool { !firestoreService.privateEvents(on: date).isEmpty }
+    func schedules(on date: Date) -> [Schedule] { firestoreService.schedules(on: date) }
+    func entries(on date: Date) -> [CalendarEntry] { firestoreService.privateEvents(on: date).map(CalendarEntry.privateEvent) }
+    var daySegments: [ScheduleDaySegment] { firestoreService.segments(on: targetDate) }
 
     func category(for schedule: Schedule) -> Category? {
         firestoreService.categories.first { $0.id == schedule.categoryId }

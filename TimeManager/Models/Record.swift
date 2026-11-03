@@ -92,27 +92,22 @@ struct Record: Identifiable, Codable, Hashable {
         scheduleStartTime: String,
         scheduleEndTime: String,
         calendar: Calendar = .current,
-        on date: Date = Date(),
+        on date: Date? = nil,
         mode: DelayCalculationMode = .current
     ) -> Int? {
         guard status == .done,
               let actualStartAt, let actualEndAt,
-              let scheduledStart = Self.combine(date: date, timeString: scheduleStartTime, calendar: calendar),
-              let scheduledEnd = Self.combine(date: date, timeString: scheduleEndTime, calendar: calendar)
+              let origin = date ?? Date.mockDateFormatter.date(from: self.date),
+              let interval = ScheduleTiming.interval(startDate: origin, startTime: scheduleStartTime, endTime: scheduleEndTime, calendar: calendar)
         else { return nil }
         let totalSeconds: TimeInterval
         switch mode {
         case .endTimeOnly:
-            totalSeconds = actualEndAt.timeIntervalSince(scheduledEnd)
+            totalSeconds = actualEndAt.timeIntervalSince(interval.end)
         case .startAndEnd:
-            totalSeconds = actualStartAt.timeIntervalSince(scheduledStart) + actualEndAt.timeIntervalSince(scheduledEnd)
+            totalSeconds = actualStartAt.timeIntervalSince(interval.start) + actualEndAt.timeIntervalSince(interval.end)
         }
         return max(0, Int((totalSeconds / 60).rounded()))
     }
 
-    private static func combine(date: Date, timeString: String, calendar: Calendar) -> Date? {
-        let parts = timeString.split(separator: ":")
-        guard parts.count == 2, let hour = Int(parts[0]), let minute = Int(parts[1]) else { return nil }
-        return calendar.date(bySettingHour: hour, minute: minute, second: 0, of: date)
-    }
 }

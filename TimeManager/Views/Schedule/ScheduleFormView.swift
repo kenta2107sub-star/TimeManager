@@ -1,13 +1,5 @@
 import SwiftUI
 
-/// ホーム画面・カレンダー画面のどちらから遷移しても「この回のみ」編集・削除が
-/// 正しい対象日に適用されるよう、スケジュールと対象日をセットでナビゲーションに渡す。
-/// 2026-07-22：旧ScheduleDetailView.swift（SCR-08廃止）からこちらに移設。
-struct ScheduleOccurrence: Hashable {
-    let schedule: Schedule
-    let date: Date
-}
-
 /// SCR-04 スケジュール登録・編集画面（FR-03/FR-04/FR-18）。
 /// デザイン：「絵日記帳」— 日記に書き込むフォーム。カテゴリは色のインク壺。
 /// 2026-08-12：FR-12（自然言語解析）はGemini未接続のモックスタブのまま放置されていたため、
@@ -50,6 +42,13 @@ struct ScheduleFormView: View {
             .padding(.bottom, 100) // 画面下部中央の保存ボタンに隠れないよう余白を確保（2026-07-24変更）
         }
         .background(Color.appPaper.ignoresSafeArea())
+        .safeAreaInset(edge: .top) {
+            if let message = viewModel.saveErrorMessage {
+                Text(message).font(.footnote).foregroundStyle(Color.appSeal)
+                    .padding(12).frame(maxWidth: .infinity).background(Color.appPaper)
+                    .accessibilityIdentifier("schedule-save-error")
+            }
+        }
         .overlay(alignment: .bottom) {
             saveButton
         }
@@ -250,6 +249,10 @@ struct ScheduleFormView: View {
                 }
             }
             .padding(.vertical, 4)
+            if let interval = viewModel.resolvedInterval {
+                Text("終了：" + interval.end.formatted(.dateTime.year().month().day().hour().minute().locale(Locale(identifier: "ja_JP"))))
+                    .font(.footnote).foregroundStyle(Color.appInkMuted)
+            }
             if let error = viewModel.validationErrors[.endTime] {
                 errorText(error)
             }
@@ -355,8 +358,8 @@ struct ScheduleEditDestination: View {
     @StateObject private var viewModel: ScheduleFormViewModel
     @Environment(\.dismiss) private var dismiss
 
-    init(occurrence: ScheduleOccurrence) {
-        _viewModel = StateObject(wrappedValue: ScheduleFormViewModel(editing: occurrence.schedule, targetDate: occurrence.date))
+    init(occurrence: ScheduleOccurrence, service: FirestoreService = .shared) {
+        _viewModel = StateObject(wrappedValue: ScheduleFormViewModel(editing: occurrence.schedule, firestoreService: service, targetDate: occurrence.date))
     }
 
     var body: some View {
@@ -380,8 +383,8 @@ struct ScheduleNewDestination: View {
     @StateObject private var viewModel: ScheduleFormViewModel
     let onSaved: () -> Void
 
-    init(initialDate: Date = Date(), onSaved: @escaping () -> Void) {
-        _viewModel = StateObject(wrappedValue: ScheduleFormViewModel(targetDate: initialDate))
+    init(initialDate: Date = Date(), service: FirestoreService = .shared, onSaved: @escaping () -> Void) {
+        _viewModel = StateObject(wrappedValue: ScheduleFormViewModel(firestoreService: service, targetDate: initialDate))
         self.onSaved = onSaved
     }
 

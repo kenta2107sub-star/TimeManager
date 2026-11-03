@@ -2,7 +2,6 @@ import SwiftUI
 
 struct PrivateEventCard: View {
     let today: [PrivateEvent]
-    let next: [PrivateEvent]
     let onAdd: () -> Void
     let onEdit: (PrivateEvent) -> Void
 
@@ -18,15 +17,12 @@ struct PrivateEventCard: View {
                 }
                 .accessibilityLabel("プライベートの予定を追加")
             }
-            if today.isEmpty && next.isEmpty {
-                Button("プライベートの予定を追加", action: onAdd)
-                    .font(.appFont(.subheadline, weight: .bold))
-                    .frame(minHeight: 44)
+            if today.isEmpty {
+                Text("本日の予定はありません").foregroundStyle(Color.appInkMuted)
             } else {
-                if today.isEmpty { Text("次の予定").font(.caption).foregroundStyle(Color.appInkMuted) }
-                ForEach(today.isEmpty ? next : today) { event in
+                ForEach(today) { event in
                     Button { onEdit(event) } label: {
-                        PrivateEventRow(event: event, showDate: today.isEmpty)
+                        PrivateEventRow(event: event)
                     }.buttonStyle(.plain)
                 }
             }
@@ -43,11 +39,11 @@ struct PrivateEventRow: View {
     var body: some View {
         HStack(alignment: .top, spacing: 12) {
             Image(systemName: "calendar")
-                .foregroundStyle(Color.privateEventIcon)
+                .foregroundStyle(Color(hex: event.effectiveColorHex))
                 .padding(8)
                 .background(Color.privateEventBackground, in: RoundedRectangle(cornerRadius: 10))
             VStack(alignment: .leading, spacing: 4) {
-                if showDate { Text(event.date).font(.caption).foregroundStyle(Color.appInkMuted) }
+                if showDate || event.endDate != nil { Text(event.dateRangeText).font(.caption).foregroundStyle(Color.appInkMuted) }
                 Text(event.title).font(.appFont(.subheadline, weight: .bold)).foregroundStyle(Color.appInk)
                 if let memo = event.memo, !memo.isEmpty {
                     Text(memo).font(.appFont(.footnote)).foregroundStyle(Color.appInkMuted)

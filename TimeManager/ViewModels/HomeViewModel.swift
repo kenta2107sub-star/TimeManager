@@ -4,6 +4,13 @@ import Combine
 /// FR-04一覧取得・FR-09実施記録・FR-14ストリーク計算。
 @MainActor
 final class HomeViewModel: ObservableObject {
+    @Published private(set) var homeDate: Date
+    @Published private(set) var daySegments: [ScheduleDaySegment] = []
+    @Published private(set) var runningOccurrences: [ScheduleOccurrence] = []
+    @Published private(set) var selectedRunningID: String?
+    private var runningSelection = RunningRecordSelection()
+    private var pendingStartSelection: String?
+    private let now: () -> Date
     @Published private(set) var todaySchedules: [Schedule] = []
     @Published private(set) var todayStatuses: [String: RecordStatus] = [:]
     @Published private(set) var isOffline: Bool = false
@@ -19,12 +26,14 @@ final class HomeViewModel: ObservableObject {
     private var cancellables = Set<AnyCancellable>()
     private var wasAllProtectedDone = false
 
-    init(firestoreService: FirestoreService = .shared, checkNotificationPermission: Bool = true) {
+    init(firestoreService: FirestoreService = .shared, checkNotificationPermission: Bool = true, now: @escaping () -> Date = Date.init) {
         self.firestoreService = firestoreService
+        self.now = now
+        homeDate = now()
         firestoreService.$schedules
-            .combineLatest(firestoreService.$records)
+            .combineLatest(firestoreService.$records, firestoreService.$scheduleExceptions)
             .receive(on: DispatchQueue.main)
-            .sink { [weak self] schedules, records in
+            .sink { [weak self] schedules, records, _ in
                 self?.reload(schedules: schedules, records: records)
             }
             .store(in: &cancellables)
@@ -38,7 +47,7 @@ final class HomeViewModel: ObservableObject {
             .receive(on: DispatchQueue.main)
             .assign(to: &$isOffline)
 
-        if checkNotificationPermission {
+        if checkNotificationPermission && !firestoreService.isMemoryOnly {
         Task { [weak self] in
             let status = await NotificationService.shared.authorizationStatus
             self?.notificationPermissionDenied = (status == .denied)
@@ -48,10 +57,22 @@ final class HomeViewModel: ObservableObject {
             .receive(on: DispatchQueue.main)
             .sink { [weak self] _ in self?.objectWillChange.send() }
             .store(in: &cancellables)
+        firestoreService.$categories.receive(on: DispatchQueue.main)
+            .sink { [weak self] _ in self?.objectWillChange.send() }
+            .store(in: &cancellables)
     }
 
-    var todayPrivateEvents: [PrivateEvent] { firestoreService.privateEvents(on: Date()) }
-    var nextPrivateEvents: [PrivateEvent] { Array(firestoreService.upcomingPrivateEvents(after: Date()).prefix(1)) }
+    var todayPrivateEvents: [PrivateEvent] { firestoreService.privateEvents(on: homeDate) }
+    var isDisplayingToday: Bool { Calendar.current.isDate(homeDate, inSameDayAs: now()) }
+    func moveDay(by offset: Int) {
+        guard let date = Calendar.current.date(byAdding: .day, value: offset, to: homeDate) else { return }
+        homeDate = date
+        reload(schedules: firestoreService.schedules, records: firestoreService.records)
+    }
+    func showToday() {
+        homeDate = now()
+        reload(schedules: firestoreService.schedules, records: firestoreService.records)
+    }
     var loadError: Bool { firestoreService.loadError }
     func retryLoading() { firestoreService.retryListening() }
 
@@ -98,66 +119,66 @@ final class HomeViewModel: ObservableObject {
     /// 込むだけの本メソッドでは一時保存が作られず、Live Activity側のストップが常に空振りしていた。
     /// `startRecord`で`WidgetRecordStore.upsertStart`も呼び、`stopRecord`/`cancelRecord`では
     /// アプリ側で完結したことを示すため同じキーを消去するよう修正した
-    func startRecord(for schedule: Schedule) {
-        BackgroundTaskRunner.run(name: "startRecord") { [firestoreService] in
-            let now = Date()
-            WidgetRecordStore.upsertStart(scheduleId: schedule.id, dateKey: now.dateKey, at: now)
-            try? await firestoreService.startRecord(scheduleId: schedule.id, date: now.dateKey)
-            await LiveActivityService.shared.syncAfterRecordChange(for: schedule)
-        }
+    func status(for occurrence: ScheduleOccurrence) -> RecordStatus {
+        firestoreService.record(scheduleId: occurrence.schedule.id, date: occurrence.startDateKey)?.status ?? .notStarted
     }
-
-    func stopRecord(for schedule: Schedule) {
-        BackgroundTaskRunner.run(name: "stopRecord") { [firestoreService] in
-            let dateKey = Date().dateKey
-            try? await firestoreService.stopRecord(scheduleId: schedule.id, date: dateKey)
-            WidgetRecordStore.remove(scheduleId: schedule.id, dateKey: dateKey)
-            await LiveActivityService.shared.syncAfterRecordChange(for: schedule)
-        }
+    func record(for occurrence: ScheduleOccurrence) -> Record? {
+        firestoreService.record(scheduleId: occurrence.schedule.id, date: occurrence.startDateKey)
     }
-
-    func cancelRecord(for schedule: Schedule) {
-        BackgroundTaskRunner.run(name: "cancelRecord") { [firestoreService] in
-            let dateKey = Date().dateKey
-            try? await firestoreService.cancelRecord(scheduleId: schedule.id, date: dateKey)
-            WidgetRecordStore.remove(scheduleId: schedule.id, dateKey: dateKey)
-            await LiveActivityService.shared.syncAfterRecordChange(for: schedule)
-        }
-    }
-
-    /// RecordDetailPanel（HomeView）がストップウォッチ表示に使う、今日のactualStartAt
-    func actualStartAt(for schedule: Schedule) -> Date? {
-        firestoreService.record(scheduleId: schedule.id, date: Date().dateKey)?.actualStartAt
-    }
-
-    /// RecordDetailPanelが実際の終了時刻表示に使う
-    func actualEndAt(for schedule: Schedule) -> Date? {
-        firestoreService.record(scheduleId: schedule.id, date: Date().dateKey)?.actualEndAt
-    }
-
-    /// 予定の終了時刻（Date）。ストップウォッチの色替え判定にViewが使う
-    func scheduledEndDate(for schedule: Schedule) -> Date? {
-        Self.combine(date: Date(), timeString: schedule.endTime, calendar: .current)
-    }
-
-    /// 完了済みの行に表示する遅れ時間の文言。「遅れなし」または「N分の遅れ」（2026-07-29：
-    /// 旧DelayBadge「早め！」表記を廃止しFR-09 Step5の文言に統一）。未完了・過去データ
-    /// （actualStartAt/actualEndAtを持たない旧completedAt方式の記録）の場合はnil
-    func delayText(for schedule: Schedule) -> String? {
-        guard let record = firestoreService.record(scheduleId: schedule.id, date: Date().dateKey),
-              let minutes = record.delayMinutes(scheduleStartTime: schedule.startTime, scheduleEndTime: schedule.endTime)
-        else { return nil }
+    func delayText(for occurrence: ScheduleOccurrence) -> String? {
+        guard let minutes = record(for: occurrence)?.delayMinutes(scheduleStartTime: occurrence.schedule.startTime, scheduleEndTime: occurrence.schedule.endTime) else { return nil }
         return minutes > 0 ? "\(minutes)分の遅れ" : "遅れなし"
     }
-
-    private static func combine(date: Date, timeString: String, calendar: Calendar) -> Date? {
-        let parts = timeString.split(separator: ":")
-        guard parts.count == 2, let hour = Int(parts[0]), let minute = Int(parts[1]) else { return nil }
-        return calendar.date(bySettingHour: hour, minute: minute, second: 0, of: date)
+    func startRecord(for occurrence: ScheduleOccurrence) { writeRecord(occurrence, operation: .inProgress) }
+    func stopRecord(for occurrence: ScheduleOccurrence) { writeRecord(occurrence, operation: .done) }
+    func cancelRecord(for occurrence: ScheduleOccurrence) { writeRecord(occurrence, operation: .notStarted) }
+    func selectRunningRecord(_ id: String) {
+        runningSelection.select(id)
+        selectedRunningID = runningSelection.id
     }
+    private func selectStartedRecord(_ id: String) {
+        pendingStartSelection = id
+        updateRunningRecords(records: firestoreService.records)
+    }
+    private func writeRecord(_ occurrence: ScheduleOccurrence, operation: RecordStatus) {
+        guard RecordOperationPolicy.allows(operation, occurrence: occurrence, record: record(for: occurrence),
+                                          isDisplayingToday: isDisplayingToday, isMemoryOnly: firestoreService.isMemoryOnly) else { return }
+        let timestamp = now()
+        BackgroundTaskRunner.run(name: "Home.record") { [weak self, firestoreService] in
+            let schedule = occurrence.schedule
+            let key = occurrence.startDateKey
+            do {
+                switch operation {
+                case .inProgress:
+                    WidgetRecordStore.upsertStart(scheduleId: schedule.id, dateKey: key, at: timestamp)
+                    try await firestoreService.startRecord(scheduleId: schedule.id, date: key)
+                    await MainActor.run { self?.selectStartedRecord(occurrence.id) }
+                case .done:
+                    try await firestoreService.stopRecord(scheduleId: schedule.id, date: key)
+                    WidgetRecordStore.remove(scheduleId: schedule.id, dateKey: key)
+                case .notStarted:
+                    try await firestoreService.cancelRecord(scheduleId: schedule.id, date: key)
+                    WidgetRecordStore.remove(scheduleId: schedule.id, dateKey: key)
+                }
+            } catch { return }
+            await LiveActivityService.shared.syncAfterRecordChange(for: schedule, startDate: occurrence.date)
+        }
+    }
+    private func occurrence(for schedule: Schedule) -> ScheduleOccurrence? {
+        ScheduleOccurrence(schedule: schedule, startDate: homeDate)
+    }
+    func startRecord(for schedule: Schedule) { if let value = occurrence(for: schedule) { startRecord(for: value) } }
+    func stopRecord(for schedule: Schedule) { if let value = occurrence(for: schedule) { stopRecord(for: value) } }
+    func cancelRecord(for schedule: Schedule) { if let value = occurrence(for: schedule) { cancelRecord(for: value) } }
+    func actualStartAt(for schedule: Schedule) -> Date? { occurrence(for: schedule).flatMap { record(for: $0)?.actualStartAt } }
+    func actualEndAt(for schedule: Schedule) -> Date? { occurrence(for: schedule).flatMap { record(for: $0)?.actualEndAt } }
+    func scheduledEndDate(for schedule: Schedule) -> Date? { occurrence(for: schedule)?.interval.end }
+    func delayText(for schedule: Schedule) -> String? { occurrence(for: schedule).flatMap { delayText(for: $0) } }
 
     private func reload(schedules: [Schedule], records: [Record]) {
-        let today = Date()
+        updateRunningRecords(records: records)
+        let today = homeDate
+        daySegments = firestoreService.segments(on: today)
         let todayKey = today.dateKey
         todaySchedules = firestoreService.schedules(on: today)
         var statuses: [String: RecordStatus] = [:]
@@ -170,9 +191,19 @@ final class HomeViewModel: ObservableObject {
         let protectedSchedules = todaySchedules.filter { $0.isProtectedTime }
         let isAllProtectedDone = !protectedSchedules.isEmpty
             && protectedSchedules.allSatisfy { statuses[$0.id] == .done }
-        if isAllProtectedDone && !wasAllProtectedDone {
+        if isDisplayingToday && isAllProtectedDone && !wasAllProtectedDone {
             achievementFlourishToken += 1
         }
         wasAllProtectedDone = isAllProtectedDone
+    }
+
+    private func updateRunningRecords(records: [Record]) {
+        runningOccurrences = RunningRecordOccurrences.resolve(records: records) { firestoreService.schedules(on: $0) }
+        runningSelection.update(runningOccurrences.map(\.id))
+        if let pendingStartSelection, runningOccurrences.contains(where: { $0.id == pendingStartSelection }) {
+            runningSelection.select(pendingStartSelection)
+            self.pendingStartSelection = nil
+        }
+        selectedRunningID = runningSelection.id
     }
 }

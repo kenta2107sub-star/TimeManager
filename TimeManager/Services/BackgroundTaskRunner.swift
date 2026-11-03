@@ -17,8 +17,8 @@ import UIKit
 @MainActor
 enum BackgroundTaskRunner {
     /// fire-and-forget（呼び出し側がawaitしない）非同期処理をバックグラウンドタスクで保護して実行する
-    static func run(name: String, _ work: @escaping () async -> Void) {
-        let taskId = UIApplication.shared.beginBackgroundTask(withName: name)
+    static func run(name: String, enabled: Bool = true, _ work: @escaping () async -> Void) {
+        let taskId = enabled ? UIApplication.shared.beginBackgroundTask(withName: name) : .invalid
         Task {
             await work()
             if taskId != .invalid {
@@ -28,7 +28,8 @@ enum BackgroundTaskRunner {
     }
 
     /// 呼び出し側がすでに`await`している非同期処理を、バックグラウンドタスクで保護しながら実行する
-    static func withProtection<T>(name: String, _ work: () async -> T) async -> T {
+    static func withProtection<T>(name: String, enabled: Bool = true, _ work: () async -> T) async -> T {
+        guard enabled else { return await work() }
         let taskId = UIApplication.shared.beginBackgroundTask(withName: name)
         let result = await work()
         if taskId != .invalid {

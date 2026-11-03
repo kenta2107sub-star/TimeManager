@@ -17,13 +17,22 @@ struct PrivateEventFormSheet: View {
                         .accessibilityIdentifier("private-title")
                     fieldError("title")
                 }
-                Section("日付") {
-                    DatePicker("日付", selection: Binding(
+                Section("期間") {
+                    DatePicker("開始日", selection: Binding(
                         get: { Date.mockDateFormatter.date(from: viewModel.date) ?? Date() },
                         set: { viewModel.date = $0.dateKey }
                     ), displayedComponents: .date)
                     .accessibilityIdentifier("private-date")
                     fieldError("date")
+                    DatePicker("終了日", selection: Binding(
+                        get: { Date.mockDateFormatter.date(from: viewModel.endDate) ?? Date() },
+                        set: { viewModel.setEndDate($0.dateKey) }
+                    ), displayedComponents: .date).accessibilityIdentifier("private-end-date")
+                    fieldError("endDate")
+                }
+                Section("色") {
+                    EventColorPicker(colorHex: $viewModel.colorHex)
+                    fieldError("colorHex")
                 }
                 Section("メモ（任意）") {
                     TextField("メモ", text: $viewModel.memo, axis: .vertical)
@@ -53,7 +62,7 @@ struct PrivateEventFormSheet: View {
                     }
                 }
             }
-            .confirmationDialog("この予定を削除しますか？", isPresented: $confirmDelete, titleVisibility: .visible) {
+            .confirmationDialog("この予定全体（\(viewModel.dateRangeText)）を削除しますか？", isPresented: $confirmDelete, titleVisibility: .visible) {
                 Button("削除", role: .destructive) { Task { if await viewModel.delete() { dismiss() } } }
                 Button("キャンセル", role: .cancel) {}
             }

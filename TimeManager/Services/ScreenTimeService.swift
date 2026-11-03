@@ -149,26 +149,29 @@ final class ScreenTimeService: ObservableObject {
     ///   - yesterday: 前日の`Date`（`delayMinutes(on:)`に渡し、実際の開始・終了時刻と同じ暦日で
     ///     予定時刻を組み立てるために必要）
     ///   - records: `FirestoreService.records`（全件）
-    func recalculateAndReschedule(yesterdaysProtectedSchedules: [Schedule], yesterday: Date, records: [Record]) async {
+    func recalculateAndReschedule(yesterdaysProtectedSchedules: [Schedule], yesterday: Date, records: [Record], now: Date = Date()) async {
         // 2026-07-30追加：draft→active昇格判定。activeDateKeyが今日と異なる場合（初回起動で
         // nilの場合を含む）、draftをそのままactiveへ昇格する（配列まるごとコピー）。
         // 当日中に何度再計算してもactiveは変化しない
-        let todayDateKey = Date().dateKey
+        let todayDateKey = now.dateKey
         if settings.activeDateKey != todayDateKey {
             settings.active = settings.draft
             settings.activeDateKey = todayDateKey
         }
 
         let yesterdayDateKey = yesterday.dateKey
-        yesterdayScheduleOutcomes = yesterdaysProtectedSchedules.map { schedule in
+        yesterdayScheduleOutcomes = yesterdaysProtectedSchedules.compactMap { schedule in
             let record = records.first { $0.scheduleId == schedule.id && $0.date == yesterdayDateKey }
+            if record?.status != .done,
+               let interval = ScheduleTiming.interval(startDate: yesterday, startTime: schedule.startTime, endTime: schedule.endTime),
+               now < interval.end { return nil }
             let minutes = record?.delayMinutes(scheduleStartTime: schedule.startTime, scheduleEndTime: schedule.endTime, on: yesterday)
             return YesterdayScheduleOutcome(scheduleId: schedule.id, title: schedule.title, completedDelayMinutes: minutes)
         }
 
         var allowances: [FrameAllowance] = []
         var breakdownByFrameId: [UUID: [DelayBreakdownItem]] = [:]
-        let todayWeekday = Date().weekday
+        let todayWeekday = now.weekday
         for frame in settings.active {
             // 2026-08-07追加：前日の遅れ内訳は曜日に関わらず常に算出する（前日の実施結果を示す
             // 情報のため）。今日の許容時間（FrameAllowance）は今日がactiveWeekdaysに含まれる

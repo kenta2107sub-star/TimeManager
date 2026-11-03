@@ -32,7 +32,7 @@ final class CategoryViewModel: ObservableObject {
     /// `BackgroundTaskRunner`で保護する（2026-07-24。HomeViewModel.toggleStatusと同種の不具合対策）
     func addCategory(name: String, colorHex: String) {
         let category = Category(id: "cat_\(UUID().uuidString.prefix(8))", name: name, colorHex: colorHex, isDefault: false)
-        BackgroundTaskRunner.run(name: "addCategory") { [firestoreService] in
+        BackgroundTaskRunner.run(name: "addCategory", enabled: !firestoreService.isMemoryOnly) { [firestoreService] in
             try? await firestoreService.addCategory(category)
         }
     }
@@ -41,13 +41,13 @@ final class CategoryViewModel: ObservableObject {
         var updated = category
         updated.name = name
         updated.colorHex = colorHex
-        BackgroundTaskRunner.run(name: "updateCategory") { [firestoreService] in
+        BackgroundTaskRunner.run(name: "updateCategory", enabled: !firestoreService.isMemoryOnly) { [firestoreService] in
             try? await firestoreService.updateCategory(updated)
         }
     }
 
     func deleteCategory(_ category: Category) {
-        BackgroundTaskRunner.run(name: "deleteCategory") { [firestoreService, weak self] in
+        BackgroundTaskRunner.run(name: "deleteCategory", enabled: !firestoreService.isMemoryOnly) { [firestoreService, weak self] in
             let didDelete = (try? await firestoreService.deleteCategory(id: category.id)) ?? false
             await MainActor.run {
                 self?.deleteErrorMessage = didDelete ? nil : "このカテゴリは使用中のため削除できません"

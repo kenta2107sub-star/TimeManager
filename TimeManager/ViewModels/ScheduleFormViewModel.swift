@@ -40,6 +40,7 @@ final class ScheduleFormViewModel: ObservableObject {
 
     @Published var validationErrors: [ScheduleFormField: String] = [:]
     @Published var isSaving = false
+    @Published private(set) var saveErrorMessage: String?
     @Published var pendingEditScopeSchedule: Schedule?
     /// FR-04 Step4・ERR-11（2026-07-30追加）：編集対象のドキュメントが同時編集等で
     /// 既に削除されていた場合にtrueになる。Viewはこれをトリガーにアラートを表示し、
@@ -61,6 +62,7 @@ final class ScheduleFormViewModel: ObservableObject {
         editingSchedule = schedule
         self.firestoreService = firestoreService
         self.targetDate = targetDate
+        onceDate = targetDate
         if let schedule {
             title = schedule.title
             startTime = Self.date(fromHHmm: schedule.startTime)
@@ -110,6 +112,10 @@ final class ScheduleFormViewModel: ObservableObject {
     /// （SCR-12 FR-22のホイールピッカー化・ERR-16廃止と同じ理由）。2026-08-04：`preNotifyMinutesList`／
     /// `followUpMinutesList`も同じくプリセット（5〜60分・5分刻み）からしか値が入らないため、
     /// この方針は配列化後も変わらず有効
+    var resolvedInterval: DateInterval? {
+        ScheduleTiming.interval(startDate: repeatsEnabled ? targetDate : onceDate, startTime: Self.hhmm(from: startTime), endTime: Self.hhmm(from: endTime))
+    }
+
     @discardableResult
     func validate() -> Bool {
         validationErrors.removeAll()
@@ -122,8 +128,8 @@ final class ScheduleFormViewModel: ObservableObject {
             // NF-03：スケジュールタイトルは1〜50文字（2026-07-30：上限チェック未実装だった箇所を追加）
             validationErrors[.title] = "スケジュール名は50文字以内で入力してください"
         }
-        if endTime <= startTime {
-            validationErrors[.endTime] = "終了時刻は開始時刻より後に設定してください"
+        if Self.hhmm(from: endTime) == Self.hhmm(from: startTime) {
+            validationErrors[.endTime] = "開始時刻と終了時刻は別の時刻にしてください"
         }
         return validationErrors.isEmpty
     }
@@ -142,7 +148,8 @@ final class ScheduleFormViewModel: ObservableObject {
     /// 更新されず、結果的に「繰り返しに変更したのに反映されない」不具合があった
     @discardableResult
     func save(scope: EditScope? = nil) async -> Bool {
-        guard validate() else { return false }
+        guard !isSaving, validate() else { return false }
+        saveErrorMessage = nil
 
         if isEditMode, scope == nil, repeatsEnabled, editingSchedule?.repeatType != .once {
             pendingEditScopeSchedule = editingSchedule
@@ -155,8 +162,8 @@ final class ScheduleFormViewModel: ObservableObject {
         // 保存直後にアプリがバックグラウンドに回っても、Firestoreへの書き込みと通知の
         // 再スケジューリングがOSに中断されず完了するよう保護する（2026-07-24。
         // HomeViewModel.toggleStatusと同種の不具合対策）
-        await BackgroundTaskRunner.withProtection(name: "ScheduleForm.save") { [firestoreService] in
-            let generatedPledge = await PledgeService.shared.generatePledge(
+        await BackgroundTaskRunner.withProtection(name: "ScheduleForm.save", enabled: !firestoreService.isMemoryOnly) { [firestoreService] in
+            let generatedPledge = firestoreService.isMemoryOnly ? editingSchedule?.pledge : await PledgeService.shared.generatePledge(
                 motivationText: motivationText.isEmpty ? nil : motivationText
             )
             let schedule = buildSchedule(pledge: generatedPledge)
@@ -164,13 +171,13 @@ final class ScheduleFormViewModel: ObservableObject {
             if let editingSchedule {
                 switch scope ?? .all {
                 case .thisOnly:
-                    try? await firestoreService.addScheduleException(
+                    do { try await firestoreService.addScheduleException(
                         ScheduleException(
                             originalScheduleId: editingSchedule.id,
                             date: targetDate.dateKey,
                             overrideFields: FirestoreService.overrideFields(from: schedule)
                         )
-                    )
+                    ) } catch { didSucceed = false }
                 case .all:
                     // FR-04 Step4・ERR-11（2026-07-30追加）：同時編集等で対象ドキュメントが
                     // 既に削除されていた場合はアラートを出し、一覧（Firestoreの実データを
@@ -185,16 +192,19 @@ final class ScheduleFormViewModel: ObservableObject {
                     }
                 }
             } else {
-                try? await firestoreService.addSchedule(schedule)
+                do { try await firestoreService.addSchedule(schedule) } catch { didSucceed = false }
             }
 
-            if didSucceed {
-                await NotificationService.shared.rescheduleNotifications(for: schedule, scope: scope)
+            if didSucceed && !firestoreService.isMemoryOnly {
+                await NotificationService.shared.rescheduleNotifications(for: schedule, scope: scope, notBefore: editingSchedule == nil ? Date() : nil)
             }
         }
 
         isSaving = false
         pendingEditScopeSchedule = nil
+        if !didSucceed && !showDocumentNotFoundAlert {
+            saveErrorMessage = "保存に失敗しました。入力は残っています。もう一度お試しください。"
+        }
         return didSucceed
     }
 
@@ -204,16 +214,16 @@ final class ScheduleFormViewModel: ObservableObject {
     /// 削除直後にアプリがバックグラウンドに回っても中断されず完了するよう保護する（2026-07-24）
     func delete(scope: EditScope) async {
         guard let editingSchedule else { return }
-        await BackgroundTaskRunner.withProtection(name: "ScheduleForm.delete") { [firestoreService] in
+        await BackgroundTaskRunner.withProtection(name: "ScheduleForm.delete", enabled: !firestoreService.isMemoryOnly) { [firestoreService] in
             switch scope {
             case .thisOnly:
                 try? await firestoreService.addScheduleException(
                     ScheduleException(originalScheduleId: editingSchedule.id, date: targetDate.dateKey, overrideFields: ["isDeleted": "true"])
                 )
-                await NotificationService.shared.rescheduleNotifications(for: editingSchedule, scope: .thisOnly)
+                if !firestoreService.isMemoryOnly { await NotificationService.shared.rescheduleNotifications(for: editingSchedule, scope: .thisOnly) }
             case .all:
                 try? await firestoreService.deleteSchedule(id: editingSchedule.id)
-                await NotificationService.shared.cancelAllNotifications(scheduleId: editingSchedule.id)
+                if !firestoreService.isMemoryOnly { await NotificationService.shared.cancelAllNotifications(scheduleId: editingSchedule.id) }
             }
         }
     }

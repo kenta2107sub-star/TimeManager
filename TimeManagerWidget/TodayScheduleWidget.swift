@@ -84,18 +84,9 @@ struct TodayScheduleWidgetView: View {
     /// 終了時刻（`endTime`）を過ぎていない最初の予定のインデックスを返す。
     /// すべて終了済みの場合は末尾`maxVisible`件の先頭インデックスを返す
     private static func startIndex(in schedules: [WidgetScheduleEntry], now: Date, maxVisible: Int) -> Int {
-        let components = Calendar.current.dateComponents([.hour, .minute], from: now)
-        let nowMinutes = (components.hour ?? 0) * 60 + (components.minute ?? 0)
-
-        func minutes(from timeString: String) -> Int? {
-            let parts = timeString.split(separator: ":")
-            guard parts.count == 2, let hour = Int(parts[0]), let minute = Int(parts[1]) else { return nil }
-            return hour * 60 + minute
-        }
-
         let firstNotEndedIndex = schedules.firstIndex { schedule in
-            guard let endMinutes = minutes(from: schedule.endTime) else { return true }
-            return nowMinutes < endMinutes
+            guard let interval = schedule.interval else { return true }
+            return now < interval.end
         }
         return firstNotEndedIndex ?? max(0, schedules.count - maxVisible)
     }

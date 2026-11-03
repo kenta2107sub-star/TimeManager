@@ -30,6 +30,7 @@ final class TabRouter: ObservableObject {
 /// 内容を統合）、旧「振り返り」タブの位置に新設の「アプリロック」（SCR-12）を配置した。
 struct MainTabView: View {
     @StateObject private var tabRouter = TabRouter()
+    @StateObject private var homeViewModel = HomeViewModel()
     // 2026-07-30：FR-15をFirestoreの実データに接続。空で開始し、フォアグラウンド復帰のたびに
     // refreshPendingTargets()で実データへ更新する（下記onAppear/onChange参照）
     @StateObject private var excuseViewModel = ExcuseViewModel(targets: [])
@@ -38,13 +39,15 @@ struct MainTabView: View {
     var body: some View {
         TabView(selection: $tabRouter.selectedTab) {
             NavigationStack(path: $tabRouter.homePath) {
-                HomeView()
+                HomeView(viewModel: homeViewModel)
+                    .safeAreaInset(edge: .bottom, spacing: 0) { runningRecordDock }
             }
             .tabItem { Label("ホーム", systemImage: tabRouter.selectedTab == .home ? "house.fill" : "house") }
             .tag(AppTab.home)
 
             NavigationStack {
                 CalendarView()
+                    .safeAreaInset(edge: .bottom, spacing: 0) { runningRecordDock }
             }
             .tabItem { Label("カレンダー", systemImage: tabRouter.selectedTab == .calendar ? "calendar.circle.fill" : "calendar") }
             .tag(AppTab.calendar)
@@ -88,6 +91,21 @@ struct MainTabView: View {
         .onChange(of: scenePhase) { newPhase in
             guard newPhase == .active else { return }
             excuseViewModel.refreshPendingTargets()
+        }
+    }
+
+    private var runningRecordDock: some View {
+        Group {
+            if !homeViewModel.runningOccurrences.isEmpty {
+                TimelineView(.periodic(from: .now, by: 1)) { context in
+                    RunningRecordDockView(occurrences: homeViewModel.runningOccurrences,
+                        records: homeViewModel.firestoreService.records, now: context.date,
+                        selectedID: homeViewModel.selectedRunningID, onSelect: homeViewModel.selectRunningRecord,
+                        onStop: homeViewModel.stopRecord, onCancel: homeViewModel.cancelRecord,
+                        allowsRecording: !homeViewModel.firestoreService.isMemoryOnly)
+                }
+                .padding(.horizontal, 16).padding(.bottom, 8)
+            }
         }
     }
 }

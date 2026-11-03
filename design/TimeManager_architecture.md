@@ -520,17 +520,17 @@ Sign in with Apple / Firebase Auth
 Firestore users/{uid}/privateEvents ──► FirestoreService.$privateEvents
           │                                      │
           └── 所有者uid一致のsecurity rule       ├── HomeViewModel（専用カードA）
-                                                 └── CalendarViewModel（4タブ・月セル・日別一覧）
+                                                 └── CalendarViewModel（週の連続帯・日別2カード）
 
 Resources/JapaneseHolidays.csv ──► JapaneseHolidayProvider ──► CalendarView（月セルの祝日名・赤字）
 ```
 
 | 層 | 追加・変更 | 責務 |
 |---|---|---|
-| `Models/` | `PrivateEvent.swift` | 日付だけを持つ`Codable`モデル。`Schedule`と相互変換しない |
+| `Models/` | `PrivateEvent.swift` | 開始日と任意終了日／色を持つCodableモデル。旧データは単日／既定紫、Scheduleと相互変換しない |
 | `Services/` | `FirestoreService`、`JapaneseHolidayProvider.swift` | privateEventsリスナーとCRUD、バンドルCSVの一度だけの読み込み |
-| `ViewModels/` | `PrivateEventFormViewModel.swift`、`HomeViewModel`、`CalendarViewModel` | 入力検証、ホーム選択、4タブの統合表示 |
-| `Views/` | `PrivateEventFormSheet.swift`、`PrivateEventCard.swift`、`CalendarView` | A案のカード、日付専用フォーム、祝日を含むカレンダー |
+| `ViewModels/` | `PrivateEventFormViewModel.swift`、`HomeViewModel`、`CalendarViewModel` | 期間／色の入力検証、独立Home表示日、月の私用帯と日別の別カード |
+| `Views/` | `PrivateEventFormSheet.swift`、`PrivateEventCard.swift`、`CalendarView` | 期間専用フォーム、共通色選択、祝日を含むカレンダー。4フィルター・未来次1件・文字追加を廃止 |
 | `Resources/` | `JapaneseHolidays.csv` | 内閣府公開CSVから取り込む1955-01-01〜2027-11-23の静的データ |
 | `firestore.rules` | `privateEvents`の子コレクションルール | `request.auth.uid == uid`の場合だけ読書きを許可 |
 
@@ -538,4 +538,66 @@ Resources/JapaneseHolidays.csv ──► JapaneseHolidayProvider ──► Calen
 - 祝日はバンドルファイルだけを読む。CSVの範囲外は未登録日として扱い、オンライン更新や算出はしない。
 - `FirestoreService`のリスナー集約状態（`isOffline`／`loadError`）へprivateEventsを加える。既存4コレクションの結果を置き換えない。
 - `stopListening()`、`retryListening()`、サインイン後の`startListening(uid:)`にprivateEventsを同じ順で加える。端末間同期の認可は既存Firebase Auth UIDで一貫させる。
-- Firestore ruleのローカル更新は実装に含めるが、Firebaseへの`firestore:rules`デプロイは本番変更なので別途承認が必要である。未デプロイの間、実機ではprivateEventsへのアクセスが拒否され得る。
+- privateEventsの本人限定ruleは既存実装・反映済み。今回の任意endDate／colorHex追加は認可境界を変えず、ルール変更・本番デプロイを要しない。
+
+## 6. 承認済み時間軸と翌日終了の責務（2026-10-28同期）
+
+range版と追加timeline版の操作承認を関連設計へ反映する。製品実装・ネイティブUI／OS連携の確認は後続工程であり、HTMLの38件PASSとは分ける。仕様はrequirementsの2026-10-28追加節、画面はbasic_design Section 8、内部型と検証はdetailed_design Section 10を正とする。
+
+```text
+既存Schedule HH:mm＋開始日／繰り返し＋開始日の例外
+    │ FirestoreService.schedules(on:)：開始日所属、集計契約を維持
+    ▼
+ScheduleTiming.interval：実開始／実終了、終了＜開始は翌日、同時刻拒否
+    ├── 通知／Record遅れ／Live Activity／Widget／未実施／Screen Time
+    └── ScheduleOccurrence（元ID＋元開始日）
+            └── 日別の[開始,終了)交差segment → 共通ScheduleTimelineView
+                                                    ├── Home表示日
+                                                    └── Calendar選択日
+```
+
+| 配置 | 責務と依存 |
+|---|---|
+| `Utilities/ScheduleTiming.swift` | FoundationだけでHH:mm検証・翌暦日・実終了日時を解決。本体とWidgetで共有。Firebase／SwiftUIへ依存しない |
+| `Models/`のoccurrence／segment | 元ID・元開始日・実区間と、表示日へ切った区間を分離。保存モデルを増やさず、表示の重複を集計へ渡さない |
+| `FirestoreService` | 開始日抽出を維持したまま、表示日＋前日の回から表示用occurrenceを得る。開始日の例外・削除・作成日前除外を共有する |
+| Home／Calendar VM | Home表示日とCalendar選択日を独立管理。非当日の実績は参照だけ。追加は表示日、継続帯編集は元開始日を渡す |
+| 共通時間軸View／配置計算 | 0〜24時・90pt/時相当、実時間高のカテゴリ色面、操作付き最小56pt／その他44pt。重なりは16ptずつ最大48ptずらし、横スクロールなし。時刻列の重複マークから全件へアクセス。2026-10-31承認版の寸法・記録UIはSection 7を適用 |
+| 共通`EventColorPicker`／`Color+Hex` | 既存8色＋標準`UIColorPickerViewController`（`supportsAlpha = false`）。自由色は共通ポップアップ内の仮選択を×で取消、確定／外側タップで親へ1回反映。不透明sRGBの大文字6桁`#RRGGBB`保存。帯文字は相対輝度で黒白4.5:1以上。DesignTokensへ新たなColor+Hex依存を追加しない |
+| OS連携／Widget橋渡し | 共通の実終了日時と元開始日キーを伝える。午前0時に継続中の未完了を確定しない。開始遅れ判定とFR-25のロック枠は維持する |
+
+- `project.yml`を正として共有sourceの対象を定義する。新しいFoundation時間helperはWidgetへ明示includeし、WidgetModelsディレクトリは既存の自動includeを使う。生成pbxprojだけを編集しない。
+- DesignTokensはActivityReportにも共有されるため、Color+Hexがない同拡張を壊す参照を追加しない。本体＋Widget＋DeviceActivityMonitor＋ActivityReportをビルド範囲にする。
+- iOS 16.2以上、Firebase SDK 11.9.0固定、既存通知／Activity／Widget／Screen Timeの権限・制約を維持する。新規依存、環境変数、外部API、スキーマ移行、本番自動CRUDは不要。
+- Foundationロジックは実製品sourceのMac隔離harness、UIは本番非接続iPhone fixtureで検証する。既存133件は未変更範囲のみ再利用する。正式レビュー／Security差分監査、同Bundle USB上書きとユーザー確認、今回限定ローカルコミットは親が順に扱う。
+
+自由色のSwiftUI側の入口とUIKit橋渡しは`Views/Components/EventColorPicker.swift`内で共通化する。親向けの`Binding<String>`と既存8色の直接選択を保ち、自由色だけは開いた時点の親色から仮選択を開始する。選択中は親bindingを変更しない。×／Escape／VoiceOver escapeは破棄、確定／外側タップは最新色を1回反映し、色ポップアップだけを閉じる。終了済みフラグで重複反映を防ぎ、再表示は確定色から開始する。私用／カテゴリで状態を共有せず、親の保存以前にはDBへ書き込まない（詳細設計Section 10-3）。
+
+共通コンテナを[`.overFullScreen`](https://developer.apple.com/documentation/uikit/uimodalpresentationstyle/overfullscreen)で表示し、[Apple UIColorPickerViewController](https://developer.apple.com/documentation/uikit/uicolorpickerviewcontroller)を[公開containment手順](https://developer.apple.com/documentation/uikit/creating-a-custom-container-view-controller)で子として配置する。`supportsAlpha = false`で透明度選択を無効にし、選色本体は標準UIを使う。×／確定／外側`UIControl`はコンテナが管理し、private API・内部view探索・標準pickerの追加モーダルは使わない。2026-10-28にApple公式資料とSDK 17.2ヘッダーで公開APIを、Apple公式資料でcontainment手順を確認した。iOS 14以降で提供されるAPIを使い、採用済みiOS 16.2下限・Firebase SDK 11.9.0は変更しない。翌日計算は引き続き[Calendarの日付加算](https://developer.apple.com/documentation/foundation/calendar/date(byadding:value:to:wrappingcomponents:))を使う。
+
+色操作版HTML（SHA-256 `5c6dd96ecc172a8625092d404080f1a9a81f39b640b09db685907d7136286d4f`）の承認と、UIKit独立native proofの署名build・同検証Bundle version2導入後のユーザー目視確認を根拠に、この表示構成を採用する。実機確認済みは状態4/4、×1つ、×取消で元色／反映0回、確定1回、外側2回・カテゴリ側0回まで（`progress.md`の2026-10-28記録）。proofは製品sourceを使わず、新画像・自動計測の結果でもない。SwiftUI実フォーム接続、キーボード、文字拡大、横向き、Escape／VoiceOver、他OS実機の検証を代替しない。観測用カウンタ・HEX状態・4assert UIを製品に追加しない。
+
+## 7. 承認済み小型共通計測パネルの責務（2026-10-31）
+
+最終HTMLのSHA-256 `34a4b865f2f6178b7d86c7b232f387168956fa91489b275baa36fdc1ec7ac474`とユーザーの「問題ない。それでいこう。プラン不要」を根拠に、基本設計Section 8の累積最終版を製品へ同期する。既存FR/ERR、DB/API、保存形式、認証、Firebase 11.9.0固定、iOS 16.2下限は変更しない。
+
+| 配置 | 責務 |
+|---|---|
+| `Views/MainTabView.swift`の`MainTabView` | 既存`HomeViewModel`を共有所有し、既存の`HomeView(viewModel:)`へ渡す。`RootView`は呼出元。Calendarの独立した選択日・`CalendarViewModel`は維持する。計測対象の選択をタブの再生成で失わない |
+| 共有`HomeViewModel` | `service.records`の`inProgress`全件から元日付の予定と`ScheduleOccurrence`を復元し、パネルの対象と選択を管理する。今日のsegmentだけから対象を作らない。新規開始は今日の既存条件、停止・取消は対象キーの計測中判定へ入口のguardを分け、記録の副作用本体を共用する |
+| Home／CalendarのNavigation領域 | 同じ描画部品へ対象・状態・now・操作callbackを渡す。下部メニュー直上8ptと実高に追随する下余白を両画面で確保する。画面ごとにRecordやタイマーを複製しない |
+| 共通時間軸／重複一覧 | 重ね帯・時刻列マーク・右操作を共通化し、Homeだけに開始／再計測を出す。Home実績カードは非表示にし、データを削除しない |
+| 既存記録service／OS連携 | 元ID＋元日付で既存開始・停止・取消、保存、通知・Live Activity等へつなぐ。検証用メモリ、保護対象、認証のguardを維持する。新しい書込み経路やOS権限を設けない |
+| 隔離fixture | 共通パネルへ独立Record所有storeから状態と操作を渡す。実VMのメモリ書込み禁止を解除せず、表示・対象選択の証拠と実VM副作用の証拠を分ける |
+
+全`inProgress` Recordを元日の`schedules(on:)`が返す有効予定へ結合し、occurrenceを復元できるものをパネルに表示する。前日開始や予定終了後も計測中なら、元日の予定を解決して継続表示する。既存の予定削除はRecordを保持し、削除例外は`isDeleted = true`で有効予定から外れる。Recordには予定名・時刻のsnapshotがなく、既存Live Activityも有効予定が不在なら対象を飛ばす。同じ境界を踏襲し、孤立Recordは削除・補正せず、raw scheduleからの新しいfallbackや別対象・表示日への付替えを加えない。
+
+共有所有はAppleの[StateObject](https://developer.apple.com/documentation/SwiftUI/StateObject)と[ObservedObject](https://developer.apple.com/documentation/SwiftUI/ObservedObject)の公式資料を2026-10-31に確認し、既存ObservableObject方式を維持する。新しいObservation方式や依存ライブラリへ移行しない。Xcode 15.2での本体・拡張buildと実機の文字・スワイプ・VoiceOver・Dynamic Type検証は後続工程とし、HTMLのPASSを流用しない。
+
+### 左右スライドの責務追加（2026-11-02操作承認済み）
+
+`sliding-stopwatch-20261102&review=final`へのユーザーの「承認」と、HTMLのSHA-256 `c996ef6ebe8c804523b8aaeee39d5af6ada89a9c60eb580ee22c34743040fcc1`に基づき、上記の共有所有を保ったまま切替動作を更新する。従来製品のドラッグ終了時即時切替は更新前の履歴とする。
+
+- 既存`Views/Components/RunningRecordDockView.swift`が、背景・枠を含むカード全体の左右移動、指追従、弱いドラッグの戻り、1件への吸着、端の非ループを担う。左で旧カードが左・次が右から入り、右は逆。秒数更新でページ送り部分のView識別やドラッグ・フォーカス・スクロールを失わない。通常72pt、文字拡大時の可変高、メニュー上8pt、操作44×44pt以上を維持する。
+- 共有`HomeViewModel`が既存どおりRecord・元日付キー・`selectedID`と選択規則を管理し、Viewは既存initializerとcallbackで接続する。非選択カードの操作・読み上げ除外、タップとドラッグの分離、左右キー・VoiceOver・動きを減らす設定を描画側で扱う。新しい記録store・汎用ページ送り基盤・依存・権限を追加せず、既存guard・保存・通知・OS副作用は変えない。
+- 実装方式はiOS 16.2下限の実SDKと標準ページ送りの適合を確認して最小選択する。製品と既存隔離fixtureの共通View呼出元を維持し、必要な署名build・本番非接続の実機確認へ進む。Webの24群・先行16表示条件・IAB左右／7操作PASSと、最終keyboard guard補正後のIAB再確認LIMITEDを区別する。UI承認は最終ブラウザ再実測やSwiftUI・物理タッチ・OS検証のPASSではない（詳細設計10-7）。

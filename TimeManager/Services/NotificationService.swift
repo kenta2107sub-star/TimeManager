@@ -41,7 +41,7 @@ final class NotificationService: NSObject, ObservableObject, UNUserNotificationC
     /// FR-19共通ルール#7。呼び出し契機：①FR-03新規登録直後、②FR-04編集・削除直後、③アプリのフォアグラウンド復帰時。
     /// 対象スケジュールの既存通知をすべて削除してから、7日先までを`scheduleExceptions`を反映して再登録する。
     /// - Parameter scope: FR-04の「この回のみ」「今後すべて」。現状は毎回7日分を全再計算するため区別せず受け取るのみ
-    func rescheduleNotifications(for schedule: Schedule, scope: EditScope? = nil) async {
+    func rescheduleNotifications(for schedule: Schedule, scope: EditScope? = nil, notBefore: Date? = nil) async {
         await requestAuthorizationIfNeeded()
 
         let existing = await center.pendingNotificationRequests()
@@ -56,7 +56,7 @@ final class NotificationService: NSObject, ObservableObject, UNUserNotificationC
 
         var requests: [UNNotificationRequest] = []
 
-        for offset in 0..<horizonDays {
+        for offset in -1..<horizonDays {
             guard let date = calendar.date(byAdding: .day, value: offset, to: today) else { continue }
             let dateKey = date.dateKey
 
@@ -70,6 +70,8 @@ final class NotificationService: NSObject, ObservableObject, UNUserNotificationC
                 matchesRecurrence = schedule.date == dateKey
             }
             guard matchesRecurrence else { continue }
+            if schedule.repeatType != .once, let createdAt = schedule.createdAt ?? notBefore,
+               date < calendar.startOfDay(for: createdAt) { continue }
 
             let exception = exceptions.first { $0.date == dateKey }
             if exception?.overrideFields["isDeleted"] == "true" {
@@ -95,7 +97,8 @@ final class NotificationService: NSObject, ObservableObject, UNUserNotificationC
                 $0.scheduleId == schedule.id && $0.date == dateKey && $0.status == .done
             }
 
-            guard let startDate = Self.combine(date: date, timeString: startTimeString, calendar: calendar) else { continue }
+            guard let interval = ScheduleTiming.interval(startDate: date, startTime: startTimeString, endTime: endTimeString, calendar: calendar) else { continue }
+            let startDate = interval.start
 
             if let request = Self.makeRequest(
                 id: "\(schedule.id)_\(dateKey)_reminder",
@@ -121,11 +124,10 @@ final class NotificationService: NSObject, ObservableObject, UNUserNotificationC
                 }
             }
 
-            if isProtectedTime, !followUpMinutesList.isEmpty, !isCompletedForDate,
-               let endDate = Self.combine(date: date, timeString: endTimeString, calendar: calendar) {
+            if isProtectedTime, !followUpMinutesList.isEmpty, !isCompletedForDate {
                 for (index, minutesAfter) in followUpMinutesList.enumerated() {
                     let n = index + 1
-                    let followUpDate = endDate.addingTimeInterval(Double(minutesAfter) * 60)
+                    let followUpDate = interval.end.addingTimeInterval(Double(minutesAfter) * 60)
                     if let request = Self.makeRequest(
                         id: "\(schedule.id)_\(dateKey)_followUp\(n)",
                         fireDate: followUpDate,
@@ -159,12 +161,6 @@ final class NotificationService: NSObject, ObservableObject, UNUserNotificationC
 
     private static func isAuthorized(_ status: UNAuthorizationStatus) -> Bool {
         status == .authorized || status == .provisional || status == .ephemeral
-    }
-
-    private static func combine(date: Date, timeString: String, calendar: Calendar) -> Date? {
-        let parts = timeString.split(separator: ":")
-        guard parts.count == 2, let hour = Int(parts[0]), let minute = Int(parts[1]) else { return nil }
-        return calendar.date(bySettingHour: hour, minute: minute, second: 0, of: date)
     }
 
     /// 現在時刻より過去になる場合は登録しない（当日の開始時刻を既に過ぎている場合等）

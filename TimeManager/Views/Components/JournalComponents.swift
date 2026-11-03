@@ -13,57 +13,66 @@ import SwiftUI
 /// 2026-07-30（ユーザー要望）：完了状態の表示だった朱の「済」印スタンプ（弾け演出込み）を廃止し、
 /// 一目で遅れの有無が分かるバッジに置き換えた。旧`SealBurstView`（見た目のみの部品）は
 /// この変更で完全に不要になったため削除した。
-/// 2026-07-30（同日・2回目）：完了状態のバッジをタップして未着手に戻す（旧FR-09 Step7）操作は
-/// 廃止した。「実績のやり直し」導線が`RecordDetailPanel`のリロードアイコン＋確認モーダルに
-/// 一本化されたため（ユーザー要望。同じ操作が2箇所にあると紛らわしいため片方に統一した）。
-/// バッジは完了状態を表す静的な表示のみを行う
+/// 完了バッジは確認後に同じ対象の計測をやり直す。
 struct StartStopButton: View {
     let status: RecordStatus
     /// 完了時に表示する遅れ状況（`HomeViewModel.delayText(for:)`）。「遅れなし」または「n分の遅れ」
     let delayText: String?
     let onStart: () -> Void
     let onStop: () -> Void
+    var scheduleTitle: String = ""
+    @State private var isShowingRestartConfirmation = false
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     var body: some View {
         Group {
             switch status {
             case .notStarted:
-                pillButton(title: "スタート", background: Color.appLeaf) {
+                pillButton(title: "スタート", background: Color.appLeafDeep) {
                     Haptics.impact(.medium)
                     onStart()
                 }
             case .inProgress:
-                pillButton(title: "ストップ", background: Color.appDuskText) {
+                pillButton(title: "ストップ", background: Color.appLeafDeep) {
                     Haptics.impact(.medium)
                     onStop()
                 }
             case .done:
-                delayBadge
+                Button { isShowingRestartConfirmation = true } label: { delayBadge }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("\(scheduleTitle)、\(delayText ?? "完了")、実績を記録し直す")
             }
+        }
+        .alert("実績を記録し直しますか？", isPresented: $isShowingRestartConfirmation) {
+            Button("キャンセル", role: .cancel) {}
+            Button("はい", action: onStart)
+        } message: {
+            Text("これまでの実際の開始・終了時刻は破棄され、今から新しく計測を始めます")
         }
     }
 
     private func pillButton(title: String, background: Color, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Text(title)
-                .font(.appFont(.footnote, weight: .bold))
+                .font(.appFont(.caption2, weight: .bold))
                 .foregroundStyle(Color.white)
-                .padding(.horizontal, 14)
-                .padding(.vertical, 8)
+                .frame(width: 64)
+                .frame(minHeight: 28)
                 .background(Capsule().fill(background))
+                .padding(.vertical, 8)
+                .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .accessibilityLabel(title)
+        .accessibilityLabel("\(scheduleTitle)、\(title)")
     }
 
-    /// 完了状態のバッジ（2026-07-30新設）。「済」印の代わりに遅れ状況を一目で示す静的な表示
-    /// （2026-07-30・2回目：タップ操作は廃止。やり直しは`RecordDetailPanel`側で行う）
     private var delayBadge: some View {
         Text(delayText ?? "完了")
-            .font(.appFont(.footnote, weight: .bold))
+            .font(.appFont(.caption2, weight: .bold))
             .foregroundStyle(isDelayed ? Color.appDuskText : Color.appTeal)
-            .padding(.horizontal, 12)
-            .padding(.vertical, 8)
+            .multilineTextAlignment(.center)
+            .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 2).fixedSize(horizontal: false, vertical: true)
+            .frame(width: 64).frame(minHeight: 44)
             .background(Capsule().fill((isDelayed ? Color.appDuskText : Color.appTeal).opacity(0.15)))
             .accessibilityLabel(delayText ?? "完了")
     }
@@ -135,6 +144,7 @@ struct RecordDetailPanel: View {
                 }
             }
             .frame(maxWidth: .infinity)
+            .frame(minHeight: 44)
             .contentShape(Rectangle())
             .onTapGesture {
                 guard isDone else { return }
@@ -157,6 +167,7 @@ struct RecordDetailPanel: View {
                     Button("キャンセル", action: onCancel)
                         .font(.appFont(.footnote, weight: .regular))
                         .foregroundStyle(Color.appInkMuted)
+                        .frame(minHeight: 44)
                 }
             }
         }

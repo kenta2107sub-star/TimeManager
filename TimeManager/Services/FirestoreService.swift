@@ -32,6 +32,9 @@ final class FirestoreService: ObservableObject {
     private lazy var db = Firestore.firestore()
     // Explicit injection keeps tests and the DEBUG demo away from Firebase.
     enum PrivateEventMutation { case add(PrivateEvent), update(PrivateEvent), delete(String) }
+    enum MemoryMutation { case addSchedule(Schedule), updateSchedule(Schedule), deleteSchedule(String), exception(ScheduleException), addCategory(Category), updateCategory(Category), deleteCategory(String) }
+    private let memoryWrite: ((MemoryMutation) async throws -> Void)?
+    var isMemoryOnly: Bool { privateEventWrite != nil || memoryWrite != nil }
     private let privateEventWrite: ((PrivateEventMutation) async throws -> Void)?
     private var currentUserId: String?
     private var scheduleListener: ListenerRegistration?
@@ -61,14 +64,16 @@ final class FirestoreService: ObservableObject {
         records: [Record] = MockData.records,
         privateEvents: [PrivateEvent] = [],
         privateEventUserID: String? = nil,
-        privateEventWrite: ((PrivateEventMutation) async throws -> Void)? = nil
+        privateEventWrite: ((PrivateEventMutation) async throws -> Void)? = nil,
+        memoryWrite: ((MemoryMutation) async throws -> Void)? = nil
     ) {
         self.schedules = schedules
         self.categories = categories
         self.records = records
         self.privateEvents = privateEvents
         self.privateEventWrite = privateEventWrite
-        if privateEventWrite != nil { currentUserId = privateEventUserID }
+        self.memoryWrite = memoryWrite
+        if isMemoryOnly { currentUserId = privateEventUserID }
     }
 
     // MARK: - サインイン連携（FR-01）
@@ -76,7 +81,7 @@ final class FirestoreService: ObservableObject {
     /// サインイン成功後（AuthViewModel）に呼び出す。4コレクションにaddSnapshotListenerを設置し、
     /// @Publishedプロパティをリアルタイム同期する
     func startListening(uid: String) {
-        guard privateEventWrite == nil else { return }
+        guard !isMemoryOnly else { return }
         if currentUserId != nil { stopListening() }
         currentUserId = uid
         let userRef = db.collection("users").document(uid)
@@ -167,7 +172,8 @@ final class FirestoreService: ObservableObject {
     /// FR-20：当日分のスケジュールをWidget Extensionへ渡す。schedules/scheduleExceptionsの
     /// いずれかが変化するたびに呼び出す（両方とも`schedules(on:)`の結果に影響するため）
     private func updateWidgetData() {
-        WidgetDataBridge.updateTodaySchedules(schedules(on: Date()), records: records)
+        guard !isMemoryOnly else { return }
+        WidgetDataBridge.updateTodayOccurrences(occurrences(overlapping: Date()), records: records)
     }
 
     /// FR-19共通ルール#5：リスナーのエラーはエラー種別・匿名化uidのみを記録する
@@ -256,7 +262,7 @@ final class FirestoreService: ObservableObject {
     // MARK: - Private events (date only)
 
     func privateEvents(on date: Date) -> [PrivateEvent] {
-        privateEvents.filter { $0.date == date.dateKey }.sorted(by: PrivateEvent.ordered)
+        privateEvents.filter { $0.contains(date.dateKey) }.sorted(by: PrivateEvent.ordered)
     }
 
     func upcomingPrivateEvents(after date: Date) -> [PrivateEvent] {
@@ -265,8 +271,8 @@ final class FirestoreService: ObservableObject {
 
     func addPrivateEvent(_ event: PrivateEvent) async throws {
         guard let uid = currentUserId else { throw FirestoreServiceError.unauthenticated }
-        if let privateEventWrite {
-            try await privateEventWrite(.add(event))
+        if isMemoryOnly {
+            try await privateEventWrite?(.add(event))
             guard currentUserId == uid else { throw FirestoreServiceError.unauthenticated }
             var saved = event
             saved.createdAt = Date()
@@ -283,9 +289,9 @@ final class FirestoreService: ObservableObject {
 
     func updatePrivateEvent(_ event: PrivateEvent) async throws {
         guard let uid = currentUserId else { throw FirestoreServiceError.unauthenticated }
-        if let privateEventWrite {
+        if isMemoryOnly {
             guard privateEvents.contains(where: { $0.id == event.id }) else { throw FirestoreServiceError.documentNotFound }
-            try await privateEventWrite(.update(event))
+            try await privateEventWrite?(.update(event))
             guard currentUserId == uid else { throw FirestoreServiceError.unauthenticated }
             guard let index = privateEvents.firstIndex(where: { $0.id == event.id }) else { throw FirestoreServiceError.documentNotFound }
             var saved = event
@@ -300,6 +306,8 @@ final class FirestoreService: ObservableObject {
         var data = try Firestore.Encoder().encode(event)
         data.removeValue(forKey: "createdAt")
         data["memo"] = event.memo as Any? ?? NSNull()
+        data["endDate"] = event.endDate as Any? ?? NSNull()
+        data["colorHex"] = event.colorHex ?? "#6C496F"
         data["updatedAt"] = FieldValue.serverTimestamp()
         do {
             try await ref.updateData(data)
@@ -310,9 +318,9 @@ final class FirestoreService: ObservableObject {
 
     func deletePrivateEvent(id: String) async throws {
         guard let uid = currentUserId else { throw FirestoreServiceError.unauthenticated }
-        if let privateEventWrite {
+        if isMemoryOnly {
             guard privateEvents.contains(where: { $0.id == id }) else { throw FirestoreServiceError.documentNotFound }
-            try await privateEventWrite(.delete(id))
+            try await privateEventWrite?(.delete(id))
             guard currentUserId == uid else { throw FirestoreServiceError.unauthenticated }
             privateEvents.removeAll { $0.id == id }
             return
@@ -330,6 +338,14 @@ final class FirestoreService: ObservableObject {
     /// Widget Extensionと共有する`Schedule`構造体にFirebase依存を持ち込まないため、
     /// createdAt/updatedAtはCodableの`Schedule`本体ではなくmerge書き込みで別途付与する。
     func addSchedule(_ schedule: Schedule) async throws {
+        if isMemoryOnly {
+            try await memoryWrite?(.addSchedule(schedule))
+            var saved = schedule
+            saved.createdAt = saved.createdAt ?? Date()
+            schedules.removeAll { $0.id == saved.id }
+            schedules.append(saved)
+            return
+        }
         guard let uid = currentUserId else { return }
         try await logged("addSchedule") {
             let ref = db.collection("users").document(uid).collection("schedules").document(schedule.id)
@@ -347,6 +363,14 @@ final class FirestoreService: ObservableObject {
     /// 新規作成扱いで成功してしまうため、書き込み前に`getDocument()`で存在を確認し、同時編集等で
     /// 既に削除されている場合は`.documentNotFound`を投げる
     func updateSchedule(_ schedule: Schedule) async throws {
+        if isMemoryOnly {
+            guard let index = schedules.firstIndex(where: { $0.id == schedule.id }) else { throw FirestoreServiceError.documentNotFound }
+            try await memoryWrite?(.updateSchedule(schedule))
+            var saved = schedule
+            saved.createdAt = schedules[index].createdAt
+            schedules[index] = saved
+            return
+        }
         guard let uid = currentUserId else { return }
         try await logged("updateSchedule") {
             let ref = db.collection("users").document(uid).collection("schedules").document(schedule.id)
@@ -359,6 +383,11 @@ final class FirestoreService: ObservableObject {
 
     /// FR-04「今後すべて」削除：ドキュメントを削除する。scheduleExceptions・recordsは削除しない（Step3）
     func deleteSchedule(id: String) async throws {
+        if isMemoryOnly {
+            try await memoryWrite?(.deleteSchedule(id))
+            schedules.removeAll { $0.id == id }
+            return
+        }
         guard let uid = currentUserId else { return }
         try await logged("deleteSchedule") {
             try await db.collection("users").document(uid).collection("schedules").document(id).delete()
@@ -367,6 +396,12 @@ final class FirestoreService: ObservableObject {
 
     /// FR-04「この回のみ」編集・削除：scheduleExceptionsへ追加する
     func addScheduleException(_ exception: ScheduleException) async throws {
+        if isMemoryOnly {
+            try await memoryWrite?(.exception(exception))
+            scheduleExceptions.removeAll { $0.id == exception.id }
+            scheduleExceptions.append(exception)
+            return
+        }
         guard let uid = currentUserId else { return }
         try await logged("addScheduleException") {
             let ref = db.collection("users").document(uid).collection("scheduleExceptions").document(exception.id)
@@ -378,6 +413,11 @@ final class FirestoreService: ObservableObject {
 
     /// FR-11 Step2：users/{uid}/categories/{category.id} に setData(from:)
     func addCategory(_ category: Category) async throws {
+        if isMemoryOnly {
+            try await memoryWrite?(.addCategory(category))
+            categories.append(category)
+            return
+        }
         guard let uid = currentUserId else { return }
         try await logged("addCategory") {
             let ref = db.collection("users").document(uid).collection("categories").document(category.id)
@@ -387,6 +427,11 @@ final class FirestoreService: ObservableObject {
 
     /// FR-11 Step4：デフォルトカテゴリも含め名称・色を更新できる
     func updateCategory(_ category: Category) async throws {
+        if isMemoryOnly {
+            try await memoryWrite?(.updateCategory(category))
+            if let index = categories.firstIndex(where: { $0.id == category.id }) { categories[index] = category }
+            return
+        }
         guard let uid = currentUserId else { return }
         try await logged("updateCategory") {
             let ref = db.collection("users").document(uid).collection("categories").document(category.id)
@@ -398,6 +443,12 @@ final class FirestoreService: ObservableObject {
     /// 送らずfalseを返す（ERR-10）。削除できた場合はtrueを返す。
     @discardableResult
     func deleteCategory(id: String) async throws -> Bool {
+        if isMemoryOnly {
+            guard !schedules.contains(where: { $0.categoryId == id }) else { return false }
+            try await memoryWrite?(.deleteCategory(id))
+            categories.removeAll { $0.id == id }
+            return true
+        }
         guard let uid = currentUserId else { return false }
         let isInUse = schedules.contains { $0.categoryId == id }
         guard !isInUse else { return false }
@@ -414,6 +465,7 @@ final class FirestoreService: ObservableObject {
     /// （RecordDetailPanelの「実績を記録し直す」確認後）。そのため`actualEndAt`も明示的に削除し、
     /// 前回の完了時刻が新しい計測に持ち越されないようにする（Step7「実績のやり直し」参照）
     func startRecord(scheduleId: String, date: String) async throws {
+        guard !isMemoryOnly else { return }
         guard let uid = currentUserId else { return }
         try await logged("startRecord") {
             let ref = db.collection("users").document(uid).collection("records").document("\(scheduleId)_\(date)")
@@ -430,6 +482,7 @@ final class FirestoreService: ObservableObject {
     /// FR-09 Step4「ストップ」：actualEndAtにサーバータイムスタンプ・statusにdoneを設定する。
     /// FR-08 Step3・FR-09 Step4の未発火フォローアップ通知キャンセルをここから呼び出す
     func stopRecord(scheduleId: String, date: String) async throws {
+        guard !isMemoryOnly else { return }
         guard let uid = currentUserId else { return }
         try await logged("stopRecord") {
             let ref = db.collection("users").document(uid).collection("records").document("\(scheduleId)_\(date)")
@@ -445,6 +498,7 @@ final class FirestoreService: ObservableObject {
 
     /// FR-09 Step3「キャンセル」（進行中→未着手）：actualStartAtを削除しstatusをnotStartedに戻す
     func cancelRecord(scheduleId: String, date: String) async throws {
+        guard !isMemoryOnly else { return }
         guard let uid = currentUserId else { return }
         try await logged("cancelRecord") {
             let ref = db.collection("users").document(uid).collection("records").document("\(scheduleId)_\(date)")
@@ -530,6 +584,9 @@ final class FirestoreService: ObservableObject {
             guard let day = calendar.date(byAdding: .day, value: -daysAgo, to: date) else { continue }
             let dateKey = day.dateKey
             for schedule in schedules(on: day) where !schedule.followUpMinutesList.isEmpty {
+                guard let interval = ScheduleTiming.interval(startDate: day, startTime: schedule.startTime, endTime: schedule.endTime),
+                      let firstFollowUp = schedule.followUpMinutesList.min(),
+                      date >= interval.end.addingTimeInterval(Double(firstFollowUp) * 60) else { continue }
                 let existing = records.first { $0.scheduleId == schedule.id && $0.date == dateKey }
                 guard existing?.status != .done, existing?.reason == nil else { continue }
                 targets.append((scheduleId: schedule.id, date: dateKey))
@@ -544,10 +601,9 @@ final class FirestoreService: ObservableObject {
 
     /// 指定日に該当するスケジュールを`startTime`昇順で返す（繰り返し設定＋scheduleExceptionsの
     /// 「この回のみ」編集・削除を反映。FR-04 Step2）
-    func schedules(on date: Date) -> [Schedule] {
-        let weekday = date.weekday
-        let dateKey = date.dateKey
-        let calendar = Calendar.current
+    func schedules(on date: Date, calendar: Calendar = .current) -> [Schedule] {
+        let weekday: Weekday = [.sun, .mon, .tue, .wed, .thu, .fri, .sat][calendar.component(.weekday, from: date) - 1]
+        let dateKey = ScheduleTiming.dateKey(date, calendar: calendar)
         return schedules.compactMap { schedule -> Schedule? in
             let matchesRecurrence: Bool
             switch schedule.repeatType {
@@ -578,6 +634,18 @@ final class FirestoreService: ObservableObject {
             }
             return Self.applyingOverride(exception.overrideFields, to: schedule)
         }.sorted { $0.startTime < $1.startTime }
+    }
+
+    func occurrences(overlapping day: Date, calendar: Calendar = .current) -> [ScheduleOccurrence] {
+        guard let previous = calendar.date(byAdding: .day, value: -1, to: day) else { return [] }
+        return [previous, day].flatMap { origin in
+            schedules(on: origin, calendar: calendar).compactMap { ScheduleOccurrence(schedule: $0, startDate: origin, calendar: calendar) }
+        }.filter { ScheduleDaySegment(occurrence: $0, on: day, calendar: calendar) != nil }
+        .sorted { $0.interval.start == $1.interval.start ? $0.id < $1.id : $0.interval.start < $1.interval.start }
+    }
+
+    func segments(on day: Date) -> [ScheduleDaySegment] {
+        occurrences(overlapping: day).compactMap { ScheduleDaySegment(occurrence: $0, on: day) }
     }
 
     /// FR-04「この回のみ」編集：変更後の全フィールドを文字列化してscheduleExceptionsに保存する

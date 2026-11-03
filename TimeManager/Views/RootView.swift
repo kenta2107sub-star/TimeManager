@@ -47,13 +47,13 @@ struct RootView: View {
         }
         // FR-20：日付が変わっている可能性があるため、フォアグラウンド復帰のたびに
         // ウィジェットの当日データを再計算する
-        WidgetDataBridge.updateTodaySchedules(FirestoreService.shared.schedules(on: Date()), records: FirestoreService.shared.records)
+        WidgetDataBridge.updateTodayOccurrences(FirestoreService.shared.occurrences(overlapping: Date()), records: FirestoreService.shared.records)
 
         // FR-20拡張（2026-08-11追加）：ウィジェット内で記録した未同期分をFirestoreへ反映する。
         // 同期後はrecordsが更新されるため、ウィジェットの表示を最新状態にするため再度書き出す
         Task {
             await WidgetRecordSyncService.reconcilePendingRecords()
-            WidgetDataBridge.updateTodaySchedules(FirestoreService.shared.schedules(on: Date()), records: FirestoreService.shared.records)
+            WidgetDataBridge.updateTodayOccurrences(FirestoreService.shared.occurrences(overlapping: Date()), records: FirestoreService.shared.records)
         }
 
         recalculateScreenTimeAllowance()
@@ -81,7 +81,7 @@ struct RootView: View {
         // 正確な検知ができない。バックグラウンドで見逃した分の追いつき処理をここで行う
         Task {
             await LiveActivityService.shared.reconcile(
-                protectedSchedulesToday: FirestoreService.shared.schedules(on: Date()).filter { $0.isProtectedTime }
+                occurrences: FirestoreService.shared.occurrences(overlapping: Date())
             )
         }
     }

@@ -9,9 +9,7 @@ struct HomeView: View {
     @State private var showScheduleForm = false
     @State private var privateEditor: PrivateEventEditor?
     @Environment(\.scenePhase) private var scenePhase
-    @State private var pageAppeared = false
     @State private var underlineProgress: CGFloat = 0
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     @MainActor
     init(viewModel: HomeViewModel? = nil, allowsScheduleEditing: Bool = true) {
@@ -65,15 +63,12 @@ struct HomeView: View {
             PrivateEventFormSheet(event: editor.event, initialDate: editor.date, service: viewModel.firestoreService)
         }
         .background(Color.appPaper.ignoresSafeArea())
-        .overlay(alignment: .bottom) {
-            if allowsScheduleEditing { addScheduleFAB }
-        }
         .navigationBarTitleDisplayMode(.inline)
         .navigationDestination(for: ScheduleOccurrence.self) { occurrence in
-            ScheduleEditDestination(occurrence: occurrence)
+            ScheduleEditDestination(occurrence: occurrence, service: viewModel.firestoreService)
         }
         .sheet(isPresented: $showScheduleForm) {
-            ScheduleNewDestination {
+            ScheduleNewDestination(initialDate: viewModel.homeDate, service: viewModel.firestoreService) {
                 showScheduleForm = false
             }
         }
@@ -87,47 +82,36 @@ struct HomeView: View {
                 header
                     .padding(.bottom, 20)
 
-                PrivateEventCard(today: viewModel.todayPrivateEvents, next: viewModel.nextPrivateEvents,
-                    onAdd: { privateEditor = PrivateEventEditor(date: Date()) },
-                    onEdit: { privateEditor = PrivateEventEditor(event: $0, date: Date()) })
+                PrivateEventCard(today: viewModel.todayPrivateEvents,
+                    onAdd: { privateEditor = PrivateEventEditor(date: viewModel.homeDate) },
+                    onEdit: { privateEditor = PrivateEventEditor(event: $0, date: viewModel.homeDate) })
                     .padding(.bottom, 20)
-                if viewModel.todaySchedules.isEmpty && allowsScheduleEditing { emptyState }
-
-                // 2026-07-24デザイン刷新：1件＝1枚の白いカードに。2026-07-30：カード左脇の
-                // 「一日の糸」（時間帯色のグラデーション線）はユーザー要望により廃止した
-                VStack(spacing: 10) {
-                    // 行は上から順に「日記が書き込まれる」ように時間差で現れる
-                    ForEach(Array(viewModel.todaySchedules.enumerated()), id: \.element.id) { index, schedule in
-                        JournalEntryRow(
-                            schedule: schedule,
-                            category: viewModel.category(for: schedule),
-                            status: viewModel.status(for: schedule),
-                            actualStartAt: viewModel.actualStartAt(for: schedule),
-                            actualEndAt: viewModel.actualEndAt(for: schedule),
-                            scheduledEndDate: viewModel.scheduledEndDate(for: schedule),
-                            delayText: viewModel.delayText(for: schedule),
-                            onStart: { viewModel.startRecord(for: schedule) },
-                            onStop: { viewModel.stopRecord(for: schedule) },
-                            onCancel: { viewModel.cancelRecord(for: schedule) }
-                        )
-                        .softCard()
-                        .opacity(pageAppeared ? 1 : 0)
-                        .offset(y: pageAppeared || reduceMotion ? 0 : 14)
-                        .animation(
-                            reduceMotion
-                                ? .easeOut(duration: 0.3).delay(0.1 + Double(index) * 0.05)
-                                : .spring(response: 0.5, dampingFraction: 0.8).delay(0.2 + Double(index) * 0.07),
-                            value: pageAppeared
-                        )
+                VStack(alignment: .leading, spacing: 12) {
+                    HStack {
+                        Text("時間の予定").font(.headline)
+                        Spacer()
+                        if allowsScheduleEditing {
+                            Button { showScheduleForm = true } label: { Image(systemName: "plus").frame(width: 44, height: 44) }
+                                .accessibilityLabel("時間の予定を追加")
+                        }
                     }
-                }
+                    ScheduleTimelineView(segments: viewModel.daySegments, category: viewModel.category, editDestination: { occurrence in
+                        AnyView(ScheduleEditDestination(occurrence: occurrence, service: viewModel.firestoreService))
+                    }, recordControls: { occurrence in
+                        AnyView(StartStopButton(status: viewModel.status(for: occurrence), delayText: viewModel.delayText(for: occurrence),
+                            onStart: { viewModel.startRecord(for: occurrence) }, onStop: { viewModel.stopRecord(for: occurrence) },
+                            scheduleTitle: occurrence.schedule.title)
+                            .frame(minHeight: 44)
+                            .disabled(!viewModel.isDisplayingToday || viewModel.firestoreService.isMemoryOnly))
+                    })
+                }.padding(16).softCard().padding(.bottom, 16)
+
             }
             .padding(.horizontal, 20)
             .padding(.top, 12)
-            .padding(.bottom, 100) // 画面下部中央のFABに隠れないよう余白を確保
+            .padding(.bottom, 16)
         }
         .onAppear {
-            pageAppeared = true
             withAnimation(.easeOut(duration: 0.7).delay(0.3)) {
                 underlineProgress = 1
             }
@@ -150,8 +134,18 @@ struct HomeView: View {
             }
             .frame(height: 104)
             .overlay { dateOverlay }
+            .overlay {
+                HStack {
+                    Button { viewModel.moveDay(by: -1) } label: { Image(systemName: "chevron.left").frame(width: 44, height: 44) }.accessibilityLabel("前日")
+                    Spacer()
+                    Button { viewModel.moveDay(by: 1) } label: { Image(systemName: "chevron.right").frame(width: 44, height: 44) }.accessibilityLabel("翌日")
+                }
+            }
             .padding(.top, 8)
             .padding(.bottom, 6)
+            if !viewModel.isDisplayingToday {
+                Button("今日に戻る") { viewModel.showToday() }.frame(minHeight: 44)
+            }
 
             // 見出しの罫線は左から右へ筆が走るように引かれる
             InkRule()
@@ -178,7 +172,7 @@ struct HomeView: View {
     /// 「月／曜日」ブロックの中心を横一直線に揃えることで解消した
     private var dateOverlay: some View {
         HStack(alignment: .center, spacing: 10) {
-            Text(Self.dayFormatter.string(from: Date()))
+            Text(Self.dayFormatter.string(from: viewModel.homeDate))
                 .font(.appFont(.largeTitle, weight: .black))
                 .tracking(-1.5)
                 .foregroundStyle(currentPhase.shapeColor)
@@ -188,10 +182,10 @@ struct HomeView: View {
                 .frame(width: 2.5, height: 26)
 
             VStack(alignment: .leading, spacing: 2) {
-                Text(Self.monthFormatter.string(from: Date()))
+                Text(Self.monthFormatter.string(from: viewModel.homeDate))
                     .font(.appFont(.footnote, weight: .bold))
                     .foregroundStyle(.white)
-                Text(Self.weekdayFormatter.string(from: Date()))
+                Text(Self.weekdayFormatter.string(from: viewModel.homeDate))
                     .font(.appFont(.caption2, weight: .bold))
                     .tracking(2)
                     .foregroundStyle(weekdayAccentColor)
@@ -211,7 +205,7 @@ struct HomeView: View {
     /// （`appDuskText`。既存パレットに純粋な赤トークンがないため最も近いコーラル系を採用）、
     /// それ以外は白のまま
     private var weekdayAccentColor: Color {
-        switch Calendar.current.component(.weekday, from: Date()) {
+        switch Calendar.current.component(.weekday, from: viewModel.homeDate) {
         case 1: return Color.appDuskText
         case 7: return Color.appDayText
         default: return .white
@@ -291,7 +285,8 @@ struct HomeView: View {
 // MARK: - 日記帳の1行（時刻｜時間帯アイコン｜予定｜印影）
 
 private struct JournalEntryRow: View {
-    let schedule: Schedule
+    let occurrence: ScheduleOccurrence
+    private var schedule: Schedule { occurrence.schedule }
     let category: Category?
     let status: RecordStatus
     /// 実際の開始・終了時刻とストップウォッチの色替え判定・遅れ文言（2026-07-29：
@@ -300,6 +295,7 @@ private struct JournalEntryRow: View {
     let actualEndAt: Date?
     let scheduledEndDate: Date?
     let delayText: String?
+    let allowsRecording: Bool
     let onStart: () -> Void
     let onStop: () -> Void
     let onCancel: () -> Void
@@ -330,7 +326,7 @@ private struct JournalEntryRow: View {
                     .background(Circle().fill(Color.appPaper))
                     .opacity(isDone ? 0.55 : 1)
 
-                NavigationLink(value: ScheduleOccurrence(schedule: schedule, date: Date())) {
+                NavigationLink(value: occurrence) {
                     HStack(spacing: 6) {
                         if let category {
                             categoryDot(category)
@@ -345,10 +341,6 @@ private struct JournalEntryRow: View {
                 }
                 .buttonStyle(.plain)
 
-                // スタート/ストップ/遅れバッジは「約束の時間」のみ（それ以外の予定は実施記録の対象外という要望）
-                if schedule.isProtectedTime {
-                    StartStopButton(status: status, delayText: delayText, onStart: onStart, onStop: onStop)
-                }
             }
 
             if schedule.isProtectedTime && isExpanded {
@@ -363,6 +355,8 @@ private struct JournalEntryRow: View {
                     // やり直しでも安全に使い回せる。JournalComponents.swift参照）
                     onRestart: onStart
                 )
+                .disabled(!allowsRecording)
+                .allowsHitTesting(allowsRecording)
             }
         }
         .padding(.horizontal, 12)

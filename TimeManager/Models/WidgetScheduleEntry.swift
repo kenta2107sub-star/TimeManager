@@ -19,6 +19,11 @@ struct WidgetScheduleEntry: Codable {
     var recordStatus: RecordStatus
     var actualStartAt: Date?
     var actualEndAt: Date?
+
+    var interval: DateInterval? {
+        guard let origin = Date.mockDateFormatter.date(from: dateKey) else { return nil }
+        return ScheduleTiming.interval(startDate: origin, startTime: startTime, endTime: endTime)
+    }
 }
 
 /// ウィジェット内でスタート/ストップをタップした際、実際にタップされた時刻のまま端末内に

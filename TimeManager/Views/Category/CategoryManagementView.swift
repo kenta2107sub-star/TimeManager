@@ -125,26 +125,7 @@ private struct CategoryFormSheet: View {
                 .listRowBackground(Color.appCard)
 
                 Section("色") {
-                    LazyVGrid(columns: Array(repeating: GridItem(.flexible()), count: 4), spacing: 12) {
-                        ForEach(Self.colorOptions, id: \.self) { hex in
-                            Circle()
-                                .fill(Color(hex: hex))
-                                .frame(width: 40, height: 40)
-                                .padding(4)
-                                .background {
-                                    // 選択中は背後を丸く抜いて、どれを選んでいるか分かるようにする
-                                    if hex == colorHex {
-                                        Circle().fill(Color.appLeafFaint)
-                                        Circle().stroke(Color.appLeaf, lineWidth: 2)
-                                    }
-                                }
-                                .contentShape(Circle())
-                                .onTapGesture {
-                                    Haptics.impact()
-                                    colorHex = hex
-                                }
-                        }
-                    }
+                    EventColorPicker(colorHex: $colorHex)
                 }
                 .listRowBackground(Color.appCard)
             }
