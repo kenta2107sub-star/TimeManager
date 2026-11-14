@@ -4,7 +4,8 @@ import Combine
 /// FR-05月間カレンダー表示・選択日のスケジュール一覧取得ロジック。
 @MainActor
 final class CalendarViewModel: ObservableObject {
-    @Published var targetDate = Date()
+    @Published var targetDate = Date() { didSet { dateSelectionRevision &+= 1 } }
+    @Published private(set) var dateSelectionRevision = 0
     let firestoreService: FirestoreService
     private var cancellables = Set<AnyCancellable>()
 
@@ -37,9 +38,9 @@ final class CalendarViewModel: ObservableObject {
         firestoreService.retryListening()
     }
 
-    func hasSchedule(on date: Date) -> Bool { !firestoreService.privateEvents(on: date).isEmpty }
+    func hasSchedule(on date: Date) -> Bool { !firestoreService.privateOccurrences(on: date).isEmpty }
     func schedules(on date: Date) -> [Schedule] { firestoreService.schedules(on: date) }
-    func entries(on date: Date) -> [CalendarEntry] { firestoreService.privateEvents(on: date).map(CalendarEntry.privateEvent) }
+    func entries(on date: Date) -> [CalendarEntry] { firestoreService.privateOccurrences(on: date).map(CalendarEntry.privateEvent) }
     var daySegments: [ScheduleDaySegment] { firestoreService.segments(on: targetDate) }
 
     func category(for schedule: Schedule) -> Category? {
@@ -52,7 +53,7 @@ final class CalendarViewModel: ObservableObject {
 
     /// 前月・翌月へ移動する（2026-07-22追加。月切替のページめくり演出のトリガー元）
     func moveMonth(by offset: Int) {
-        guard let newDate = Calendar.current.date(byAdding: .month, value: offset, to: targetDate) else { return }
+        guard let newDate = SchedulePageNavigation.movingMonth(from: targetDate, by: offset) else { return }
         targetDate = newDate
     }
 
@@ -64,7 +65,7 @@ final class CalendarViewModel: ObservableObject {
 
 enum CalendarEntry: Identifiable, Hashable {
     case schedule(Schedule)
-    case privateEvent(PrivateEvent)
+    case privateEvent(PrivateEventOccurrence)
     var id: String {
         switch self {
         case .schedule(let value): return "schedule_" + value.id
@@ -74,7 +75,7 @@ enum CalendarEntry: Identifiable, Hashable {
     var title: String {
         switch self {
         case .schedule(let value): return value.title
-        case .privateEvent(let value): return value.title
+        case .privateEvent(let value): return value.content.title
         }
     }
 }

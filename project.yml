@@ -71,6 +71,7 @@ targets:
         excludes:
           - ScheduledLockSettings.swift
           - PrivateEvent.swift
+          - PrivateEventRecurrence.swift
       - path: TimeManager/Resources/MockData.swift
       - path: TimeManager/Resources/DesignTokens.swift
       - path: TimeManager/Views/Components/InkComponents.swift

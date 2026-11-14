@@ -6,14 +6,27 @@ import SwiftUI
 struct HomeView: View {
     @StateObject private var viewModel: HomeViewModel
     private let allowsScheduleEditing: Bool
+    private let resetRequest: Int
+    @StateObject private var interactionGate = ScheduleInteractionGate()
+    @State private var retainedContentHeight: CGFloat = 0
+    @State private var naturalContentHeight: CGFloat = 0
+    @StateObject private var returnScroll = ScheduleReturnScroll()
+    @State private var returnRevision = 0
+    @State private var returnPending = false
+    @State private var returnVisible = false
+    @State private var returnRouteRevision = 0
+    @State private var returnDate = Date.distantPast
+    @Environment(\.scheduleReturnContext) private var returnContext
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var showScheduleForm = false
     @State private var privateEditor: PrivateEventEditor?
     @Environment(\.scenePhase) private var scenePhase
     @State private var underlineProgress: CGFloat = 0
 
     @MainActor
-    init(viewModel: HomeViewModel? = nil, allowsScheduleEditing: Bool = true) {
+    init(viewModel: HomeViewModel? = nil, allowsScheduleEditing: Bool = true, resetRequest: Int = 0) {
         self.allowsScheduleEditing = allowsScheduleEditing
+        self.resetRequest = resetRequest
         _viewModel = StateObject(wrappedValue: viewModel ?? HomeViewModel())
     }
 
@@ -60,7 +73,7 @@ struct HomeView: View {
         .onChange(of: scenePhase) { _ in viewModel.objectWillChange.send() }
         .onReceive(NotificationCenter.default.publisher(for: .NSCalendarDayChanged)) { _ in viewModel.objectWillChange.send() }
         .sheet(item: $privateEditor) { editor in
-            PrivateEventFormSheet(event: editor.event, initialDate: editor.date, service: viewModel.firestoreService)
+            PrivateEventFormSheet(event: editor.event, occurrence: editor.occurrence, initialDate: editor.date, service: viewModel.firestoreService)
         }
         .background(Color.appPaper.ignoresSafeArea())
         .navigationBarTitleDisplayMode(.inline)
@@ -79,19 +92,26 @@ struct HomeView: View {
     private var journal: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
+                Color.clear.frame(height: 0).id("home-top")
                 header
                     .padding(.bottom, 20)
 
-                PrivateEventCard(today: viewModel.todayPrivateEvents,
-                    onAdd: { privateEditor = PrivateEventEditor(date: viewModel.homeDate) },
-                    onEdit: { privateEditor = PrivateEventEditor(event: $0, date: viewModel.homeDate) })
+                PrivateEventCard(display: viewModel.todayPrivateEventDisplay,
+                    hasSeries: viewModel.firestoreService.privateEvents.contains { $0.privateRecurrence != nil },
+                    series: { viewModel.firestoreService.privateSeriesForEditing() },
+                    onAdd: { if privateEditor == nil && !showScheduleForm { privateEditor = PrivateEventEditor(date: viewModel.homeDate) } },
+                    onEdit: { occurrence in
+                        guard privateEditor == nil && !showScheduleForm else { return }
+                        privateEditor = PrivateEventEditor(occurrence: occurrence, date: viewModel.homeDate)
+                    })
                     .padding(.bottom, 20)
                 VStack(alignment: .leading, spacing: 12) {
                     HStack {
-                        Text("時間の予定").font(.headline)
+                        Label("時間の予定", systemImage: "clock").font(.appFont(.headline, weight: .bold)).foregroundStyle(Color.appInk)
                         Spacer()
                         if allowsScheduleEditing {
                             Button { showScheduleForm = true } label: { Image(systemName: "plus").frame(width: 44, height: 44) }
+                                .tint(Color.appLeafText).disabled(interactionGate.isSuppressed || returnScroll.isHomeDaySliding)
                                 .accessibilityLabel("時間の予定を追加")
                         }
                     }
@@ -100,7 +120,8 @@ struct HomeView: View {
                     }, recordControls: { occurrence in
                         AnyView(StartStopButton(status: viewModel.status(for: occurrence), delayText: viewModel.delayText(for: occurrence),
                             onStart: { viewModel.startRecord(for: occurrence) }, onStop: { viewModel.stopRecord(for: occurrence) },
-                            scheduleTitle: occurrence.schedule.title)
+                            scheduleTitle: occurrence.schedule.title,
+                            bandColorHex: viewModel.category(for: occurrence.schedule)?.colorHex ?? "#CED4DA")
                             .frame(minHeight: 44)
                             .disabled(!viewModel.isDisplayingToday || viewModel.firestoreService.isMemoryOnly))
                     })
@@ -110,11 +131,93 @@ struct HomeView: View {
             .padding(.horizontal, 20)
             .padding(.top, 12)
             .padding(.bottom, 16)
+            .fixedSize(horizontal: false, vertical: true)
+            .background(GeometryReader { geometry in
+                Color.clear.preference(key: ScheduleContentHeightKey.self, value: geometry.size.height)
+            })
+            .frame(minHeight: retainedContentHeight, alignment: .topLeading)
+            .background(ScheduleReturnAnchor(target: .home, key: viewModel.homeDate.dateKey, owner: returnScroll, onLayout: homeContentDidLayout))
         }
+        .onPreferenceChange(ScheduleContentHeightKey.self) { height in
+            naturalContentHeight = height
+            retainedContentHeight = max(retainedContentHeight, height)
+        }
+        .modifier(SchedulePageSwipe(gate: interactionGate, move: swipeHomeDay, onInteraction: cancelHomeMotion,
+                                    isTransitioning: returnScroll.isHomeDaySliding))
+        .onChange(of: resetRequest) { _ in beginHomeReturn() }
+        .onChange(of: viewModel.homeDate) { date in
+            returnScroll.cancelHomeDaySlide(unlessKey: date.dateKey)
+            if returnPending && date != returnDate { cancelHomeReturn() }
+        }
+        .onChange(of: returnContext.renderedRevision) { _ in cancelHomeMotion() }
+        .onChange(of: reduceMotion) { _ in
+            returnScroll.cancelHomeDaySlide()
+            if returnPending { beginHomeReturn() }
+        }
+        .onChange(of: privateEditor != nil) { _ in cancelHomeMotion() }
+        .onChange(of: showScheduleForm) { _ in cancelHomeMotion() }
+        .onDisappear { returnVisible = false; cancelHomeMotion(); returnScroll.onManualScroll = nil }
         .onAppear {
+            returnVisible = true
+            returnScroll.onManualScroll = cancelHomeMotion
+            driveHomeReturn()
             withAnimation(.easeOut(duration: 0.7).delay(0.3)) {
                 underlineProgress = 1
             }
+        }
+    }
+
+    private func moveHomeDay(_ offset: Int) { cancelHomeMotion(); viewModel.moveDay(by: offset) }
+
+    private func swipeHomeDay(_ offset: Int) {
+        cancelHomeMotion()
+        if !reduceMotion, let target = Calendar.current.date(byAdding: .day, value: offset, to: viewModel.homeDate) {
+            returnScroll.prepareHomeDaySlide(targetKey: target.dateKey, direction: offset)
+        }
+        viewModel.moveDay(by: offset)
+    }
+
+    private func homeContentDidLayout() {
+        returnScroll.layoutHomeDaySlide(key: viewModel.homeDate.dateKey)
+        driveHomeReturn()
+    }
+
+    private func cancelHomeMotion() {
+        returnScroll.cancelHomeDaySlide()
+        cancelHomeReturn()
+    }
+
+    private func beginHomeReturn() {
+        returnScroll.cancelHomeDaySlide()
+        cancelHomeReturn()
+        returnRevision &+= 1
+        guard returnContext.isSelected(.home) else { return }
+        returnRouteRevision = returnContext.revision()
+        returnDate = viewModel.homeDate
+        returnPending = true
+        driveHomeReturn()
+    }
+
+    private func cancelHomeReturn() {
+        guard returnPending || returnScroll.isAnimating else { return }
+        returnRevision &+= 1
+        returnPending = false
+        returnScroll.cancel()
+    }
+
+    private func driveHomeReturn() {
+        guard returnPending, returnVisible, !returnScroll.isAnimating,
+              returnContext.isSelected(.home), returnContext.revision() == returnRouteRevision,
+              viewModel.homeDate == returnDate, privateEditor == nil, !showScheduleForm,
+              returnScroll.frame(.home, key: returnDate.dateKey) != nil else { return }
+        let request = returnRevision
+        returnScroll.move(to: .home, key: returnDate.dateKey, centered: false, duration: reduceMotion ? 0 : 0.3) { reached in
+            guard request == returnRevision, returnPending else { return }
+            guard reached, returnVisible, returnContext.isSelected(.home),
+                  returnContext.revision() == returnRouteRevision, viewModel.homeDate == returnDate,
+                  privateEditor == nil, !showScheduleForm else { cancelHomeReturn(); return }
+            returnPending = false
+            retainedContentHeight = naturalContentHeight
         }
     }
 
@@ -136,16 +239,13 @@ struct HomeView: View {
             .overlay { dateOverlay }
             .overlay {
                 HStack {
-                    Button { viewModel.moveDay(by: -1) } label: { Image(systemName: "chevron.left").frame(width: 44, height: 44) }.accessibilityLabel("前日")
+                    Button { moveHomeDay(-1) } label: { Image(systemName: "chevron.left").frame(width: 44, height: 44) }.accessibilityLabel("前日")
                     Spacer()
-                    Button { viewModel.moveDay(by: 1) } label: { Image(systemName: "chevron.right").frame(width: 44, height: 44) }.accessibilityLabel("翌日")
+                    Button { moveHomeDay(1) } label: { Image(systemName: "chevron.right").frame(width: 44, height: 44) }.accessibilityLabel("翌日")
                 }
             }
             .padding(.top, 8)
             .padding(.bottom, 6)
-            if !viewModel.isDisplayingToday {
-                Button("今日に戻る") { viewModel.showToday() }.frame(minHeight: 44)
-            }
 
             // 見出しの罫線は左から右へ筆が走るように引かれる
             InkRule()

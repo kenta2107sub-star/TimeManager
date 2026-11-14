@@ -46,6 +46,7 @@ struct ScheduleDaySegment: Identifiable, Hashable {
     let visibleEnd: Date
     let displayDateKey: String
     let top: Double
+    let endMinute: Double
     var id: String { occurrence.id + "_" + displayDateKey }
 
     init?(occurrence: ScheduleOccurrence, on day: Date, calendar: Calendar = .current) {
@@ -58,6 +59,8 @@ struct ScheduleDaySegment: Identifiable, Hashable {
         displayDateKey = ScheduleTiming.dateKey(day, calendar: calendar)
         let parts = calendar.dateComponents([.hour, .minute, .second], from: visibleStart)
         top = (Double(parts.hour ?? 0) * 60 + Double(parts.minute ?? 0) + Double(parts.second ?? 0) / 60) * 1.5
+        let endParts = calendar.dateComponents([.hour, .minute, .second], from: visibleEnd)
+        endMinute = visibleEnd == end ? 1440 : Double(endParts.hour ?? 0) * 60 + Double(endParts.minute ?? 0) + Double(endParts.second ?? 0) / 60
     }
 
     var height: Double { max(44, visibleEnd.timeIntervalSince(visibleStart) / 60 * 1.5) }
@@ -70,8 +73,37 @@ enum ScheduleTimelineLayout {
         let laneCount: Int
         let groupIDs: [String]
         let height: Double
+        let top: Double
         var horizontalOffset: Double { min(48, Double(lane) * 16) }
         var id: String { segment.id }
+    }
+    struct VerticalMap {
+        let minutes: [Double]
+        let positions: [Double]
+
+        init(_ segments: [ScheduleDaySegment], hasRecordControls: Bool = false,
+             minimumBandHeight: Double = 44, minimumControlHeight: Double = 56) {
+            minutes = Array(Set((0...24).map { Double($0 * 60) } + segments.flatMap { [$0.top / 1.5, $0.endMinute] })).sorted()
+            var ys: [Double] = [0]
+            for index in minutes.indices.dropFirst() {
+                let minute = minutes[index]
+                var y = ys[index - 1] + (minute - minutes[index - 1]) * 1.5
+                for segment in segments where segment.endMinute == minute {
+                    let startIndex = minutes.firstIndex(of: segment.top / 1.5)!
+                    let minimum = hasRecordControls && segment.occurrence.schedule.isProtectedTime ? minimumControlHeight : minimumBandHeight
+                    y = max(y, ys[startIndex] + minimum + 2)
+                }
+                ys.append(y)
+            }
+            positions = ys
+        }
+
+        func y(at minute: Double) -> Double {
+            guard let upper = minutes.firstIndex(where: { $0 >= minute }) else { return positions.last ?? 0 }
+            if upper == 0 || minutes[upper] == minute { return positions[upper] }
+            let lower = upper - 1
+            return positions[lower] + (positions[upper] - positions[lower]) * (minute - minutes[lower]) / (minutes[upper] - minutes[lower])
+        }
     }
     struct OverlapGroup: Identifiable {
         let ids: [String]
@@ -90,29 +122,47 @@ enum ScheduleTimelineLayout {
         }
         var result: [Placement] = []
         var group: [(segment: ScheduleDaySegment, lane: Int)] = []
-        var laneEnds: [Double] = []
-        func height(_ segment: ScheduleDaySegment) -> Double {
-            max(segment.height, hasRecordControls && segment.occurrence.schedule.isProtectedTime ? minimumControlHeight : minimumBandHeight)
-        }
+        var laneEnds: [Date] = []
+        let map = VerticalMap(segments, hasRecordControls: hasRecordControls,
+            minimumBandHeight: minimumBandHeight, minimumControlHeight: minimumControlHeight)
         func finishGroup() -> [Placement] {
             group.map { Placement(segment: $0.segment, lane: $0.lane, laneCount: laneEnds.count,
-                                  groupIDs: group.map { $0.segment.id }, height: height($0.segment)) }
+                                  groupIDs: group.map { $0.segment.id },
+                                  height: map.y(at: $0.segment.endMinute) - map.y(at: $0.segment.top / 1.5) - 2,
+                                  top: map.y(at: $0.segment.top / 1.5)) }
         }
         for segment in sorted {
-            if let end = laneEnds.max(), segment.top >= end {
+            if let end = laneEnds.max(), segment.visibleStart >= end {
                 result += finishGroup()
                 group = []
                 laneEnds = []
             }
-            let lane = laneEnds.firstIndex(where: { $0 <= segment.top }) ?? laneEnds.count
-            if lane == laneEnds.count { laneEnds.append(0) }
-            laneEnds[lane] = segment.top + height(segment)
+            let lane = laneEnds.firstIndex(where: { $0 <= segment.visibleStart }) ?? laneEnds.count
+            if lane == laneEnds.count { laneEnds.append(.distantPast) }
+            laneEnds[lane] = segment.visibleEnd
             group.append((segment, lane))
         }
         return result + finishGroup()
     }
 
     /// Keep the 44pt hit target clear of hour labels, with its 24pt mark below an exact hour.
+    static func axisMarkerTops(_ placements: [Placement], hourPositions: [Double]) -> [String: Double] {
+        var result: [String: Double] = [:]
+        var previous = -44.0
+        for placement in placements where placement.groupIDs.count > 1 && placement.id == placement.groupIDs.first {
+            let candidates = zip(hourPositions, hourPositions.dropFirst()).compactMap { start, end -> Double? in
+                let lower = max(start + 10, previous + 44)
+                guard lower <= end - 54 else { return nil }
+                return max(lower, min(end - 54, placement.top - 22))
+            }
+            let y = candidates.min(by: { abs($0 + 22 - placement.top) < abs($1 + 22 - placement.top) })
+                ?? max((hourPositions.last ?? placement.top) + 10, previous + 44)
+            result[placement.id] = y
+            previous = y
+        }
+        return result
+    }
+
     static func axisMarkerTop(_ top: Double) -> Double {
         let hour = floor(top / 90) * 90
         if top == hour { return hour + 10 }

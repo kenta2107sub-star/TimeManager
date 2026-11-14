@@ -21,6 +21,7 @@ struct StartStopButton: View {
     let onStart: () -> Void
     let onStop: () -> Void
     var scheduleTitle: String = ""
+    var bandColorHex: String = "#FFFFFF"
     @State private var isShowingRestartConfirmation = false
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
@@ -28,10 +29,19 @@ struct StartStopButton: View {
         Group {
             switch status {
             case .notStarted:
-                pillButton(title: "スタート", background: Color.appLeafDeep) {
+                Button {
                     Haptics.impact(.medium)
                     onStart()
+                } label: {
+                    Label("開始", systemImage: "play.fill")
+                        .font(.appFont(.caption2, weight: .bold))
+                        .foregroundStyle(Color.readableTextColor(onHex: bandColorHex))
+                        .frame(minWidth: 64, minHeight: 44)
+                        .overlay { RoundedRectangle(cornerRadius: 7).stroke(Color.readableTextColor(onHex: bandColorHex), lineWidth: 1) }
+                        .contentShape(Rectangle())
                 }
+                .buttonStyle(.plain)
+                .accessibilityLabel("\(scheduleTitle)、開始")
             case .inProgress:
                 pillButton(title: "ストップ", background: Color.appLeafDeep) {
                     Haptics.impact(.medium)

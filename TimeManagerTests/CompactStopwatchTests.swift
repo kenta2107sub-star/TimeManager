@@ -116,7 +116,7 @@ final class CompactStopwatchTests: XCTestCase {
         }
     }
 
-    func testShortControlBandsUseVisualBottomAndHalfOpenGroupBoundary() {
+    func testShortControlBandsUseRealIntervalsAndMinimumHeights() {
         let origin = day("2026-10-31")
         let values = [schedule("a", start: "09:00", end: "09:01"),
                       schedule("b", start: "09:30", end: "09:31"),
@@ -126,8 +126,8 @@ final class CompactStopwatchTests: XCTestCase {
         let home = ScheduleTimelineLayout.placements(segments, hasRecordControls: true)
         let calendar = ScheduleTimelineLayout.placements(segments)
         XCTAssertEqual(home.map(\.height), [56, 56, 56])
-        XCTAssertEqual(home.map(\.lane), [0, 1, 0])
-        XCTAssertEqual(home.map { $0.groupIDs.count }, [2, 2, 1])
+        XCTAssertEqual(home.map(\.lane), [0, 0, 0])
+        XCTAssertEqual(home.map { $0.groupIDs.count }, [1, 1, 1])
         XCTAssertEqual(calendar.map(\.height), [44, 44, 44])
         XCTAssertEqual(calendar.map { $0.groupIDs.count }, [1, 1, 1])
     }

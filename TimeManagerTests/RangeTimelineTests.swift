@@ -4,6 +4,81 @@ import XCTest
 #endif
 
 final class RangeTimelineTests: XCTestCase {
+    func testAdjacentShortIntervalsUseSeparateGroupsAndSharedMinimumMap() throws {
+        let cal = calendar()
+        let day = date(calendar: cal)
+        let values = [schedule("a", "09:00", "09:05"), schedule("b", "09:05", "09:10"), schedule("c", "09:10", "09:15"),
+                      schedule("late", "22:30", "23:00"), schedule("last", "23:00", "23:59")]
+        let segments = values.compactMap { ScheduleOccurrence(schedule: $0, startDate: day, calendar: cal) }
+            .compactMap { ScheduleDaySegment(occurrence: $0, on: day, calendar: cal) }
+        for controls in [false, true] {
+            let map = ScheduleTimelineLayout.VerticalMap(segments, hasRecordControls: controls)
+            let placements = ScheduleTimelineLayout.placements(segments, hasRecordControls: controls)
+            XCTAssertTrue(placements.allSatisfy { $0.groupIDs.count == 1 && $0.lane == 0 })
+            for placement in placements {
+                XCTAssertGreaterThanOrEqual(placement.height, controls ? 56 : 44)
+                XCTAssertEqual(placement.top, map.y(at: placement.segment.top / 1.5))
+                XCTAssertEqual(placement.top + placement.height + 2, map.y(at: placement.segment.endMinute))
+            }
+            for (a, b) in zip(placements, placements.dropFirst()) { XCTAssertGreaterThanOrEqual(b.top - (a.top + a.height), 2) }
+            for index in map.minutes.indices.dropFirst() {
+                let minute = map.minutes[index]
+                let baseline = map.positions[index - 1] + (minute - map.minutes[index - 1]) * 1.5
+                let constraints = segments.filter { $0.endMinute == minute }.map { map.y(at: $0.top / 1.5) + (controls ? 56.0 : 44.0) + 2 }
+                XCTAssertEqual(map.positions[index], max(baseline, constraints.max() ?? baseline))
+            }
+        }
+    }
+
+    func testNearbyTrueOverlapMarkersReserveSeparateHitAreas() throws {
+        let cal = calendar()
+        let day = date(calendar: cal)
+        let times = [("09:58", "09:59"), ("09:59", "10:00"), ("10:00", "10:01"), ("10:01", "10:02")]
+        let segments = times.enumerated().flatMap { index, times in
+            (0..<2).compactMap { ScheduleOccurrence(schedule: schedule("\(index)-\($0)", times.0, times.1), startDate: day, calendar: cal) }
+        }.compactMap { ScheduleDaySegment(occurrence: $0, on: day, calendar: cal) }
+        let map = ScheduleTimelineLayout.VerticalMap(segments)
+        let placements = ScheduleTimelineLayout.placements(segments)
+        let hours = (0...24).map { map.y(at: Double($0 * 60)) }
+        let tops = ScheduleTimelineLayout.axisMarkerTops(placements, hourPositions: hours).values.sorted()
+        XCTAssertEqual(tops.count, 4)
+        XCTAssertTrue(placements.allSatisfy { $0.groupIDs.count == 2 && $0.laneCount == 2 })
+        for (a, b) in zip(tops, tops.dropFirst()) { XCTAssertGreaterThanOrEqual(b - a, 44) }
+        for top in tops { XCTAssertTrue(zip(hours, hours.dropFirst()).contains { top >= $0 + 10 && top <= $1 - 54 }) }
+    }
+
+    func testEmptyTimelineMapKeepsNormalScaleAndControlsOnlyGrowProtectedBands() throws {
+        let empty = ScheduleTimelineLayout.VerticalMap([])
+        XCTAssertEqual(empty.y(at: 60), 90)
+        XCTAssertEqual(empty.y(at: 1440), 2160)
+        let cal = calendar()
+        let day = date(calendar: cal)
+        var value = schedule("reference", "09:00", "09:01")
+        value.isProtectedTime = false
+        let occurrence = try XCTUnwrap(ScheduleOccurrence(schedule: value, startDate: day, calendar: cal))
+        let segment = try XCTUnwrap(ScheduleDaySegment(occurrence: occurrence, on: day, calendar: cal))
+        XCTAssertEqual(ScheduleTimelineLayout.placements([segment], hasRecordControls: true).first?.height, 44)
+    }
+
+    func testShortPrivateDatesAlwaysKeepRangeAndBothCrossYearEndpoints() {
+        XCTAssertEqual(PrivateEvent(id: "a", title: "a", date: "2026-11-01").shortDateRangeText, "11/1")
+        XCTAssertEqual(PrivateEvent(id: "a", title: "a", date: "2026-11-01", endDate: "2026-11-02").shortDateRangeText, "11/1~11/2")
+        XCTAssertEqual(PrivateEvent(id: "a", title: "a", date: "2026-12-31", endDate: "2027-01-02").shortDateRangeText, "2026/12/31~2027/1/2")
+    }
+
+    func testMonthMovementClampsSelectedDayAndSwipeThresholds() throws {
+        let cal = calendar()
+        let january = date(2026, 1, 31, calendar: cal)
+        XCTAssertEqual(SchedulePageNavigation.movingMonth(from: january, by: 1, calendar: cal), date(2026, 2, 28, calendar: cal))
+        XCTAssertEqual(SchedulePageNavigation.movingMonth(from: date(2028, 1, 31, calendar: cal), by: 1, calendar: cal), date(2028, 2, 29, calendar: cal))
+        XCTAssertEqual(SchedulePageNavigation.movingMonth(from: date(2026, 3, 31, calendar: cal), by: -1, calendar: cal), date(2026, 2, 28, calendar: cal))
+        XCTAssertEqual(SchedulePageNavigation.movingMonth(from: date(2026, 12, 30, calendar: cal), by: 1, calendar: cal), date(2027, 1, 30, calendar: cal))
+        XCTAssertEqual(SchedulePageNavigation.swipeOffset(x: -40, y: 0), 1)
+        XCTAssertEqual(SchedulePageNavigation.swipeOffset(x: 60, y: 40), -1)
+        XCTAssertNil(SchedulePageNavigation.swipeOffset(x: 39.9, y: 0))
+        XCTAssertNil(SchedulePageNavigation.swipeOffset(x: -60, y: 40.1))
+        XCTAssertNil(SchedulePageNavigation.swipeOffset(x: 0, y: 100))
+    }
     private func calendar(_ zone: String = "Asia/Tokyo") -> Calendar {
         var value = Calendar(identifier: .gregorian)
         value.timeZone = TimeZone(identifier: zone)!
@@ -147,8 +222,8 @@ final class RangeTimelineTests: XCTestCase {
         let values = [schedule("a", "09:00", "09:01"), schedule("b", "09:02", "09:03"), schedule("c", "09:32", "10:02"), schedule("d", "12:00", "14:00")]
         let segments = values.compactMap { ScheduleOccurrence(schedule: $0, startDate: origin, calendar: cal) }.compactMap { ScheduleDaySegment(occurrence: $0, on: origin, calendar: cal) }
         let placements = ScheduleTimelineLayout.placements(segments.reversed())
-        XCTAssertEqual(placements.map(\.lane), [0, 1, 0, 0])
-        XCTAssertEqual(placements.map(\.laneCount), [2, 2, 1, 1])
+        XCTAssertEqual(placements.map(\.lane), [0, 0, 0, 0])
+        XCTAssertEqual(placements.map(\.laneCount), [1, 1, 1, 1])
         XCTAssertEqual(placements.map { $0.segment.height }, [44, 44, 45, 180])
         XCTAssertEqual(placements.map(\.id), ScheduleTimelineLayout.placements(segments).map(\.id))
     }

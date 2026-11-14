@@ -62,7 +62,8 @@ final class HomeViewModel: ObservableObject {
             .store(in: &cancellables)
     }
 
-    var todayPrivateEvents: [PrivateEvent] { firestoreService.privateEvents(on: homeDate) }
+    var todayPrivateEventDisplay: PrivateEventDisplay { firestoreService.privateOccurrenceDisplay(from: homeDate, through: homeDate) }
+    var todayPrivateEvents: [PrivateEventOccurrence] { todayPrivateEventDisplay.occurrences }
     var isDisplayingToday: Bool { Calendar.current.isDate(homeDate, inSameDayAs: now()) }
     func moveDay(by offset: Int) {
         guard let date = Calendar.current.date(byAdding: .day, value: offset, to: homeDate) else { return }

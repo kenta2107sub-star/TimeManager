@@ -54,6 +54,18 @@ final class RangeTimelineViewModelTests: XCTestCase {
         XCTAssertEqual(store.privateEvents.first?.createdAt, created)
     }
 
+    func testCalendarDateRevisionChangesForSameDayAndSelectDate() {
+        let calendar = CalendarViewModel(firestoreService: service())
+        let initial = calendar.dateSelectionRevision
+        calendar.targetDate = today
+        XCTAssertEqual(calendar.dateSelectionRevision, initial + 1)
+        calendar.targetDate = today
+        XCTAssertEqual(calendar.dateSelectionRevision, initial + 2)
+        calendar.selectDate(today)
+        XCTAssertEqual(calendar.dateSelectionRevision, initial + 3)
+        XCTAssertEqual(calendar.targetDate, today)
+    }
+
     func testHomeDateIsIndependentAndMemoryRecordControlsCannotWrite() async throws {
         let store = service(schedules: [schedule()])
         let home = HomeViewModel(firestoreService: store, checkNotificationPermission: false, now: { self.today })

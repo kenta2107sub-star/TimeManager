@@ -37,6 +37,12 @@ final class FirestoreService: ObservableObject {
     var isMemoryOnly: Bool { privateEventWrite != nil || memoryWrite != nil }
     private let privateEventWrite: ((PrivateEventMutation) async throws -> Void)?
     private var currentUserId: String?
+    var privateEventOwnerID: String? { currentUserId }
+
+    func requirePrivateEventOwner(_ openedOwner: String?) throws -> String {
+        guard let openedOwner, openedOwner == currentUserId else { throw FirestoreServiceError.unauthenticated }
+        return openedOwner
+    }
     private var scheduleListener: ListenerRegistration?
     private var categoryListener: ListenerRegistration?
     private var recordListener: ListenerRegistration?
@@ -152,8 +158,18 @@ final class FirestoreService: ObservableObject {
                 self.updateLoadErrorState()
                 return
             }
-            self.privateEventLoadFailed = false
-            self.privateEvents = snapshot.documents.compactMap { try? $0.data(as: PrivateEvent.self) }
+            var decoded: [PrivateEvent] = []
+            var failed = false
+            for document in snapshot.documents {
+                do {
+                    let event = try document.data(as: PrivateEvent.self)
+                    guard event.id == document.documentID else { throw PrivateEventRecurrenceError.invalidData }
+                    try event.validatePrivateEvent()
+                    decoded.append(event)
+                } catch { failed = true }
+            }
+            self.privateEventLoadFailed = failed
+            self.privateEvents = decoded
             self.privateEventIsFromCache = snapshot.metadata.isFromCache
             self.updateOfflineState()
             self.updateLoadErrorState()
@@ -265,12 +281,67 @@ final class FirestoreService: ObservableObject {
         privateEvents.filter { $0.contains(date.dateKey) }.sorted(by: PrivateEvent.ordered)
     }
 
+    func privateOccurrences(on date: Date) -> [PrivateEventOccurrence] { privateOccurrences(from: date, through: date) }
+
+    func privateOccurrences(from first: Date, through last: Date) -> [PrivateEventOccurrence] {
+        privateOccurrenceDisplay(from: first, through: last).occurrences
+    }
+
+    func privateOccurrenceDisplay(from first: Date, through last: Date) -> PrivateEventDisplay {
+        var display = PrivateEventDisplay()
+        guard let lower = try? PrivateEventDay(localDate: first), let upper = try? PrivateEventDay(localDate: last) else { return display }
+        let owner = PrivateEventOwnerContext(id: currentUserId)
+        for event in privateEvents {
+            do {
+                display.occurrences += try event.occurrences(from: lower, through: upper).map { value in
+                    var occurrence = value
+                    occurrence.owner = owner
+                    return occurrence
+                }
+            } catch PrivateEventRecurrenceError.displayLimitExceeded {
+                if let context = try? event.privateSeriesEditingContext(owner: owner) { display.limited.append(context) }
+            } catch {
+                // Malformed documents are already reported when loading the collection.
+            }
+        }
+        display.occurrences = display.occurrences.map { ($0, $0.event) }
+            .sorted { PrivateEvent.ordered($0.1, $1.1) }.map { $0.0 }
+        display.limited.sort { PrivateEvent.ordered($0.source, $1.source) }
+        return display
+    }
+
+    func privateSeriesForEditing() -> [PrivateEventOccurrence] {
+        let owner = PrivateEventOwnerContext(id: currentUserId)
+        return privateEvents.sorted(by: PrivateEvent.ordered).compactMap { try? $0.privateSeriesEditingContext(owner: owner) }
+    }
+
+    // Codec-only hooks: fixture can exercise Firebase 11.9 without initializing DB/auth/listeners.
+    static func encodePrivateEvent(_ event: PrivateEvent, updating: Bool) throws -> [String: Any] {
+        try event.validatePrivateEvent()
+        var data = try Firestore.Encoder().encode(event)
+        if updating {
+            data.removeValue(forKey: "createdAt")
+            data["memo"] = event.memo as Any? ?? NSNull()
+            data["endDate"] = event.endDate as Any? ?? NSNull()
+            data["privateRecurrence"] = data["privateRecurrence"] ?? NSNull()
+            data["colorHex"] = event.effectiveColorHex
+        }
+        return data
+    }
+
+    static func decodePrivateEvent(_ data: [String: Any]) throws -> PrivateEvent {
+        let event = try Firestore.Decoder().decode(PrivateEvent.self, from: data)
+        try event.validatePrivateEvent()
+        return event
+    }
+
     func upcomingPrivateEvents(after date: Date) -> [PrivateEvent] {
         privateEvents.filter { $0.date > date.dateKey }.sorted(by: PrivateEvent.ordered)
     }
 
-    func addPrivateEvent(_ event: PrivateEvent) async throws {
-        guard let uid = currentUserId else { throw FirestoreServiceError.unauthenticated }
+    func addPrivateEvent(_ event: PrivateEvent, ownerID: String? = nil) async throws {
+        let uid = try requirePrivateEventOwner(ownerID ?? currentUserId)
+        try event.validatePrivateEvent()
         if isMemoryOnly {
             try await privateEventWrite?(.add(event))
             guard currentUserId == uid else { throw FirestoreServiceError.unauthenticated }
@@ -281,14 +352,16 @@ final class FirestoreService: ObservableObject {
             privateEvents.append(saved)
             return
         }
-        var data = try Firestore.Encoder().encode(event)
+        var data = try Self.encodePrivateEvent(event, updating: false)
         data["createdAt"] = FieldValue.serverTimestamp()
         data["updatedAt"] = FieldValue.serverTimestamp()
         try await db.collection("users").document(uid).collection("privateEvents").document(event.id).setData(data)
+        _ = try requirePrivateEventOwner(uid)
     }
 
-    func updatePrivateEvent(_ event: PrivateEvent) async throws {
-        guard let uid = currentUserId else { throw FirestoreServiceError.unauthenticated }
+    func updatePrivateEvent(_ event: PrivateEvent, ownerID: String? = nil) async throws {
+        let uid = try requirePrivateEventOwner(ownerID ?? currentUserId)
+        try event.validatePrivateEvent()
         if isMemoryOnly {
             guard privateEvents.contains(where: { $0.id == event.id }) else { throw FirestoreServiceError.documentNotFound }
             try await privateEventWrite?(.update(event))
@@ -303,21 +376,18 @@ final class FirestoreService: ObservableObject {
         let ref = db.collection("users").document(uid).collection("privateEvents").document(event.id)
         guard try await ref.getDocument().exists else { throw FirestoreServiceError.documentNotFound }
         guard currentUserId == uid else { throw FirestoreServiceError.unauthenticated }
-        var data = try Firestore.Encoder().encode(event)
-        data.removeValue(forKey: "createdAt")
-        data["memo"] = event.memo as Any? ?? NSNull()
-        data["endDate"] = event.endDate as Any? ?? NSNull()
-        data["colorHex"] = event.colorHex ?? "#6C496F"
+        var data = try Self.encodePrivateEvent(event, updating: true)
         data["updatedAt"] = FieldValue.serverTimestamp()
         do {
             try await ref.updateData(data)
+            _ = try requirePrivateEventOwner(uid)
         } catch let error as NSError where error.domain == FirestoreErrorDomain && error.code == FirestoreErrorCode.notFound.rawValue {
             throw FirestoreServiceError.documentNotFound
         }
     }
 
-    func deletePrivateEvent(id: String) async throws {
-        guard let uid = currentUserId else { throw FirestoreServiceError.unauthenticated }
+    func deletePrivateEvent(id: String, ownerID: String? = nil) async throws {
+        let uid = try requirePrivateEventOwner(ownerID ?? currentUserId)
         if isMemoryOnly {
             guard privateEvents.contains(where: { $0.id == id }) else { throw FirestoreServiceError.documentNotFound }
             try await privateEventWrite?(.delete(id))
@@ -329,6 +399,7 @@ final class FirestoreService: ObservableObject {
         guard try await ref.getDocument().exists else { throw FirestoreServiceError.documentNotFound }
         guard currentUserId == uid else { throw FirestoreServiceError.unauthenticated }
         try await ref.delete()
+        _ = try requirePrivateEventOwner(uid)
     }
 
     // MARK: - Schedules（FR-03/FR-04）

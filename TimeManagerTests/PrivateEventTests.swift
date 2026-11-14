@@ -156,7 +156,7 @@ final class PrivateEventTests: XCTestCase {
         let service = FirestoreService(schedules: [protected, other], categories: [], records: [], privateEvents: [privateEvent])
         let viewModel = CalendarViewModel(firestoreService: service)
 
-        XCTAssertEqual(viewModel.entries(on: Date()).map(\.id), ["private_private"])
+        XCTAssertEqual(viewModel.entries(on: Date()).map(\.id), ["private_private:\(date)"])
         XCTAssertEqual(Set(viewModel.daySegments.map { $0.occurrence.schedule.id }), ["protected", "other"])
     }
 
@@ -172,14 +172,14 @@ final class PrivateEventTests: XCTestCase {
         DispatchQueue.main.async { loaded.fulfill() }
         await fulfillment(of: [loaded], timeout: 1)
 
-        XCTAssertEqual(home.todayPrivateEvents.map(\.id), ["today"])
+        XCTAssertEqual(home.todayPrivateEvents.map(\.id), ["today:\(today)"])
         XCTAssertEqual(home.protectedTotalCount, 1)
         XCTAssertEqual(home.protectedDoneCount, 0)
 
         let futureOnly = FirestoreService(schedules: [], categories: [], records: [], privateEvents: [event(id: "later", date: tomorrow)])
         XCTAssertTrue(HomeViewModel(firestoreService: futureOnly, checkNotificationPermission: false).todayPrivateEvents.isEmpty)
         home.moveDay(by: 1)
-        XCTAssertEqual(home.todayPrivateEvents.map(\.id), ["later"])
+        XCTAssertEqual(home.todayPrivateEvents.map(\.id), ["later:\(tomorrow)"])
         XCTAssertFalse(home.isDisplayingToday)
         home.showToday()
         XCTAssertTrue(home.isDisplayingToday)

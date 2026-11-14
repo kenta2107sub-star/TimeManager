@@ -3649,6 +3649,8 @@ extension AppLockViewModel {
 
 ## 9. FR-26：プライベート予定・祝日表示（2026-09-30追加・承認済みプレビュー同期）
 
+2026-11-10追加の繰返し・元日context・1文書保存は11節を優先する。9節の従来CRUD・本人限定パス・色／期間の互換性は維持する。
+
 ### 9-1. `PrivateEvent`とFirestoreコレクション
 
 ```swift
@@ -3661,10 +3663,11 @@ struct PrivateEvent: Identifiable, Codable, Hashable {
     var memo: String?
     var createdAt: Date?
     var updatedAt: Date?
+    var privateRecurrence: PrivateEventRecurrence? // 欠落／nullは旧単発。11節参照
 }
 ```
 
-`users/{uid}/privateEvents/{eventId}`へ保存する。`Schedule`を流用せず、`startTime`、`endTime`、`repeatType`、`categoryId`、`isProtectedTime`、通知配列、実施記録を持たない。
+`users/{uid}/privateEvents/{eventId}`へ保存する。`Schedule`を流用せず、`startTime`、`endTime`、時間予定共通の`repeatType`、`categoryId`、`isProtectedTime`、通知配列、実施記録を持たない。私用の繰返しは11節の任意`privateRecurrence` mapだけで扱う。
 
 | フィールド | Firestore型 | 必須 | 書込規則 |
 |---|---|---:|---|
@@ -3676,6 +3679,7 @@ struct PrivateEvent: Identifiable, Codable, Hashable {
 | `memo` | string / null | いいえ | 空白のみは`null`。1,000文字まで |
 | `createdAt` | Timestamp | はい | `addPrivateEvent`でサーバー時刻を設定 |
 | `updatedAt` | Timestamp | はい | 新規・更新でサーバー時刻を設定 |
+| `privateRecurrence` | map / null | いいえ | 11節の私用専用周期・元日境界・個別例外。欠落／nullは旧単発。履歴保持と明示解除を区別 |
 
 以下の本人限定ルールは既存実装・反映済み。今回の任意フィールド追加にルール変更・本番デプロイは不要。認証・所有者境界は維持する。
 
@@ -3813,7 +3817,7 @@ struct ScheduleDaySegment: Identifiable {
 - Homeは`@Published private(set)`の表示日を今日で初期化し、前後日／今日復帰の操作メソッドで更新する。各追加に表示日、継続帯編集にoccurrence開始日を渡す。CalendarのtargetDateと共有しない。
 - 実時刻は注入可能なnowで判定する。非当日のHome日別は実績参照だけとし、新規開始・再計測をUIとViewModelの両方で制限する。共通固定パネルの既存計測に対する停止・取消は表示日から切り離し、10-7の操作別guardを使う。今日の表示に含まれる前日継続も、記録先・実績参照・遅れ表示は元開始日キーとする。
 - 私用の日別抽出／月帯は9-2／9-3、時間の帯は共通`ScheduleTimelineView`へ分離しHome／Calendarで同じ描画と配置を使う。色選択は既存のフォーム構造へ共通部品を追加する。
-- 時間帯のtopは日内分×1.5pt、高さは実時間の分×1.5ptを基本とする。操作付きは最小56pt／その他44pt。配置用の衝突判定は拡大した操作領域も含め、開始位置／終了位置／元開始日／IDの安定順を維持し、重なりを右へ16ptずつ最大48ptずらす。横スクロール・108pt列分割は廃止し、時刻列の重複マークから全件一覧へ進む（10-7）。
+- 時間帯は90pt/時を基準とする。2026-11-04承認後は10-8の実区間による重複判定と最小単調縦座標を優先し、従来の「拡大した操作領域も衝突判定に含める」方式を置き換える。操作付き最小56pt／その他44pt、右16ptずつ最大48ptの真の重複表示、横スクロールなしと全件一覧は維持する。
 - 色面本体は帯の全高を塗り、captionへ独立した固定高を置かない。時刻と保護状態は読める形で残し、長文／正確な全日時はaccessibilityLabelとフォームへ渡す。初期縦位置は最初の予定の手前、空状態はスクロール不要の既定文言とする。
 
 ### 10-3. 色と期間の保存境界
@@ -3924,3 +3928,204 @@ Recordの設定分岐は既存注入または必要最小限の設定注入で�
 - 内部方式は実装担当がiOS 16.2下限・実SDKで利用できる標準ページ送りと既存構成を確認し、最小の方法を選ぶ。未検証のAPI・ジェスチャー競合解消・可変高の成立を本書で断定せず、選択方式の確認後に製品を変更する。
 
 Webは24群・先行16表示条件・実IAB左右と7操作がPASS。最後のkeyboard guard補正は自動確認の赤→緑後、IAB接続障害で実操作の再確認ができずLIMITEDである。UI承認を最終ブラウザ再実測、SwiftUI・物理タッチ・OSのPASSにしない。製品反映後は必要な署名buildと本番非接続fixtureで、Home／Calendar・明暗・狭幅／通常幅・文字拡大、左右／連続／端／弱いドラッグ、tick・入力・選択保持、他計測継続、停止／取消の対象と誤発火なし、左右キー・VoiceOver・動きを減らす設定を確認する。既存保存・OS副作用の証拠はfixture表示の証拠と分ける。
+
+### 10-8. 見出し・私用行・時間軸・日付ナビゲーションの追加契約（2026-11-04操作承認済み）
+
+ユーザーが`navigation-20261104&revision=private-row-icons-20261104`の最終プレビューを「承認」。要件定義の2026-11-04追加仕様と基本設計Section 8の同日製品反映仕様を正とする。10-2／10-7と先行仕様のうち、表示高による重複判定・短時間説明文・今日ボタン・見出し色・私用行の旧順序を本節で上書きする。Calendarの表示月・選択日維持案も、今月・今日選択への復帰へ置き換える。今回変更する配置・操作の検証は10-5の旧固定縮尺／別列の確認項目より本節を優先する。承認済み仕様の同期であり、ネイティブ方式の成立・製品検証完了を示すものではない。
+
+#### 既存Viewと状態へ反映する範囲
+
+| 既存の責務 | 変更する契約 |
+|---|---|
+| `PrivateEventCard`／`HomeView`／`CalendarView` | 私用と時間の見出しを同じ`Color.appInk`・同じ太さへ揃え、`calendar`／`clock`を使う。＋は共通`appLeafText`・44×44pt以上。両画面の今日ボタンと短時間帯の説明文を撤去する |
+| `Views/Home/PrivateEventCard.swift`の`PrivateEventRow` | 両日別表示でタイトル→日付→任意メモとし、単日の表示を`showDate`条件で省かない。保存値を変えず表示だけ`11/1`／`11/1~11/2`、年跨ぎは両端年付きへ整形する。日付／メモ左の`calendar`／`note.text`は約14pt、補助文字色、間隔4pt、先頭揃え。空メモの行・アイコンを作らず、長文折返しと装飾アイコンの読み上げ除外を行う。行の元イベント編集を維持する |
+| `ScheduleTimelineView`と既存の配置計算 | 下記の共通縦座標へ置き換え、実区間で重複を判定する。帯と重複一覧の開始を白／黒の枠線「▶ 開始」へ揃え、既存コントラスト計算・64×44pt以上のhit領域・記録条件を使う。停止／完了／再計測は10-7の契約を維持する |
+| `HomeViewModel.moveDay(by:)`／`HomeView` | ←／→とスワイプで同じ日移動を使う。スワイプ時は外側本文・内側時間軸の縦位置を保存し、レイアウト反映後に復元する。空の日から戻る場合も保持し、通常の初期スクロールへ上書きしない。日付操作からRecord・通知・OS処理を起動しない |
+| `CalendarViewModel.moveMonth(by:)`／`MonthGridView` | ←／→とスワイプで同じ月移動を使う。移動先月を先に決め、元の日番号と移動先月末の小さい方を選ぶ。100pt週高・月帯タイトルだけ・既存段割りを維持する。通常タップは選択、0.5秒長押しは押した日を新規私用フォームの開始・終了へ渡す |
+| `MainTabView`／既存`TabRouter` | 既存タブ構成・各Navigation領域・共有`HomeViewModel`を維持する。内部所有方式とHome／Calendarの復帰動作は後掲の11-06承認済み実装仕様を優先する。Calendar選択日の通常所有を保ち、復帰のために記録storeを作り直さない |
+
+見出しの変更は私用色の全廃ではない。予定色印・月帯・既存の色選択は維持する。日付短縮は表示だけで、保存・元日付キーと読み上げに必要な元の日時情報を欠落させない。HTML内の`running`や一時IDを製品の保存型へ持ち込まない。
+
+#### 実区間と最小単調縦座標
+
+重複判定は、日表示に切り出した実区間`[visibleStart, visibleEnd)`同士の`a.start < b.end && b.start < a.end`を使う。表示上の最低高・hit領域を重複判定へ加算しない。終了＝開始は非重複とし、開始／終了／元開始日／IDの既存安定順とlane再利用を保つ。真の重複グループだけ既存の右16pt・最大48ptの重ね表示と全件一覧へ渡す。
+
+日内分の境界集合`B`は`0, 60, …, 1440`と全帯の切出し開始`s`・終了`e`の重複を除いた昇順とする。`y(0) = 0`から各境界`t`を順に計算する。
+
+```text
+p = tの直前の境界
+h(s,e) = 操作付き帯なら56pt、それ以外は44pt
+y(t) = max(
+    y(p) + (t - p) * 1.5pt,
+    tを終了境界とする全帯について y(s) + h(s,e) + 2pt
+)
+帯のtop = y(s)、bottom = y(e) - 2pt
+時刻目盛りの位置 = y(その時刻の分)
+```
+
+終了帯がない境界では第1項だけを使う。各境界で下限を満たす最小値を採るため、最低高が必要な区間だけ伸び、終了＝開始の隣接帯にも2ptの隙間を確保できる。Homeの操作付き／Calendarの参照表示など、その画面の実際の操作有無から最低高を決める。同一画面では帯・目盛り・マークへ同じ写像を渡し、マークだけ日内分×1.5の旧位置へ戻さない。重複マークは写像したグループ開始を基準に、既存の時刻文字・44pt操作領域との干渉回避を適用する。
+
+例：22:30〜23:00／23:00〜23:59はlaneを再利用して重複マークなし。連続5分予定は各44pt／操作付き56pt以上と隙間2ptを満たす。09時台の真の3件重複は重ね表示と全件一覧を維持する。前日継続・翌日終了・00:00翌日ghostなし、編集・記録・例外の元occurrence ID＋元開始日キーは10-1／10-7のままとする。
+
+#### タブ再タップ・ジェスチャーの実装前確認
+
+以下のタブ連携は11-04時点の候補・検証条件として残す。v14／v15の検証結果と現在の内部所有方式は後掲の11-06承認済み実装仕様を優先する。
+
+- `TabView`の選択値の`.onChange`だけでは、同じ値の再選択を通知できない。実装担当は公式資料・iOS 16.2下限・実SDK・既存コードを確認し、最小連携を本番非接続の別Bundle fixtureで先行確認してから採用する。公開`UITabBarControllerDelegate.tabBarController(_:didSelect:)`は候補だが、SwiftUI内部との接続を本書で採用済み・実証済みとはしない。
+- UIKit連携を選ぶ場合は対象window／tab controllerの一致、既存delegateへの通知転送と所有、接続の重複・再生成を確認する。Home／Calendarの切替と選択済み再タップを各1操作につき1回検出し、日付更新後に外側本文先頭へ復帰できることを隔離実機で確かめる。通知由来の既存プログラム遷移をユーザー再タップと混同しない。
+- Home本文全体／月カレンダー部分の日付スワイプは、横40pt以上かつ`absX >= 1.5 * absY`、1ジェスチャー1移動を満たす。縦スクロールを優先し、移動・取消後のclickで編集・開始・追加を発火させない。固定パネル・下部メニュー・編集中フォームを除外し、dock左右操作は日付へ伝播させない。
+- 月セルの0.5秒長押しは押した日を保持し、通常タップの日付選択から分ける。横スワイプ・縦移動・取消で待ち状態を解除し、月送り後に古い日のフォームを開かず、長押し完了後の指離しでも二重表示しない。選択日・既存計測を保持してキャンセルできるようにする。認識方式や移動許容量は実装担当が標準APIと既存ScrollViewで確認し、HTMLのpointer処理を強制しない。
+
+#### 検証・証拠境界と公式資料（2026-11-04）
+
+| 層 | 今回の確認対象 |
+|---|---|
+| Mac隔離ハーネス＋既存XCTest | 実区間の隣接／真の重複、連続5分、最小高と2pt間隔、単調性・時刻対応、日跨ぎ・元キー保持、日／月送り・月末clamp、短日付の年跨ぎ。実製品の純ロジックを使い、本番設定・Firestore・OS権限へ接続しない |
+| 別Bundleメモリfixtureの実機 | タブ切替／再タップ・外側先頭、Homeの外側／時間軸位置保持と空日往復、左右日／月送り、縦移動・長押し取消・誤clickなし、月セル同日フォームと取消、dock切替／tick／選択保持、両テーマ・狭幅・文字拡大・装飾読み上げ除外を確認する |
+| 製品の後続検証 | 必要な本体＋Widget＋DeviceActivityMonitor＋ActivityReportの署名build、レビュー、Security、実機確認後に通常アプリを同Bundleで更新し、既存予定保持を確認する。今回限定ローカルコミットまでとし、Push／PR／merge・本番データの自動操作は行わない |
+
+Runner／Simulator復旧試験は追加しない。既存HTML31群PASSと親IABの証拠は`.codex/eval/results/heading-timeline-preview-2026-11-04/parent-gate.md`、`navigation-preview-2026-11-04/parent-gate.md`、`private-row-icons-preview-2026-11-04/parent-gate.md`（後二者も同じresults配下）を再利用する。最新ライト表示・文字拡大・物理touch・SwiftUIの未確認範囲は製品検証へ引き継ぎ、プレビュー承認をPASSへ読み替えない。
+
+- [Apple onChange(of:perform:)](https://developer.apple.com/documentation/swiftui/view/onchange(of:perform:))：値が変わった際の処理であることをContext7の公式資料で確認。同値タップ検出をこの監視だけに委ねない。
+- [Apple UITabBarControllerDelegate didSelect](https://developer.apple.com/documentation/uikit/uitabbarcontrollerdelegate/tabbarcontroller(_:didselect:))：ユーザーが既選択のview controllerを再選択した場合も通知する公開契約を確認。SwiftUI `TabView`への接続・転送の成立は別途preflight対象とする。
+- [Apple DragGesture](https://developer.apple.com/documentation/swiftui/draggesture)／[長押し](https://developer.apple.com/documentation/swiftui/view/onlongpressgesture(minimumduration:maximumdistance:pressing:perform:))：距離・時間条件を指定できる標準APIを確認。最新資料の新しいoverloadを無条件に使わず、実装時にXcode 15.2のSDKとiOS 16.2で利用可能な宣言を確認する。ScrollViewとの競合解消を資料参照だけで実証済みにしない。
+- [Firebase Apple SDK release notes](https://firebase.google.com/support/release-notes/ios#version_1190_-_february_25_2025)で11.9.0のリリースを確認し、`project.yml`の`exactVersion: 11.9.0`を維持する。保存形式・公開API・認証・OS権限・費用・公開範囲を追加・変更しない。
+
+#### 2026-11-06承認済み実装仕様：Home・Calendar復帰の段階制御
+
+Calendar切替時の到達位置と切替／再タップの判定は、後掲の2026-11-09承認済み実装仕様を優先する。再タップ・Homeとその他の共通契約は維持する。
+
+ユーザーが`calendar-home-return-20261106&date=2026-11-06`の操作モックに「承認」と回答した。本追記を復帰動作・タブ所有境界の現行実装契約とし、10-8の先行記述にある即時復帰・Calendar外側先頭・SwiftUI TabViewそのもの維持を直接矛盾する範囲で上書きする。Homeは別tabからの切替・再タップとも今日＋外側先頭へ滑らかに戻り、Calendarは今月・今日選択＋今日セル（所属週）へ段階的に戻る。Homeに横月送りを加えず、左右日送りとその縦位置保持を維持する。承認済みUIの製品組込みと新smooth実機確認は後続工程であり、今回の設計同期では製品コード・端末・buildを変更しない。
+
+| 段階 | 承認済みの制御と到達条件 |
+|---|---|
+| Home復帰要求 | ユーザーの切替／再タップで今日へ戻し、外側先頭まで滑らかに縦スクロールする。承認済みHTMLは300ms。Calendarと共通の最新要求優先・取消・Reduce Motion制御を使う |
+| Calendar復帰要求 | ユーザーの切替／再タップから開始し、以前の復帰要求を失効させる。既存programmatic遷移を復帰要求と混同せず、その指定日を保持する |
+| 月表示を見せる | 別月で月カレンダーが画面外の場合、外側本文を旧月が見える位置へ滑らかに戻す（HTML300ms）。月送りが見える状態になってから次段へ進む。旧月が既に見えていればこの予備移動を省く。今月表示中は予備移動と月送りを省き、今日セルへ直接寄せる |
+| 今月への月送り | 旧月から今月へ1回だけ方向付き2D横送りを行う（HTML320ms）。過去月→今月は翌月送り方向、未来月→今月は前月送り方向。月差の符号で方向を選び、中間月を全件再生したり3D回転を加えたりしない |
+| 今日セルへの到達 | 今月・今日選択を反映し、対象セル／所属週のレイアウト成立後にその位置へ滑らかに寄せる（HTML300ms）。固定メニュー・dockの実高と安全領域を除いた可視範囲へ置き、外側先頭を最終targetとして再適用しない。center／nearestという内部方式より最終の可視状態を正とする |
+| 割込みと動き抑制 | 連打は最新要求だけを有効にする。各段の完了通知は要求・対象画面・新しい日付操作の有無を確認してから次段を実行する。画面変更・手動日付指定・矢印・スワイプ・手動スクロールで古い処理を失効させる。programmatic指定日をユーザー復帰と混同しない。Reduce Motionでは動きを抑え、Homeの今日＋先頭／Calendarの今月・今日選択・セル可視性という各最終状態を揃える |
+
+300／320／300msは承認済みHTMLの動きを照合する基準であり、fixed delayの経過だけを「月が見えた」「レイアウト完了」の証拠にしない。ネイティブでは実際のスクロール・アニメーション・対象レイアウトの成立を確認し、古い完了処理も失効させる。既存のローカル表示状態と取消手段で最小限に扱い、記録store・保存型・汎用ナビゲーション基盤・新依存を追加しない。月100pt・連続帯・既存スワイプ／矢印／長押し、元キー、計測・dock選択を保つ。HTMLのCSS`sticky`／`max-height`は短い画面高にプレビュー外枠を収めるためだけのもので、製品UIの寸法へ転用しない。
+
+所有方式：v14のSwiftUI TabView delegate interceptionは、実機のユーザー報告で「指定日ではなく今日へ戻りCalendar回数も増加する」回帰を確認した。固定v14の実Router／Binding／bridge＋UIKit／View doubleによるMac局所境界チェックでredを再現し、programmatic反響と物理選択の起源を識別できないことを確認した。実機での自動red再現とは区別する。v15の標準所有`UITabBarController`＋安定した`UIHostingController`＋既存`TabRouter`を、製品へ組み込む最小実装候補として採用する。既存の5つのnativeタブ・各`NavigationStack`・`homePath`・共有HomeVM・通知ルートを維持するための内部所有境界の変更であり、タブ数・見た目・保存型・外部API・権限は変えない。各hostを安定して所有し、tickや復帰要求ごとに画面・ViewModel・ナビ状態を作り直さない。旧「TabViewそのもの維持」より、この構成・状態を保つ目的と明示した所有方式を優先する。製品組込み完了とは記載しない。
+
+v15の隔離実機ではHome／Calendarのphysical switch・retap各+1、programmatic別tab／同tab連続指定日保持→retap+1がユーザー報告PASS。根拠は`.codex/eval/results/navigation-programmatic-regression-2026-11-06/test_report.md`と`progress.md`のv15報告。HTML38群・親720／1100px高の代表操作PASS・ユーザー承認は`.codex/eval/results/calendar-home-return-preview-2026-11-06/report.md`と同配下`short-height-followup/report.md`を参照する。ブラウザ実設定でのReduce Motionは未確認。旧v14のFAILとv15の対照結果を保持し、HTML承認を製品・物理touch・OS・新smooth実機のPASSにしない。
+
+後続の製品・隔離fixture検証では、今月／過去・未来月／大きな月差、本文下部から「月を見せる→月送り→今日セル」の順序、Homeの今日＋先頭、dockあり／なし・狭幅・文字拡大での最終可視性、手動スクロールを含む取消、Reduce Motion時の同じ到達状態を確認する。v15で未確認の候補OFF／ON、rapidな物理操作とprogrammatic遷移の混在、AX、hostのNavigationStack／homePath／入力・共有VM状態保持、新smooth実機を重点にし、成功済みの同条件だけを繰り返さない。実装・必要build・レビュー・Security等の品質ゲートは既存手順に従い、設計同期だけで完了にしない。
+
+公式資料の参照（2026-11-06）：[Apple ScrollViewReader](https://developer.apple.com/documentation/swiftui/scrollviewreader)と[scrollTo(_:anchor:)](https://developer.apple.com/documentation/swiftui/scrollviewproxy/scrollto(_:anchor:))で識別子・anchorによるスクロール指定を確認した。ネイティブ採用時はiOS 16.2／SDK 17.2で使える宣言と既存Viewの所有を照合する。最終セルの可視性、段階の完了検出・取消、[accessibilityReduceMotion](https://developer.apple.com/documentation/swiftui/environmentvalues/accessibilityreducemotion)に応じた動きの抑制は別途検証対象とし、API参照だけで成立済みとしない。
+
+#### 2026-11-09承認済み実装仕様：物理選択の種別とCalendar復帰モード
+
+完成プランへの`PLEASE IMPLEMENT`承認により、今回範囲は新モック作成・承認を省略して設計→実装→fixture実機へ進む。11-06の「Calendar切替・再タップとも今日週」を次の実装契約で上書きし、先行節は履歴として保持する。運用規則・保存型・外部APIは変更しない。
+
+- 物理タップ直前の選択タブを保持して切替／同じタブの再タップを分類し、復帰要求に種別を渡す。native選択後に更新済みのselectedTabだけを比較して、切替まで再タップと判定しない。programmatic指定日は従来どおり保持し、物理復帰要求を発行しない。
+- 別タブ→Calendarは今月・今日選択＋画面先頭（月見出しから）のモードとする。Calendar→Calendar再タップは今月・今日選択＋今日所属週への滑らかな移動のモードとする。Homeの切替／再タップは今日＋外側先頭を維持する。
+- 既存の月表示を見せる処理、方向付き2D月送り、旧月表示の解放と新月表示への切替、v19幅修正を維持する。Calendar切替先頭モードでは最終の今日週への寄せを実行せず、月見出しからの先頭表示で完了する。再タップ時だけ従来の今日週への寄せを行う。returnに3D回転を追加しない。
+- 復帰種別を待機中に新しい選択状態から読み直さず、要求の最新優先・画面／手動日付／矢印／スワイプ／手動scrollによる取消を維持する。古い完了処理で新しい選択や到達位置を上書きしない。Reduce Motionでは動きを抑え、各モードの最終状態を揃える。dock・計測・元キー・既存ナビ状態、100pt週高・連続帯を保持する。
+
+v19は生成・署名・USB導入済み。ユーザーの「問題はなかった」は、v19／PASS25表示→初回Calendar1回→重なりなし・今日週可視・Calendar回数+1の依頼範囲に対するユーザー報告PASSとする。自動画像／寸法測定・全経路PASSには拡張しない。通常製品MainTabは未採用であり、今回の復帰モード分離も実機未検証である。
+
+後続では実際の物理切替／再タップとprogrammatic指定日の対照、両Calendarモードの到達位置、別月の方向・新旧表示の解放・v19幅保持、取消／最新優先／Reduce Motion／dock計測保持を変更範囲に応じて検証する。fixture実機で問題がなければ既存の品質確認→通常アプリ更新→今回限定ローカルコミットへ進み、既存の未検証範囲は区別して記録する。新仕様の判断・再承認待ちはない。
+
+#### 2026-11-09最新承認契約：物理切替は保持・同tab再タップだけ復帰
+
+ユーザーが「再タップ時にカレンダーが別の月を表示していたら今月に戻して欲しい。あとはOK。プラン不要」と承認した。直前の状態保持プランへこの条件を反映し、本節を同日の先行切替先頭モード／再タップ今日週、および11-06の切替時復帰／Home今日復帰より優先する。今回も新モックなしで設計同期→実装→fixture実機→問題なし後の既存品質工程へ進む。
+
+- 物理タップ直前の選択タブを使い、別tabへの切替と同tabの再タップを区別する。別tab切替ではHome／Calendarの自動復帰要求を発行しない。切替による表示日・表示月・選択日・外側／時間軸scrollの初期化や、`onAppear`を契機にした自動今日／先頭復帰を行わない。安定した5つのhosts・既存ViewModel／NavigationStackの状態所有を維持する。
+- Home再タップは現在の表示日を保ち、外側先頭への滑らかな移動だけを要求する。`showToday`や今日の日付代入をこの経路から呼ばない。
+- Calendar再タップは、要求時に表示中の月が今月なら選択日を維持し、月送りなしで月見出し先頭へ滑らかに戻す。別月なら今月へ戻し、その条件だけ従来どおり今日を選択する。既存の方向付き2D月送り・旧表示解放・v19幅修正を保ち、月見出し先頭で完了して今日週へ寄せない。
+- programmaticな指定日遷移は物理タップと分離し、指定日を保持する。矢印／スワイプ／手動scroll・画面変更で古い復帰を取り消し、最新要求優先と旧完了処理の失効を維持する。再表示時に古い今日週targetや以前の復帰モードを再適用しない。再タップによる日付変更はCalendar別月再タップの明示条件に限る。
+- 保持はアプリ稼働中を対象とし、表示位置や日付の永続保存を追加しない。cold startは既存初期値のままとする。Reduce Motion時は動きを抑えて保持／各先頭到達という同じ最終状態を満たし、dock・計測・元キー・安定hosts・既存ナビ状態を保つ。保存型・外部API・権限・タブ数は変更しない。
+
+v20導入後の「Home→Calendarが今日週へ勝手に移動」はユーザー報告FAIL。新モードの原因は未確定であり、同tab判定や非同期復帰など特定原因を実証なしに断定しない。最新仕様により切替復帰を除き、実装とfixtureで切替／再タップの信頼性を確認する。v19幅修正の限定ユーザー報告PASSは保持し、v20成功・最新仕様の実機PASSには転用しない。
+
+後続の変更範囲では、非今日のHomeと選択日／表示月を変えたCalendarを下へスクロールして相互切替した際の保持、Home再タップ後の日付不変、Calendar今月再タップの選択日不変＋先頭、別月再タップの今月今日＋先頭を確認する。programmatic別／同tab指定日・連続操作・取消・Reduce Motion・dock計測保持も必要な範囲で対照する。通常製品MainTabの採用と新動作実機は未確認であり、fixtureに問題がなければ承認済みの品質確認／通常アプリ更新／今回限定ローカルコミットへ進む。仕様の未確定・再承認待ちはない。
+
+#### 2026-11-09追加承認契約：Home日送りの本文スライド
+
+ユーザーがv21の本文日送り・dock左右切替・タブ往復後の選択／tick保持を「問題なかった」と確認したうえで、本文の日付スワイプを固定パネル同様の画面外から入る横スライドへ変更依頼した。モック修正不要・プラン不要は明示済み。本節はHome日送りの表示だけを更新し、直前の最新タブ契約を維持する。
+
+- Home本文の表示領域で、左スワイプ時は現在の本文を左外へ、翌日の本文を右外から入れる。右スワイプ時は現在の本文を右外へ、前日の本文を左外から入れる。同じ閲覧領域の幅に対応して横移動させ、本文だけの小さな差替えや日付文字だけの切替にしない。固定計測パネル・下部メニューをこの移動対象へ含めず静止させる。
+- 既存の日移動・日付抽出・occurrence／Recordの元キーを使い、横40pt以上かつ`absX >= 1.5 * absY`、縦スクロール優先、1操作1日を維持する。矢印の既存処理へ新スライドを強制しない。dock起点の左右操作を本文日送りへ伝播させず、ドラッグ後の編集・開始等の誤クリック抑止を維持する。
+- 移動前後の外側本文と内側時間軸の縦位置を保持する。新旧本文の内容高が違う日や空日を挟んでも既存の位置保持を壊さない。計測・選択・tick・共有VMを表示切替のために作り直さず、旧本文と新本文の描画を記録状態の複製と扱わない。遷移中の旧表示から編集・開始を二重発火させない。
+- 途中の再操作・タブ切替・route遷移で古い表示移動と完了処理を失効させる。旧処理が新しい表示日・scroll・選択へ書き戻さず、不要な旧表示を残さない。Reduce Motionでは動きを抑え、同じ日付・縦位置・計測状態を満たす。具体的な表示方式は既存構成で最小限に扱い、汎用ページ送り基盤や保存型・外部APIを追加しない。
+
+別tabからHome／Calendarへの物理切替は前回date／月／選択／外側・時間軸位置を保持し復帰要求なし、Home再タップは日付維持で先頭、Calendar再タップは今月なら選択日維持・別月なら今月今日選択で月見出し先頭という最新タブ仕様は変更しない。stableな5hostsと既存ナビ状態の所有も維持する。
+
+v21の確認済み範囲は上記の既存操作に対するユーザー報告PASSであり、新しい本文スライドの実機PASSではない。後続fixtureでは左右の画面外出入り、固定領域の静止、非先頭位置・内側時間軸・空日往復の保持、1操作1日、途中再操作／タブ／routeによる旧移動失効、Reduce Motion、dock選択／tick／計測保持を変更範囲に応じて確認する。今回の文書同期では実装・fixture・端末を変更しない。仕様の未確定・再承認待ちはない。
+
+## 11. 私用予定の繰返し・元発生日識別（2026-11-10承認済み実装契約）
+
+FR-26の同日追加仕様と基本設計の繰返し節を正とし、9節の単発専用・常に全体編集という契約だけを上書きする。時間予定の`RepeatType`／`EditScope`／`scheduleExceptions`は変更しない。私用専用のrule・scope・occurrenceと純粋導出を既存層へ追加し、汎用反復基盤・別store・新collection・transactionを導入しない。
+
+### 11-1. 既存1文書への任意map追加
+
+既存`PrivateEvent`のid/title/date/endDate/colorHex/memo/createdAt/updatedAtを維持し、`privateRecurrence: PrivateEventRecurrence?`だけを追加する。保存先は`users/{uid}/privateEvents/{seriesID}`のまま。欠落／nullは旧単発としてdecodeする。新mapを読んだ後の通常更新で落とさず、繰返しなしへ変更しても保持対象の個別例外・未来履歴があればonceのruleとmapで保持する。解除できるmapをnilにして保存する場合はupdateDataの省略にせず`privateRecurrence: NSNull()`を明示する。時刻・Record・通知・OS権限のフィールドは持たない。
+
+| map内の項目 | 型・意味・検証 |
+|---|---|
+| `rule.frequency` | 私用専用のonce／daily／weekly／monthly／yearly。初期once。未知の値は検証失敗とし、単発へ無言で丸めない |
+| `rule.weekdays` | weekly時は1個以上の重複を除いた曜日。候補はFoundationの1=日〜7=土で検証済み。既存Weekday表示とは明示変換し、共有enumのraw値を変更しない |
+| `rule.until` | 任意の厳密なyyyy-MM-dd。共通生成回の実開始日の包含上限。期間末尾・元日境界・個別編集日の上限として流用しない |
+| `originAnchor` | 最初の共通anchorの暦日。共通開始日を変更する前に固定し、以後は元日座標として保持する。mapのない旧文書を開いただけでは書き込まない |
+| `future[]` | `from`（元日・包含開始境界）、`template`（共通の予定名・周期anchor・包含日数・色・メモ・rule）、`shiftDays`（明示共通移動の暦日差）。境界は厳密な日付の昇順・一意。次のfromまでの半開範囲で適用区間を1つに定める |
+| `exceptions[]` | `originalStart`、明示変更項目だけの`change`、`deleted`。元日はシリーズ内で一意。変更可能項目はstart／span／title／color／memoで、今回だけの周期変更は許可しない。削除印は元日にだけ適用する |
+| `deletedFrom` | 任意の元日。以降削除の包含cutoff。周期・共通日付・個別日付を変えても境界を動かさない |
+
+`change`の欠落項目は継承を意味し、明示クリアと区別する。候補どおりmemoの空文字は明示クリア、共通ruleの`clearUntil`は終了なしへ戻す操作とする。保存済みのroot memo/endDateを解除する場合は既存の明示null契約を維持する。title長・memo長・RGB・日付・span>=1・曜日・周期・境界・例外元日の一意性を検証し、不正mapをnilに落として履歴を失う更新を行わない。
+
+### 11-2. 元日と実表示日の分離・範囲展開
+
+`PrivateEventOccurrence`は少なくともseriesID、originalStartDate、実開始／終了、解決済み表示値を持ち、表示IDをseriesID＋元日とする。保存doc IDはseriesIDであり、描画用`PrivateEvent`への投影IDをそのままupdate/deleteへ渡さない。内部の列挙にrank／selectを使っても、ordinalを例外・境界・削除cutoff・公開する回IDへ保存しない。
+
+- 元日から該当する共通区間を1つ選ぶ。deletedFromの対象、またはその元日の削除印なら非表示。それ以外は共通区間のshiftDaysを暦日で適用し、実開始候補と共通周期を解決する。個別changeがあれば明示項目だけを重ねる。
+- 通常生成回は実開始<=untilで判定する。個別編集例外は共通周期・untilで消さず、元日に周期がなくても独立解決して実期間が表示範囲と交差する場合に表示する。明示した個別startは共通shiftより優先し、titleだけの個別回は共通shiftに従う。元日cutoffと削除印は例外にも優先する。
+- 表示範囲と包含期間lookbackを各共通区間の元日境界・shift・untilへ対応させ、周期に合う次の開始日へ直接進む。元日索引で通常回と保存例外の重複を避け、例外は別途実期間の交差を判定する。日別・週別の各表示範囲で、1文書の生成候補検査または解決済み回が256件を超えた場合、その文書の展開を中断して上限超過の状態を返す。他文書の表示と保存済み履歴は維持する。週帯は表示用3段への配置と日別の超過数だけを求める。
+- 新規作成や共通設定の変更時は、変更された共通区間の先頭から最大263候補を確認し、257候補が月曜始まりの同じ暦週に交差した場合に限り、期間・周期・繰返し終了日の調整を促して入力を保持する。全期間の最大値を求める検査ではなく、表示時にも各範囲の上限を適用する。長い単発・疎な周期・早い終了日を期間長だけで拒否しない。この判定は保存時の入力確認であり、既存文書の読取と削除には適用しない。
+- 表示結果には通常回と上限超過シリーズを分けて返す。Calendar月側では週ごとの超過をシリーズIDで集約し、100ptの週行と長押し認識の枠外に出す。日別は展開を介さずシリーズを列挙する管理入口も持つ。管理時の共通設定とownerは開いた文書から固定し、同じ編集フォームをシリーズ全体専用で開く。モデルもこの管理コンテキストでは回単位の編集・削除を拒否する。
+- 日付は厳密なGregorianのyyyy-MM-dd暦日として扱い、保存に時刻を追加しない。rank／selectや400年cycleの採用自体は必須ではなく、可視範囲だけの日単位Calendar照合で同じ元日・skip・境界契約を満たす最小方式を優先できる。Calendar.dateの月末丸めや秒数による日差へ置き換えない。DatePickerとの変換は端末表示日を1日ずらさないことを確認する。
+- Home日別、Calendar日別、月の週帯は共通導出を使う。期間途中に選択された日でもseriesID＋元日のcontextをEditorへ渡す。日次の複数日期間や、未来回を過去へ移動して同一表示日になった回は異なる元日IDで両方残し、既存の段割り・3段＋N・100pt週高へ渡す。
+
+### 11-3. 3範囲・明示変更項目だけの適用
+
+フォームを開いた時点の実回を比較元として保持し、差分を`PrivateEventChange`へ作る。開始日・期間日数・予定名・色・メモ・frequency・曜日・untilと明示解除を区別する。途中日の表示値や、個別上書きの表示値を無条件に共通値へ書き戻さない。
+
+| 操作 | 1文書候補への変更 |
+|---|---|
+| 今回だけ編集 | 元日をキーに既存changeへ明示項目をmerge。欠落項目は新共通値を継承。周期項目の変更は範囲不正として書き込まず入力保持 |
+| 以降すべて編集 | 開いた元日をfromとする境界を追加／使用し、その日以降の共通区間へ明示項目だけを適用する。既存境界の日付と例外配列を保持する |
+| すべて編集 | 最初の元日から全共通区間へ明示項目だけを適用する。個別change・削除印・未来境界・deletedFromを保持し、n回目への付替えをしない |
+| 今回だけ削除 | 当該元日にdeleted=trueの例外を置く。他の元日を消さない |
+| 以降すべて削除 | deletedFromを当該元日との早い方にする。個別履歴は保持し、その元日以降の回を実表示日に関係なく抑止する |
+| すべて削除 | 元seriesの1文書を削除する。確認でシリーズ全体が対象と明示する |
+
+共通開始日の明示変更だけ、開いた実回の開始日から新入力までの暦日差を共通anchor／対象区間shiftDaysへ適用する。allの共通anchorを実回の日付で置換しない。frequency／曜日の明示変更と、futureの明示開始日変更だけ必要な位相を再計算する。項目だけのfuture境界追加は従来の生成位相を引き継ぐ。個別値を優先している回では、共通変更後もその明示値を保持する。
+
+必須例：日次元11/4削除→毎週日曜へall変更しても11/8等を削除しない。元11/4を12/10へ動かした例外は新周期に元日がなくても残す。元11/10の未来境界をall周期変更で移動しない。11/15実回→11/16のall日付変更はroot 11/1→11/2。元11/10回を11/1へfuture移動しても元11/1回と別ID。月31日周期外の元2/4個別回から色だけfuture変更しても次の生成は3/31であり3/4を作らない。
+
+### 11-4. 1文書の保存・offline/LWW・owner
+
+- 純粋操作で元文書から保存候補を完成・検証してから、既存privateCRUDでrootとprivateRecurrenceを1回のsetData／updateDataに含める。all削除は1回のdelete。新collection・子collection・ルール変更・全件移行・transaction・新しい競合分離保証は追加しない。既存の存在確認、createdAt保持／updatedAt更新、offline cache・書込みqueue・再同期・LWWを維持する。
+- 原子的な1文書書込みと、読取り後に別端末が編集する競合の分離を区別する。LWWによる上書きが起こり得る従来契約を、transaction相当のmerge保証と説明しない。同期注入の「成功後メモリ反映」を実DB／ネットワークで測定済みと扱わない。
+- フォームinitでopenedOwnerIDとseriesID／元日を保持する。保存・削除開始時に現在ownerと照合し、別series contextも拒否する。参照パスはopenedOwnerIDで固定する。getDocument／書込み／注入の各await後、次の送信・成功表示・メモリ変更前にownerを再照合し、新ownerへ対象を付け替えない。送信済み旧owner書込みの取消・未commitを保証せず、新ownerの配列へ混ぜないことと区別する。
+- メモリfixtureは既存privateEventWrite注入を使い、保存候補を1回の注入成功とowner照合後に配列へ反映する。失敗時は配列・元文書・入力を保持する。DB接続／OS処理を有効にするためにmemory guardを外さない。
+- Firestoreの文書容量上限等に到達した場合は明示失敗とし、周期・曜日・終了指定・入力・個別例外・未来履歴を保持する。古い履歴を削って再試行しない。Foundation JSONサイズだけでFirestore wireの容量境界を実証したとは扱わず、Firestore Encoder後の保持・サイズ・エラー経路を後続確認する。新しい任意の容量制限・課金サービスを導入しない。
+- 戻した終了指定・memo・endDate・解除可能なprivateRecurrenceは欠落と明示解除を区別して保存し、読戻しで確認する。旧decodeは任意mapの欠落／nullを受理するが、mapが存在して不正な場合はlegacy単発へfallbackしない。既存listenerの`compactMap { try? ... }`によるdecode失敗を正常な単発互換として扱わず、検証失敗と文書不変を区別する。異常周期・重複境界・不正元日を無言で単発化／履歴切捨てする更新を拒否する。
+
+### 11-5. 接点と検証境界
+
+| 接点 | 必要な変更／維持 |
+|---|---|
+| PrivateEventと私用専用型／純粋導出 | optional map、rule／scope／change／occurrence、安定元日キー、厳密暦日、範囲展開。時間予定共有型を拡張しない |
+| FirestoreService | source文書配列と描画回を分離し、Home／Calendar／週帯の範囲導出・1doc更新・owner固定・メモリ注入を接続する |
+| 私用form VM／Sheet／Editor | 開いた実回との明示差分、3scope、元日context、指定終了日の意味、取消／失敗保持、編集中owner固定を実装する |
+| Home／Calendar VM・CalendarEntry・PrivateEventCard／Row | source contextで編集し、投影idをCRUDへ渡さない。既存日送り／最新タブ保持／固定dock・計測を維持する |
+| PrivateEventWeekLayout | 解決済み回を一意IDで投影し、期間・重複回・3段＋N・日付選択を維持する |
+
+事前確認は`.codex/eval/results/private-recurrence-date-identity-feasibility-2026-11-10/report.md`・`result.json`・`Core.swift`・`Prototype.swift`。候補のcompile／run終了0、23ケース・73assertを確認した。前ordinal候補は不採用で、旧19ケース55assertや途中22ケースを新結果へ合算しない。製品入力／旧証拠は不変。実装への取り込み・iOS SDK型検査・Firebase encode／wire・DB認可・remote原子性・offline queue／LWW・UIを確認した結果ではない。
+
+後続では、旧文書decode／新map roundtrip／明示null、4周期・曜日複数・月31日／年2/29skip・開始日包含until・期間跨ぎ、元日例外保持・孤立例外・重複表示・3範囲・dirty fields・clear、遠い表示範囲のbounded展開、保存／容量失敗と再試行・別series拒否・owner切替前／await中を製品sourceとtracked testで確認する。固定Firebase 11.9.0のFirestore Encoder／Decoderを隔離fixtureで実際に通し、旧文書・新map・明示nullの読戻しを確認する。memory早期returnやFoundation Codableだけではこのcodecの証拠としない。本番非接続・メモリ注入のfixtureで、フォーム→日別／月帯→期間途中編集→範囲選択／取消・入力保持・owner切替を確認する。DB通信やoffline再同期の実測がない範囲は未検証として残し、fixture PASSへ読み替えない。
+
+safearea黒帯とCalendarマスからの縦scroll不具合は別debuggerのsource修正済み・fixture実機待ちであり、今回の繰返しの成立証拠には含めない。既存の通常アプリ受入回答「それ以外問題ない」や旧build／review／Securityも、新しい2不具合・新機能のPASSへ拡張しない。旧FR-26最終コミットは未実施。新たな仕様未解決・再承認待ちはない。
