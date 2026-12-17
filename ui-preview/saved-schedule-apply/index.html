@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <meta name="color-scheme" content="light dark">
+  <title>TimeManager｜保存スケジュール</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="style.css">
+  <script defer src="model.js"></script>
+  <script defer src="app.js"></script>
+</head>
+<body>
+  <div id="app" class="app">
+    <div id="banner" class="banner-wrap" hidden>
+      <div class="banner">
+        <span class="banner-icon" aria-hidden="true"></span>
+        <div class="banner-copy">
+          <strong id="banner-title"></strong>
+          <span id="banner-detail"></span>
+        </div>
+        <div id="banner-actions" class="banner-actions"></div>
+      </div>
+    </div>
+    <span id="announcement" class="sr-only" role="status" aria-atomic="true"></span>
+    <main id="screen" class="screen" aria-labelledby="page-title"></main>
+    <nav id="tabs" class="tabs" aria-label="メインナビゲーション"></nav>
+    <div id="overlay" class="overlay" hidden>
+      <section id="sheet" class="sheet" role="dialog" aria-modal="true" aria-labelledby="sheet-title">
+        <div class="sheet-grip" aria-hidden="true"></div>
+        <header id="sheet-header" class="sheet-header"></header>
+        <div id="sheet-content" class="sheet-content"></div>
+        <div id="sheet-footer" class="sheet-footer" hidden></div>
+      </section>
+    </div>
+    <noscript>操作プレビューを開くにはJavaScriptを有効にしてください。</noscript>
+  </div>
+  <aside class="preview-tools" aria-label="プレビュー専用">
+    <details id="controls">
+      <summary>プレビュー専用 · 確認条件</summary>
+      <div id="control-content" class="preview-panel"></div>
+    </details>
+  </aside>
+</body>
+</html>
