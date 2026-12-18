@@ -11,6 +11,12 @@
   <script defer src="app.js"></script>
 </head>
 <body>
+  <aside class="preview-tools" aria-label="プレビュー専用">
+    <details id="controls">
+      <summary>プレビュー専用 · 確認条件</summary>
+      <div id="control-content" class="preview-panel"></div>
+    </details>
+  </aside>
   <div id="app" class="app">
     <div id="banner" class="banner-wrap" hidden>
       <div class="banner">
@@ -35,11 +41,5 @@
     </div>
     <noscript>操作プレビューを開くにはJavaScriptを有効にしてください。</noscript>
   </div>
-  <aside class="preview-tools" aria-label="プレビュー専用">
-    <details id="controls">
-      <summary>プレビュー専用 · 確認条件</summary>
-      <div id="control-content" class="preview-panel"></div>
-    </details>
-  </aside>
 </body>
 </html>

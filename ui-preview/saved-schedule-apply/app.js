@@ -35,14 +35,16 @@ function attempt(action,verb,success){
 }
 function sheet(id,title,body,footer=''){
   const changed=state.modal!==id;
-  if(!state.modal){
-    state.opener=document.activeElement;
-    window.scrollTo({top:0,behavior:'instant'});
-  }
+  if(!state.modal)state.opener=document.activeElement;
+  $('controls').open=false;
   state.modal=id;$('overlay').hidden=false;$('screen').inert=true;$('tabs').inert=true;$('controls').inert=true;
   $('sheet-header').innerHTML=`<h2 id="sheet-title" tabindex="-1">${esc(title)}</h2>${btn('cancel','閉じる','text-button')}`;
   $('sheet-content').innerHTML=body;$('sheet-footer').innerHTML=footer;$('sheet-footer').hidden=!footer;
-  if(changed){$('sheet-content').scrollTop=0;$('sheet-title').focus({preventScroll:true});}
+  if(changed){
+    $('sheet-content').scrollTop=0;
+    $('sheet-title').focus({preventScroll:true});
+    window.scrollTo({top:0,behavior:'instant'});
+  }
 }
 function closeSheet(){
   clearTimeout(state.candidateTimer);
@@ -74,6 +76,7 @@ function previewControls(){
   $('control-content').innerHTML=`<p class="hint">操作用の日付は12月9日（水）08:00です。再読み込みで予定・カテゴリ・確認条件をすべて初期状態に戻せます。</p>
     <label class="field">保存候補の取得状態<select id="candidate-case">${options}</select></label>
     <p class="hint">状態を選んでからアプリ枠に戻り、保存スケジュールの候補を開いてください。</p>
+    ${btn('return-to-app','アプリ枠へ戻る','text-button')}
     ${btn('fail',`次の保存・適用などを失敗させる　${state.fail?'オン':'オフ'}`,'secondary','aria-pressed="'+state.fail+'"')}${btn('legacy','旧「平日のみ」を開く')}`;
 }
 function screen(addedIds=[]){
@@ -300,6 +303,7 @@ document.addEventListener('click',event=>{
     case 'delete':sheet('delete','「家族と昼食」を削除しますか？',note(dateText(state.day)+'のプライベートの予定です。'),btn('cancel','キャンセル')+btn('confirm-delete','削除','danger'));break;
     case 'confirm-delete':deleteLunch();break;
     case 'pref':changePreference();break;
+    case 'return-to-app':$('controls').open=false;$('page-title').focus({preventScroll:true});break;
     case 'fail':state.fail=!state.fail;previewControls();$('control-content').querySelector('[data-action="fail"]').focus();break;
   }
 });

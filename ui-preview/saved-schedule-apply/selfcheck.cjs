@@ -92,6 +92,18 @@ scenario('旧曜日は閲覧・取消で保持し、保存時だけ正規化す�
   click('legacy');click('save-rule');assert(!model.legacyRule().weekdays.includes(6));
   click('legacy');assert(!visibleText().includes('保存済みの設定に土曜'));
 });
+scenario('画面先頭の確認条件からアプリへ戻っても選んだ取得状態を保持する',({click,set,get,visibleText})=>{
+  const controls=get('#controls');
+  assert.equal(get('body').firstElementChild,get('.preview-tools'));
+  get('summary').click();
+  assert.equal(controls.open,true);
+  set('#candidate-case','error');
+  click('return-to-app');
+  assert.equal(controls.open,false);
+  assert.equal(get('#candidate-case').value,'error');
+  click('menu');click('choose');
+  assert.match(visibleText(),/読み込めませんでした/);
+});
 scenario('候補の読込中・確定0件・通常を区別する',({click,set,w,visibleText})=>{
   click('tab','[data-tab="設定"]');
   for(const [status,expected] of [['loading',/読み込み中/],['empty',/保存スケジュールがありません/],['ready',/午前の学習/]]){
