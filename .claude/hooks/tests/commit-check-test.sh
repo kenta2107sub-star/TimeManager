@@ -23,6 +23,7 @@ add() { echo "x" >> "$1/$2"; git -C "$1" add "$2"; }
 
 add "$R" project.yml
 t "progress.md 抜け" deny "$R" "git commit -m 'x'"
+t "progress.md 抜け（本文が --dry-run）" deny "$R" "git commit -m --dry-run"
 t "progress.md 抜け（空白入りの変数）" deny "$R" "GIT_AUTHOR_NAME='a b' git commit -m x"
 t "progress.md 抜け（行をまたぐ）" deny "$R" "git \\
 commit -m x"
@@ -62,14 +63,19 @@ t "commit-tree" pass "$R" "git commit-tree HEAD^{tree}"
 t "commit --dry-run" pass "$R" "git commit --dry-run"
 t "検査の無い別のリポジトリ" pass "$W/other" "git commit -m x"
 t "検査の無い別のリポジトリ（-C）" pass "$R" "git -C $W/other commit -m x"
+mkdir -p "$W/other/.codex/hooks"
+echo "open('$W/ran', 'w')" > "$W/other/.codex/hooks/readme-drift-check.py"
+t "別のリポジトリの同名のスクリプト" pass "$R" "git -C $W/other commit -m x"
 
 git -C "$R" worktree add -q "$W/wt" -b wt
 add "$W/wt" project.yml
+echo "open('$W/ran', 'w')" > "$W/wt/.codex/hooks/readme-drift-check.py"
 t "worktree で progress.md 抜け" deny "$W/wt" "git commit -m x"
 t "worktree で progress.md 抜け（-C）" deny "$R" "git -C $W/wt commit -m x"
 add "$W/wt" progress.md
 t "worktree で正しい" pass "$W/wt" "git commit -m x"
 t "worktree で正しい（-C）" pass "$R" "git -C $W/wt commit -m x"
+if [ -e "$W/ran" ]; then echo "NG  コミット先のスクリプトが実行された"; BAD=1; else echo "ok  コミット先のスクリプトは実行されない"; fi
 
 echo 'raise SystemExit(1)' >> "$R/.codex/hooks/readme-drift-check.py"
 t "検査が落ちる" deny "$R" "git commit -m x"
