@@ -2,9 +2,7 @@ import Foundation
 
 enum ScheduleTiming {
     static func dateKey(_ date: Date, calendar: Calendar = .current) -> String {
-        let formatter = Date.mockDateFormatter.copy() as! DateFormatter
-        formatter.timeZone = calendar.timeZone
-        return formatter.string(from: date)
+        date.dateKey(in: calendar.timeZone)
     }
     static func minutes(_ value: String) -> Int? {
         let bytes = Array(value.utf8)

@@ -99,10 +99,6 @@ final class GardenViewModel: ObservableObject {
     private let firestoreService: FirestoreService
     private var cancellables = Set<AnyCancellable>()
 
-    /// ストリーク遡及の安全上限日数（データ不整合等による無限ループを防ぐための保険。実用上は
-    /// 到達しない）
-    private static let streakLookbackLimitDays = 3650
-
     init(firestoreService: FirestoreService = .shared) {
         self.firestoreService = firestoreService
         hasExcuseRecords = firestoreService.records.contains { $0.reason != nil }
@@ -114,6 +110,12 @@ final class GardenViewModel: ObservableObject {
             .sink { [weak self] _ in
                 self?.recalculate()
             }
+            .store(in: &cancellables)
+
+        // 日付の変化と、遅れ時間の計算方法の昇格はFirestoreの値を変えないため、別に受け取る
+        NotificationCenter.default.publisher(for: .timeManagerDataRefreshed)
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] _ in self?.recalculate() }
             .store(in: &cancellables)
 
         // FR-10 Step8・ERR-07（2026-07-30追加）：loadError自体はrecalculate()の対象外だが、
@@ -338,40 +340,20 @@ final class GardenViewModel: ObservableObject {
     /// `bestStreak`（全履歴を通じての最大値。Step5）を1回の走査で同時に算出する。
     /// 該当する約束の時間が0件の日は判定から除外し、連続記録を継続扱いとする（リセットしない。Step3）
     private func calculateStreaks(calendar: Calendar) -> (current: Int, best: Int) {
-        var current = 0
-        var best = 0
-        var running = 0
-        // 直近から連続している間だけtrue。一度でも途切れたらfalseにしてcurrentの更新を止め、
-        // 以降はbest（過去の最大値）の探索だけを続ける
-        var isStillCounting = true
-
-        guard var day = calendar.date(byAdding: .day, value: -1, to: calendar.startOfDay(for: Date())) else {
-            return (0, 0)
-        }
-
+        let records = Dictionary(firestoreService.records.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
         let schedulesOnDay = firestoreService.scheduleLookup(calendar: calendar)
-        for _ in 0..<Self.streakLookbackLimitDays {
+        return StreakCalculator.calculate(
+            today: Date(), calendar: calendar,
+            earliestRecordedDay: firestoreService.records.filter { $0.status == .done }.map(\.date).min()
+        ) { day in
             let protectedSchedules = schedulesOnDay(day).filter { $0.isProtectedTime }
-            if !protectedSchedules.isEmpty {
-                let dateKey = day.dateKey
-                let achieved = protectedSchedules.allSatisfy { schedule in
-                    firestoreService.record(scheduleId: schedule.id, date: dateKey)?
-                        .delayMinutes(scheduleStartTime: schedule.startTime, scheduleEndTime: schedule.endTime, calendar: calendar, on: day) == 0
-                }
-                if achieved {
-                    running += 1
-                    best = max(best, running)
-                    if isStillCounting { current = running }
-                } else {
-                    running = 0
-                    isStillCounting = false
-                }
+            guard !protectedSchedules.isEmpty else { return nil }
+            let dateKey = ScheduleTiming.dateKey(day, calendar: calendar)
+            return protectedSchedules.allSatisfy { schedule in
+                records["\(schedule.id)_\(dateKey)"]?
+                    .delayMinutes(scheduleStartTime: schedule.startTime, scheduleEndTime: schedule.endTime, calendar: calendar, on: day) == 0
             }
-            guard let previousDay = calendar.date(byAdding: .day, value: -1, to: day) else { break }
-            day = previousDay
         }
-
-        return (current, best)
     }
 
     /// FR-19共通ルール#2：端末のタイムゾーン・ローカルカレンダーを基準とする（固定タイムゾーンにしない）

@@ -38,6 +38,23 @@ enum WidgetRecordSyncService {
         )
     }
 
+    /// まだ記録一覧に届いていないウィジェット・Live Activityの操作を、記録に重ねる。
+    /// 完了済みの予定に理由を聞いたり、未実施としてロックの上限を減らしたりしないために使う。
+    static func overlay(records: [Record], pending: [WidgetPendingRecord]) -> [Record] {
+        guard !pending.isEmpty else { return records }
+        var result = records
+        for item in pending {
+            let index = result.firstIndex { $0.scheduleId == item.scheduleId && $0.date == item.dateKey }
+            var record = index.map { result[$0] }
+                ?? Record(scheduleId: item.scheduleId, date: item.dateKey, status: .notStarted)
+            record.status = item.actualEndAt == nil ? .inProgress : .done
+            record.actualStartAt = item.actualStartAt
+            record.actualEndAt = item.actualEndAt
+            if let index { result[index] = record } else { result.append(record) }
+        }
+        return result
+    }
+
     static func reconcilePendingRecords(
         store: WidgetRecordStore,
         currentOwner: @MainActor () -> String?,

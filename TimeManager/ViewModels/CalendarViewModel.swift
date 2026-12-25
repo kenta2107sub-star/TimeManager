@@ -7,10 +7,15 @@ final class CalendarViewModel: ObservableObject {
     @Published var targetDate = Date() { didSet { dateSelectionRevision &+= 1 } }
     @Published private(set) var dateSelectionRevision = 0
     let firestoreService: FirestoreService
+    private var todayFollower = TodayFollower(today: Date())
     private var cancellables = Set<AnyCancellable>()
 
     init(firestoreService: FirestoreService = .shared) {
         self.firestoreService = firestoreService
+        NotificationCenter.default.publisher(for: .timeManagerDayMayHaveChanged)
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] _ in self?.followToday() }
+            .store(in: &cancellables)
 
         // `hasSchedule(on:)`等はfirestoreServiceを都度読みに行くだけで独自の@Publishedを
         // 持たないため、schedules/scheduleExceptions/records側の変更をこのVM自身の
@@ -45,6 +50,11 @@ final class CalendarViewModel: ObservableObject {
 
     func category(for schedule: Schedule) -> Category? {
         firestoreService.categories.first { $0.id == schedule.categoryId }
+    }
+
+    /// 起動・復帰・日付変更時：今日を選んだままなら、新しい今日へ移る
+    func followToday(now: Date = Date()) {
+        if let today = todayFollower.destination(displayed: targetDate, now: now) { targetDate = today }
     }
 
     func selectDate(_ date: Date) {

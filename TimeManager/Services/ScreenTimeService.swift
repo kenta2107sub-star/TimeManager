@@ -52,6 +52,7 @@ final class ScreenTimeService: ObservableObject {
             .receive(on: DispatchQueue.main)
             .sink { [weak self] status in
                 self?.authorizationStatus = status
+                if status == .approved { self?.registerTodayIfNeeded() }
             }
     }
 
@@ -64,6 +65,7 @@ final class ScreenTimeService: ObservableObject {
             // `AuthorizationCenter.shared.authorizationStatus`の再読み込みが`.notDetermined`の
             // ままになることがあるため、成功したという事実そのものを正として`.approved`を直接設定する
             authorizationStatus = .approved
+            registerTodayIfNeeded()
         } catch {
             // ユーザーが拒否した場合もここに来る。同じ理由で、例外が投げられた事実を正として
             // `.denied`を直接設定する（`AuthorizationCenter.shared.authorizationStatus`の
@@ -71,6 +73,13 @@ final class ScreenTimeService: ObservableObject {
             // メッセージは出さない）
             authorizationStatus = .denied
         }
+    }
+
+    /// 権限が後から確定したとき、当日の上限を計算済みなら監視を登録する。計算前なら何もしない
+    /// （2026-12-26：以前は次の復帰まで前日の設定のままだった）
+    private func registerTodayIfNeeded() {
+        guard settings.activeDateKey == Date().dateKey else { return }
+        Task { await applyTodayAllowances() }
     }
 
     /// アプリがフォアグラウンド復帰するたび（`RootView.onForegroundActive()`）に呼ぶ

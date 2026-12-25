@@ -47,7 +47,9 @@ final class NotificationService: NSObject, ObservableObject, UNUserNotificationC
     @MainActor
     func refreshSchedules() {
         let store = FirestoreService.shared
-        guard let owner = store.activeRecordOwnerID, store.scheduleNotificationsReady else { return }
+        // 端末の控えだけがそろった段階では追加だけを行う。控えが古くても既存の予約を消さないため
+        let removesStale = store.scheduleNotificationsReady
+        guard let owner = store.activeRecordOwnerID, removesStale || store.dataReadiness >= .local else { return }
         let previous = refreshTask
         previous?.cancel()
         refreshTask = Task {
@@ -59,7 +61,9 @@ final class NotificationService: NSObject, ObservableObject, UNUserNotificationC
             let authorized = Self.isAuthorized(await authorizationStatus)
             guard !Task.isCancelled, store.activeRecordOwnerID == owner else { return }
             let ids = Set(desired.map(\.identifier))
-            center.removePendingNotificationRequests(withIdentifiers: pending.map(\.identifier).filter { !ids.contains($0) })
+            if removesStale {
+                center.removePendingNotificationRequests(withIdentifiers: pending.map(\.identifier).filter { !ids.contains($0) })
+            }
             guard authorized else { return }
             for request in desired {
                 guard !Task.isCancelled, store.activeRecordOwnerID == owner else { return }

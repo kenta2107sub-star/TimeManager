@@ -82,6 +82,9 @@ final class FirestoreService: ObservableObject {
     @MainActor private var isDeletingCategory = false
     @MainActor private var categoryDeletionWaiters: [CheckedContinuation<Void, Never>] = []
     private var notificationSnapshots: Set<String> = []
+    private var localSnapshots: Set<String> = []
+    /// 予定・適用行・例外・記録の読込み状況（詳細設計13-4）
+    @Published private(set) var dataReadiness: DataReadiness = .waiting
     var scheduleNotificationsReady: Bool {
         notificationSnapshots.count == 4 && !scheduleLoadFailed && !recordLoadFailed &&
             !exceptionLoadFailed && !appliedScheduleLoadFailed
@@ -318,8 +321,24 @@ final class FirestoreService: ObservableObject {
     @MainActor
     private func refreshScheduleNotifications(_ collection: String, snapshot: QuerySnapshot) {
         trackPendingWrites(collection, snapshot)
+        localSnapshots.insert(collection)
         if !snapshot.metadata.isFromCache { notificationSnapshots.insert(collection) }
-        if scheduleNotificationsReady { NotificationService.shared.refreshSchedules() }
+        updateDataReadiness()
+        if dataReadiness >= .local { NotificationService.shared.refreshSchedules() }
+    }
+
+    private func updateDataReadiness() {
+        let failed = scheduleLoadFailed || recordLoadFailed || exceptionLoadFailed || appliedScheduleLoadFailed
+        let value: DataReadiness = scheduleNotificationsReady ? .server
+            : (localSnapshots.count == 4 && !failed ? .local : .waiting)
+        if value != dataReadiness { dataReadiness = value }
+    }
+
+    /// まだ記録一覧に届いていないウィジェット・Live Activityの操作を重ねた記録
+    @MainActor
+    var recordsIncludingUnsent: [Record] {
+        guard let ownerID = activeRecordOwnerID else { return records }
+        return WidgetRecordSyncService.overlay(records: records, pending: WidgetRecordStore.shared.pendingRecords(ownerID: ownerID))
     }
 
     /// ERR-07（2026-07-30追加）：CalendarView（FR-05 Step5）・GardenView（FR-10 Step7）の
@@ -397,6 +416,8 @@ final class FirestoreService: ObservableObject {
         currentUserId = nil
         listenerGeneration = UUID()
         notificationSnapshots.removeAll()
+        localSnapshots.removeAll()
+        dataReadiness = .waiting
         if !isMemoryOnly {
             if reloadingSameOwner {
                 NotificationService.shared.cancelRefresh()
@@ -1150,8 +1171,10 @@ final class FirestoreService: ObservableObject {
     /// 遡る範囲はFR-06〜08の通知スケジューリング窓（7日）に合わせる（2026-07-22決定・progress.md
     /// 参照。アプリを7日以上起動しなかった場合はその間フォローアップ通知自体届いていないため、
     /// 遡及もそれ以上は不要と判断）
+    @MainActor
     func unrecordedFollowUpTargets(asOf date: Date) -> [(scheduleId: String, date: String)] {
         let calendar = Calendar.current
+        let records = recordsIncludingUnsent
         var targets: [(scheduleId: String, date: String)] = []
         for daysAgo in 1...7 {
             guard let day = calendar.date(byAdding: .day, value: -daysAgo, to: date) else { continue }

@@ -20,12 +20,22 @@ extension Date {
         let formatter = DateFormatter()
         formatter.dateFormat = "yyyy-MM-dd"
         formatter.locale = Locale(identifier: "ja_JP")
+        // 起動中に端末のタイムゾーンが変わっても、カレンダーと同じ日付で読む
+        formatter.timeZone = .autoupdatingCurrent
         return formatter
     }()
 
-    var dateKey: String {
-        Date.mockDateFormatter.string(from: self)
+    var dateKey: String { dateKey(in: .current) }
+
+    /// 西暦の`yyyy-MM-dd`。DateFormatterの複製を避け、集計で繰り返し呼んでも遅くならないようにする
+    func dateKey(in timeZone: TimeZone) -> String {
+        var calendar = Self.dateKeyCalendar
+        calendar.timeZone = timeZone
+        let parts = calendar.dateComponents([.year, .month, .day], from: self)
+        return String(format: "%04d-%02d-%02d", parts.year ?? 0, parts.month ?? 0, parts.day ?? 0)
     }
+
+    private static let dateKeyCalendar = Calendar(identifier: .gregorian)
 
     var weekday: Weekday {
         let calendar = Calendar(identifier: .gregorian)

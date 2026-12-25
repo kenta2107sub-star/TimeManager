@@ -1,3 +1,4 @@
+import Combine
 import Foundation
 
 /// FR-15未記録分の抽出・記録ロジック。
@@ -18,6 +19,7 @@ final class ExcuseViewModel: ObservableObject {
     @Published private(set) var savedPrevious = false
 
     private let firestoreService: FirestoreService
+    private var recordsCancellable: AnyCancellable?
 
     var currentTarget: Target? { pendingTargets.first }
 
@@ -27,12 +29,37 @@ final class ExcuseViewModel: ObservableObject {
     init(firestoreService: FirestoreService = .shared, targets: [(scheduleId: String, date: String)] = MockData.unrecordedExcuseTargets) {
         self.firestoreService = firestoreService
         pendingTargets = targets.map { Target(scheduleId: $0.scheduleId, date: $0.date) }
+        // 表示中に完了や理由の記録が届いた予定は、対象から外す
+        recordsCancellable = firestoreService.$records
+            .dropFirst()
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] _ in self?.removeSettledTargets() }
     }
 
     /// FR-15 Step1（2026-07-30追加）：アプリのフォアグラウンド復帰のたびに呼び出し、実データで
     /// 対象を更新する（MainTabView参照）
     func refreshPendingTargets(asOf date: Date = Date()) {
-        pendingTargets = firestoreService.unrecordedFollowUpTargets(asOf: date).map { Target(scheduleId: $0.scheduleId, date: $0.date) }
+        setTargets(firestoreService.unrecordedFollowUpTargets(asOf: date).map { Target(scheduleId: $0.scheduleId, date: $0.date) })
+    }
+
+    private func removeSettledTargets() {
+        guard !isSaving, !pendingTargets.isEmpty else { return }
+        let records = firestoreService.recordsIncludingUnsent
+        setTargets(pendingTargets.filter { target in
+            let record = records.first { $0.scheduleId == target.scheduleId && $0.date == target.date }
+            return record?.status != .done && record?.reason == nil
+        })
+    }
+
+    /// 先頭の対象が替わったら、前の予定への入力を持ち越さない
+    private func setTargets(_ targets: [Target]) {
+        if targets.first?.id != currentTarget?.id {
+            selectedReason = nil
+            reasonNote = ""
+            validationErrorMessage = nil
+            saveFailed = false
+        }
+        pendingTargets = targets
     }
 
     func scheduleTitle(for target: Target) -> String {
@@ -60,7 +87,7 @@ final class ExcuseViewModel: ObservableObject {
     @discardableResult
     func recordCurrent() -> Bool {
         guard !isSaving, let target = currentTarget, let reason = selectedReason else { return false }
-        if reason == .other && reasonNote.trimmingCharacters(in: .whitespaces).isEmpty {
+        if reason == .other && reasonNote.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
             validationErrorMessage = "理由を入力してください"
             return false
         }

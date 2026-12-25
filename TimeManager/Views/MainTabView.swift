@@ -44,9 +44,8 @@ struct MainTabView: View {
     @StateObject private var tabRouter = TabRouter()
     @StateObject private var homeViewModel = HomeViewModel()
     // 2026-07-30：FR-15をFirestoreの実データに接続。空で開始し、フォアグラウンド復帰のたびに
-    // refreshPendingTargets()で実データへ更新する（下記onAppear/onChange参照）
+    // refreshPendingTargets()で実データへ更新する（下記onReceive参照）
     @StateObject private var excuseViewModel = ExcuseViewModel(targets: [])
-    @Environment(\.scenePhase) private var scenePhase
     @State private var homeReset = 0
     @State private var calendarReset = 0
 
@@ -70,12 +69,12 @@ struct MainTabView: View {
             tabRouter.navigateHomeFromNotification()
         }
         .onAppear {
-            // FR-15 Step1（2026-07-30追加）：RootView.onForegroundActiveと同じ理由で、
-            // scenePhaseのonChangeはコールドスタート時に発火しないためonAppearでも呼ぶ
-            excuseViewModel.refreshPendingTargets()
+            // サインイン・初回案内の直後はRootViewの起動・復帰の処理が動かないため、ここでも要求する。
+            // 起動時の要求と重なった分は1回にまとめられる
+            ForegroundRefresh.shared.request()
         }
-        .onChange(of: scenePhase) { newPhase in
-            guard newPhase == .active else { return }
+        // FR-15 Step1：予定と記録がそろい、ウィジェットの記録を反映した後に対象を選ぶ
+        .onReceive(NotificationCenter.default.publisher(for: .timeManagerDataRefreshed)) { _ in
             excuseViewModel.refreshPendingTargets()
         }
     }

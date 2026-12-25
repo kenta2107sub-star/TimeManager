@@ -11,6 +11,7 @@ final class HomeViewModel: ObservableObject {
     private var runningSelection = RunningRecordSelection()
     private var pendingStartSelection: String?
     private let now: () -> Date
+    private var todayFollower: TodayFollower
     @Published private(set) var todaySchedules: [Schedule] = []
     @Published private(set) var todayStatuses: [String: RecordStatus] = [:]
     @Published private(set) var isOffline: Bool = false
@@ -31,13 +32,20 @@ final class HomeViewModel: ObservableObject {
         self.firestoreService = firestoreService
         recordOwnerID = firestoreService.activeRecordOwnerID
         self.now = now
-        homeDate = now()
+        let today = now()
+        homeDate = today
+        todayFollower = TodayFollower(today: today)
         firestoreService.$schedules
             .combineLatest(firestoreService.$records, firestoreService.$scheduleExceptions, firestoreService.$appliedScheduleRows)
             .receive(on: DispatchQueue.main)
             .sink { [weak self] schedules, records, _, _ in
                 self?.reload(schedules: schedules, records: records)
             }
+            .store(in: &cancellables)
+
+        NotificationCenter.default.publisher(for: .timeManagerDayMayHaveChanged)
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] _ in self?.followToday() }
             .store(in: &cancellables)
 
         firestoreService.$loadError
@@ -73,6 +81,10 @@ final class HomeViewModel: ObservableObject {
         showDay(date)
     }
     func showToday() { showDay(currentDate) }
+    /// 起動・復帰・日付変更時：今日を表示したままなら、新しい今日へ移る
+    func followToday() {
+        if let today = todayFollower.destination(displayed: homeDate, now: currentDate) { showDay(today) }
+    }
     func showDay(_ date: Date) {
         homeDate = date
         reload(schedules: firestoreService.schedules, records: firestoreService.records)
