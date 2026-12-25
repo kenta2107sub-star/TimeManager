@@ -1,5 +1,9 @@
-CLAUDE.md
-.claude/
+# Claude Code：共有する設定だけを Git に入れ、個人用の設定と作業用のフォルダを外す
+CLAUDE.local.md
+.claude/settings.local.json
+.claude/.cc-writes/
+.claude/worktrees/
+
 test_report.md
 code_review_report.md
 flow_retrospective.md
