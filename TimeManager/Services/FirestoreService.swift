@@ -1822,59 +1822,49 @@ extension FirestoreService {
         }
     }
 
+    /// 予定・例外・記録の書込みは、すべて同じ更新番号を進める。番号が読込み時から変わっていなければ、
+    /// 読み込んだ内容も変わっていないため、書き換える文書と新しく作る文書だけを読み直す。
+    /// 以前は全件を1件ずつ読み直していたため、使った日数に比例して遅くなっていた（2026-12-26）。
     private static func transactionApplicationPlan(_ transaction: Transaction, user: DocumentReference,
                                                    command: SavedScheduleApplyCommand, inputs: ApplicationInputs) throws -> SavedScheduleApplyPlan {
-        let applied = try transactionApplicationRows(transaction, user: user, command: command, inputs: inputs)
         guard let occurrences = inputs.occurrences else {
+            let applied = try transactionApplicationRows(transaction, user: user, command: command, inputs: inputs)
             let boundaries = try transactionBoundaries(transaction, user: user, command: command, applied: applied)
             return SavedSchedulePlanner.plan(command, revision: inputs.revision, applied: applied,
                                              manual: inputs.manual, boundaries: boundaries)
         }
-        try checkNewDocumentIDs(command, manual: inputs.manual, applied: applied)
-        let scheduleCollection = user.collection("schedules")
-        for schedule in inputs.manual {
-            let snapshot = try transaction.getDocument(scheduleCollection.document(schedule.id))
-            guard snapshot.exists, try decodeSchedule(snapshot) == schedule else { throw SavedScheduleError.stalePlan }
-        }
+        try checkApplicationSource(transaction, user: user, command: command, inputs: inputs)
+        try checkNewDocumentIDs(command, manual: inputs.manual, applied: inputs.applied)
+        let plan = try SavedSchedulePlanner.occurrencePlan(command, revision: inputs.revision, inputs: occurrences)
 
-        // The revision covers query membership for clients using the shared write state.
-        // Read individual occurrence inputs as well, including not-yet-created records for the target day.
-        let day = command.targetDay ?? command.effectiveDay
-        let keys = [day, try PrivateEventDay(day).adding(-1).raw]
-        let affectedIDs = inputs.manual.map(\.id) + applied.map(\.id)
-        let boundaryIDs = affectedIDs.flatMap { id in keys.map { "\(id)_\($0)" } }
-        let exceptionRefs = user.collection("scheduleExceptions")
-        let recordRefs = user.collection("records")
-        var exceptions: [ScheduleException] = []
-        var records: [Record] = []
-        for id in Set(boundaryIDs).union(occurrences.exceptions.keys).sorted() {
-            let snapshot = try transaction.getDocument(exceptionRefs.document(id))
-            if snapshot.exists {
-                let exception = try snapshot.data(as: ScheduleException.self)
-                guard exception.id == id else { throw SavedScheduleError.conflict }
-                exceptions.append(exception)
-            }
+        let manual = Dictionary(uniqueKeysWithValues: inputs.manual.map { ($0.id, $0) })
+        for schedule in plan.manualChanges {
+            // 新しい文書がないことは、確定時に呼出し元が確かめる
+            guard let expected = manual[schedule.id] else { continue }
+            let snapshot = try transaction.getDocument(user.collection("schedules").document(schedule.id))
+            guard snapshot.exists, try decodeSchedule(snapshot) == expected else { throw SavedScheduleError.stalePlan }
         }
-        for id in Set(boundaryIDs).union(occurrences.recorded).sorted() {
-            let snapshot = try transaction.getDocument(recordRefs.document(id))
-            if snapshot.exists {
-                let record = try snapshot.data(as: Record.self)
-                guard record.id == id else { throw SavedScheduleError.conflict }
-                records.append(record)
-            }
+        let applied = Dictionary(uniqueKeysWithValues: inputs.applied.map { ($0.id, $0) })
+        for row in plan.changes {
+            let snapshot = try transaction.getDocument(user.collection("appliedScheduleRows").document(row.id))
+            guard try (snapshot.exists ? decodeAppliedSchedule(snapshot) : nil) == applied[row.id] else { throw SavedScheduleError.stalePlan }
         }
-        let current = ScheduleOccurrenceInputs(manual: inputs.manual, applied: applied, exceptions: exceptions, records: records)
-        return try SavedSchedulePlanner.occurrencePlan(command, revision: inputs.revision, inputs: current)
+        return plan
     }
 
-    private static func transactionApplicationRows(_ transaction: Transaction, user: DocumentReference,
-                                                   command: SavedScheduleApplyCommand, inputs: ApplicationInputs) throws -> [AppliedScheduleRow] {
+    private static func checkApplicationSource(_ transaction: Transaction, user: DocumentReference,
+                                               command: SavedScheduleApplyCommand, inputs: ApplicationInputs) throws {
         guard try readRevision(transaction.getDocument(revisionRef(user))) == inputs.revision else {
             throw SavedScheduleError.stalePlan
         }
         let source = try transaction.getDocument(user.collection("savedSchedules").document(command.sourceID))
         guard source.exists else { throw FirestoreServiceError.documentNotFound }
         _ = try decodeSavedSchedule(source)
+    }
+
+    private static func transactionApplicationRows(_ transaction: Transaction, user: DocumentReference,
+                                                   command: SavedScheduleApplyCommand, inputs: ApplicationInputs) throws -> [AppliedScheduleRow] {
+        try checkApplicationSource(transaction, user: user, command: command, inputs: inputs)
         let applied = user.collection("appliedScheduleRows")
         let expected = Dictionary(uniqueKeysWithValues: inputs.applied.map { ($0.id, $0) })
         var ids = Set(expected.keys)

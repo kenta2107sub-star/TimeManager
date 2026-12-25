@@ -58,10 +58,13 @@ final class HomeViewModel: ObservableObject {
             .assign(to: &$isOffline)
 
         if checkNotificationPermission && !firestoreService.isMemoryOnly {
-        Task { [weak self] in
-            let status = await NotificationService.shared.authorizationStatus
-            self?.notificationPermissionDenied = (status == .denied)
-        }
+            refreshNotificationPermission()
+            // 設定アプリでの変更と、初めての許可の確認に追従する
+            NotificationCenter.default.publisher(for: .timeManagerDayMayHaveChanged)
+                .merge(with: NotificationCenter.default.publisher(for: .timeManagerNotificationPermissionAsked))
+                .receive(on: DispatchQueue.main)
+                .sink { [weak self] _ in self?.refreshNotificationPermission() }
+                .store(in: &cancellables)
         }
         firestoreService.$privateEvents
             .receive(on: DispatchQueue.main)
@@ -70,6 +73,13 @@ final class HomeViewModel: ObservableObject {
         firestoreService.$categories.receive(on: DispatchQueue.main)
             .sink { [weak self] _ in self?.objectWillChange.send() }
             .store(in: &cancellables)
+    }
+
+    private func refreshNotificationPermission() {
+        Task { [weak self] in
+            let status = await NotificationService.shared.authorizationStatus
+            self?.notificationPermissionDenied = (status == .denied)
+        }
     }
 
     var todayPrivateEventDisplay: PrivateEventDisplay { firestoreService.privateOccurrenceDisplay(from: homeDate, through: homeDate) }

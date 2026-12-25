@@ -34,6 +34,9 @@ struct GardenView: View {
         Group {
             if viewModel.hasProtectedSchedule {
                 dashboard
+            } else if viewModel.loadError {
+                // 取得できなかっただけの状態を「予定がない」と伝えない
+                List { errorBannerSection }.scrollContentBackground(.hidden)
             } else {
                 emptyState
             }
@@ -493,6 +496,9 @@ private struct ReviewInkRateLine: View {
             withAnimation(.easeOut(duration: 0.7).delay(delay)) {
                 progress = Double(value ?? 0) / 100
             }
+        }
+        .onChange(of: value) { newValue in
+            withAnimation(.easeOut(duration: 0.7)) { progress = Double(newValue ?? 0) / 100 }
         }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(value.map { "\(label) \($0)パーセント" } ?? "\(label) データなし")

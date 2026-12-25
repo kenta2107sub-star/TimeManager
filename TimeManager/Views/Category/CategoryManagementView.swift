@@ -48,12 +48,12 @@ struct CategoryManagementView: View {
                         .buttonStyle(.borderless)
                         .frame(minWidth: 44, minHeight: 44)
                         .fixedSize()
-                        .disabled(reason != nil)
+                        .disabled(reason != nil || viewModel.deletingIDs.contains(category.id))
                         .accessibilityLabel("\(category.name)を削除")
                 }
                 .listRowBackground(Color.appCard)
                 .swipeActions {
-                    if reason == nil {
+                    if reason == nil && !viewModel.deletingIDs.contains(category.id) {
                         Button("削除", role: .destructive) { pendingDeletion = category }
                     }
                 }

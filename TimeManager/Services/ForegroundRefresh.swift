@@ -17,6 +17,8 @@ extension Notification.Name {
     static let timeManagerDayMayHaveChanged = Notification.Name("timeManager.dayMayHaveChanged")
     /// データがそろい、ウィジェットの記録を反映した後
     static let timeManagerDataRefreshed = Notification.Name("timeManager.dataRefreshed")
+    /// 通知の許可を利用者に確認した直後
+    static let timeManagerNotificationPermissionAsked = Notification.Name("timeManager.notificationPermissionAsked")
 }
 
 /// 起動・復帰・日付変更のときの処理を、データがそろってから決まった順に1回ずつ動かす（詳細設計13-4）。

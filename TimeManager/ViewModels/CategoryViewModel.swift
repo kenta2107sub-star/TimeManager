@@ -7,6 +7,8 @@ final class CategoryViewModel: ObservableObject {
     @Published private(set) var categories: [Category] = []
     @Published private(set) var deletionReasons: [String: String] = [:]
     @Published var deleteErrorMessage: String?
+    /// 削除の結果を待っているカテゴリ。二重の削除で、成功後に失敗と出さない
+    @Published private(set) var deletingIDs: Set<String> = []
 
     private let firestoreService: FirestoreService
     private var cancellables = Set<AnyCancellable>()
@@ -66,7 +68,9 @@ final class CategoryViewModel: ObservableObject {
     }
 
     func deleteCategory(_ category: Category) {
+        guard deletingIDs.insert(category.id).inserted else { return }
         BackgroundTaskRunner.run(name: "deleteCategory", enabled: !firestoreService.isMemoryOnly) { [firestoreService, weak self] in
+            defer { self?.deletingIDs.remove(category.id) }
             do {
                 if try await firestoreService.deleteCategory(id: category.id) {
                     self?.deleteErrorMessage = nil

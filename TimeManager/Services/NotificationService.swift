@@ -38,7 +38,9 @@ final class NotificationService: NSObject, ObservableObject, UNUserNotificationC
         guard settings.authorizationStatus == .notDetermined else {
             return Self.isAuthorized(settings.authorizationStatus)
         }
-        return (try? await center.requestAuthorization(options: [.alert, .sound, .badge])) ?? false
+        let granted = (try? await center.requestAuthorization(options: [.alert, .sound, .badge])) ?? false
+        NotificationCenter.default.post(name: .timeManagerNotificationPermissionAsked, object: nil)
+        return granted
     }
 
     // FR-27/28: 同じ発生回を表示・通知に使う。途中で更新が届けば、最後の状態を優先する。

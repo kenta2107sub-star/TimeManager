@@ -17,7 +17,9 @@ struct PrivateEvent: Identifiable, Codable, Hashable {
     var shortDateRangeText: String {
         guard let start = Date.mockDateFormatter.date(from: date),
               let end = Date.mockDateFormatter.date(from: effectiveEndDate) else { return dateRangeText }
-        let calendar = Calendar.current
+        // 端末の暦が和暦でも、保存と同じ西暦で表示する
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = .current
         let includeYear = calendar.component(.year, from: start) != calendar.component(.year, from: end)
         func text(_ value: Date) -> String {
             let parts = calendar.dateComponents([.year, .month, .day], from: value)

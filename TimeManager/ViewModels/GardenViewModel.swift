@@ -154,8 +154,9 @@ final class GardenViewModel: ObservableObject {
         currentStreak = streaks.current
         bestStreak = streaks.best
 
-        recalculateReviewRates(days: days)
-        recalculateAdditionalMetrics(days: days, calendar: calendar)
+        let now = Date()
+        recalculateReviewRates(days: days, now: now)
+        recalculateAdditionalMetrics(days: days, calendar: calendar, now: now)
 
         // 2026-07-30（コードレビューで発見）：initでのみ計算され`records`の変化に追従しなかった
         // stale state不具合を修正。FR-15接続後、言い訳記録が追加され次第AIコメントセクションが
@@ -167,9 +168,10 @@ final class GardenViewModel: ObservableObject {
 
     /// `firestoreService.categories`の全件を対象に、`isProtectedTime`の該当数（分母）と
     /// `rateDefinition`に応じた達成数（分子）を全体・カテゴリ別に集計する。対象期間中に1件も
-    /// 該当しなかったカテゴリは`RateEntry.rate == nil`（「-」表示）として一覧に含める
+    /// 該当しなかったカテゴリは`RateEntry.rate == nil`（「-」表示）として一覧に含める。
+    /// まだ終わっていない回は数えない（要件定義書「2026-12-26 バグ修正に伴う仕様変更」4）
     /// （basic_design.md SCR-10「実施率集計ロジック」参照）
-    private func recalculateReviewRates(days: [Date]) {
+    private func recalculateReviewRates(days: [Date], now: Date) {
         var overallDone = 0
         var overallTotal = 0
         var categoryDone: [String: Int] = [:]
@@ -178,12 +180,12 @@ final class GardenViewModel: ObservableObject {
         for day in days {
             let dateKey = day.dateKey
             for schedule in firestoreService.schedules(on: day) where schedule.isProtectedTime {
+                let record = firestoreService.record(scheduleId: schedule.id, date: dateKey)
+                guard Self.isCounted(schedule, on: day, record: record, now: now) else { continue }
                 overallTotal += 1
                 categoryTotal[schedule.categoryId, default: 0] += 1
 
-                guard let record = firestoreService.records.first(where: {
-                    $0.scheduleId == schedule.id && $0.date == dateKey
-                }) else { continue }
+                guard let record else { continue }
 
                 let isAchieved: Bool
                 switch rateDefinition {
@@ -213,6 +215,13 @@ final class GardenViewModel: ObservableObject {
             .sorted { Self.sortKey($0.rate) > Self.sortKey($1.rate) }
     }
 
+    /// 完了済みか、終了時刻を過ぎた回だけを数える。前倒しで完了した回は、終了前でも数える
+    static func isCounted(_ schedule: Schedule, on day: Date, record: Record?, now: Date) -> Bool {
+        if record?.status == .done { return true }
+        guard let interval = ScheduleTiming.interval(startDate: day, startTime: schedule.startTime, endTime: schedule.endTime) else { return false }
+        return interval.end <= now
+    }
+
     private static func rate(done: Int, total: Int) -> Int? {
         guard total > 0 else { return nil }
         return Int((Double(done) / Double(total) * 100).rounded())
@@ -227,7 +236,7 @@ final class GardenViewModel: ObservableObject {
 
     /// ①未実施回数・②ワーストランキング・③平均遅れ時間とその推移・④言い訳の傾向を
     /// まとめて算出する（basic_design.md SCR-10参照）
-    private func recalculateAdditionalMetrics(days: [Date], calendar: Calendar) {
+    private func recalculateAdditionalMetrics(days: [Date], calendar: Calendar, now: Date) {
         var totalProtected = 0
         var missed = 0
         var categoryDelayTotals: [String: (label: String, total: Int, count: Int)] = [:]
@@ -237,8 +246,9 @@ final class GardenViewModel: ObservableObject {
         for day in days {
             let dateKey = day.dateKey
             for schedule in firestoreService.schedules(on: day) where schedule.isProtectedTime {
-                totalProtected += 1
                 let record = firestoreService.record(scheduleId: schedule.id, date: dateKey)
+                guard Self.isCounted(schedule, on: day, record: record, now: now) else { continue }
+                totalProtected += 1
                 if record?.status != .done {
                     missed += 1
                 }

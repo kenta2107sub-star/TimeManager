@@ -234,6 +234,19 @@ final class GardenViewModelTests: XCTestCase {
         XCTAssertEqual(viewModel.overallRate, 50)
     }
 
+    func test_onlyFinishedOrCompletedOccurrencesAreCounted() throws {
+        let schedule = Schedule(
+            id: "s", title: "朝活", startTime: "07:00", endTime: "08:00", repeatType: .daily, repeatDays: [],
+            categoryId: "c", isProtectedTime: true, preNotifyMinutesList: [], followUpMinutesList: []
+        )
+        let day = startOfToday()
+        let before = time(day, hour: 7, minute: 30), after = time(day, hour: 8, minute: 0)
+        let done = Record(scheduleId: "s", date: day.dateKey, status: .done, actualStartAt: day, actualEndAt: before)
+        XCTAssertFalse(GardenViewModel.isCounted(schedule, on: day, record: nil, now: before))
+        XCTAssertTrue(GardenViewModel.isCounted(schedule, on: day, record: nil, now: after))
+        XCTAssertTrue(GardenViewModel.isCounted(schedule, on: day, record: done, now: before))
+    }
+
     func test_overallRate_isNilWhenNoProtectedScheduleInPeriod() {
         let service = FirestoreService(schedules: [], categories: [], records: [])
         let viewModel = GardenViewModel(firestoreService: service)
