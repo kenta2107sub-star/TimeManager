@@ -18,16 +18,19 @@ struct StartWidgetRecordIntent: AppIntent {
     var scheduleId: String
     @Parameter(title: "dateKey")
     var dateKey: String
+    @Parameter(title: "ownerID")
+    var ownerID: String?
 
     init() {}
 
-    init(scheduleId: String, dateKey: String) {
+    init(scheduleId: String, dateKey: String, ownerID: String?) {
         self.scheduleId = scheduleId
         self.dateKey = dateKey
+        self.ownerID = ownerID
     }
 
     func perform() async throws -> some IntentResult {
-        WidgetRecordStore.upsertStart(scheduleId: scheduleId, dateKey: dateKey, at: Date())
+        WidgetRecordStore.shared.upsertStart(ownerID: ownerID, scheduleId: scheduleId, dateKey: dateKey, at: Date())
         WidgetCenter.shared.reloadTimelines(ofKind: WidgetSharedStorage.widgetKind)
         return .result()
     }
@@ -41,16 +44,19 @@ struct StopWidgetRecordIntent: AppIntent {
     var scheduleId: String
     @Parameter(title: "dateKey")
     var dateKey: String
+    @Parameter(title: "ownerID")
+    var ownerID: String?
 
     init() {}
 
-    init(scheduleId: String, dateKey: String) {
+    init(scheduleId: String, dateKey: String, ownerID: String?) {
         self.scheduleId = scheduleId
         self.dateKey = dateKey
+        self.ownerID = ownerID
     }
 
     func perform() async throws -> some IntentResult {
-        WidgetRecordStore.markStop(scheduleId: scheduleId, dateKey: dateKey, at: Date())
+        WidgetRecordStore.shared.markStop(ownerID: ownerID, scheduleId: scheduleId, dateKey: dateKey, at: Date())
         WidgetCenter.shared.reloadTimelines(ofKind: WidgetSharedStorage.widgetKind)
         return .result()
     }

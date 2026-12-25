@@ -38,6 +38,13 @@ COMMIT_OPTIONS_WITH_VALUE = {
     "--gpg-sign",
 }
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
+LAUNCHER_OPTIONS_WITH_VALUE = {
+    "command": set(), "exec": {"-a"}, "env": {"-u", "--unset", "-C", "--chdir"},
+    "rtk": set(), "nohup": set(), "sudo": {"-u", "-g", "-h", "-p", "-C", "-T", "-r", "-t"},
+    "nice": {"-n", "--adjustment"}, "time": {"-f", "--format", "-o", "--output"},
+    "timeout": {"-k", "--kill-after", "-s", "--signal"},
+    "xargs": {"-n", "-P", "-I", "-L", "-s", "-E"},
+}
 
 
 def git_paths(cwd: Path, *args: str) -> set[str]:
@@ -83,60 +90,232 @@ def deny(reason: str) -> None:
     )
 
 
-def find_git_commit(command: str, cwd: Path) -> tuple[Path, list[str]] | None:
-    """Return the git working directory and commit arguments when detectable."""
-    try:
-        tokens = shlex.split(command)
-    except ValueError:
-        return None
+def shell_commands(command: str) -> tuple[list[list[str]], list[str], bool]:
+    """Separate executable words from quoted data, comments and here-documents."""
+    commands: list[list[str]] = []
+    scripts: list[str] = []
+    words: list[str] = []
+    word = ""
+    quote = ""
+    heredocs: list[tuple[str, bool, bool, list[str]]] = []
+    delimiter = None
+    redirect = False
+    compound = False
+    header_start = 0
+    pipe_after = None
+    index = 0
 
-    for index, token in enumerate(tokens):
-        if Path(token).name != "git":
+    def finish_word() -> None:
+        nonlocal word, delimiter, redirect, compound
+        if not word:
+            return
+        value = shlex.split(word)[0]
+        if delimiter is not None:
+            # Retain the argv list so leading redirects also acquire their consumer.
+            heredocs.append((value, delimiter, any(c in word for c in "'\"\\"), words))
+            delimiter = None
+        elif redirect:
+            redirect = False
+        elif not words and word == value and value in {"!", "if", "then", "elif", "else", "do", "while", "until"}:
+            compound = True
+        else:
+            words.append(value)
+        word = ""
+
+    def substitution(start: int) -> int:
+        """Collect executable substitutions without treating their output as argv."""
+        backtick = command[start] == "`"
+        cursor = start + (1 if backtick else 2)
+        begin = cursor
+        depth = 1
+        inner_quote = ""
+        while cursor < len(command):
+            char = command[cursor]
+            if char == "\\":
+                cursor += 2
+                continue
+            if backtick and char == "`":
+                scripts.append(command[begin:cursor])
+                return cursor + 1
+            if char in "'\"":
+                if inner_quote == char:
+                    inner_quote = ""
+                elif not inner_quote:
+                    inner_quote = char
+            elif not inner_quote and not backtick:
+                if char == "(":
+                    depth += 1
+                elif char == ")":
+                    depth -= 1
+                    if depth == 0:
+                        scripts.append(command[begin:cursor])
+                        return cursor + 1
+            cursor += 1
+        raise ValueError("unterminated command substitution")
+
+    while index < len(command):
+        char = command[index]
+        if char == "\\" and quote != "'":
+            if command[index:index + 2] != "\\\n":
+                word += command[index:index + 2]
+            index += 2
             continue
+        if quote != "'" and (command.startswith("$(", index) or char == "`"):
+            index = substitution(index)
+            word += "__shell_output__"
+            continue
+        if char in "'\"":
+            if not quote:
+                quote = char
+            elif quote == char:
+                quote = ""
+            word += char
+        elif quote:
+            word += char
+        elif char == "#" and not word:
+            end = command.find("\n", index)
+            index = len(command) if end < 0 else end
+            continue
+        elif char in "<>":
+            if word.isdigit():
+                word = ""
+            finish_word()
+            operator = re.match(r"<<<|<<-|<<|>>|<>|>&|<&|>\||[<>]", command[index:])[0]
+            compound = True
+            if operator in {"<<", "<<-"}:
+                delimiter = operator == "<<-"
+            else:
+                redirect = True
+            index += len(operator)
+            continue
+        elif char.isspace() or char in ";&|(){}":
+            finish_word()
+            if char in ";&|(){}\n\r":
+                compound = True
+                if words:
+                    commands.append(words)
+                    words = []
+                if char == "|" and not command.startswith("||", index) and command[index - 1:index] != "|":
+                    pipe_after = len(commands)
+            if char == "\n":
+                # shortcut: unknown pipeline programs may execute stdin; refine with shell dataflow if false positives matter.
+                pipe_input = pipe_after is not None and (
+                    pipe_after == len(commands) or any(
+                        Path(executable_words(part)[0]).name not in {"cat", "echo", "printf"}
+                        for part in commands[header_start:]
+                    )
+                )
+                header_start = len(commands)
+                pipe_after = None
+            if char == "\n" and heredocs:
+                index += 1
+                for marker, tabs, quoted, consumer in heredocs:
+                    shell_input = pipe_input or Path(executable_words(consumer)[0]).name in {"bash", "sh", "zsh"}
+                    begin = index
+                    while index < len(command):
+                        end = command.find("\n", index)
+                        end = len(command) if end < 0 else end
+                        line = command[index:end]
+                        if (line.lstrip("\t") if tabs else line) == marker:
+                            break
+                        index = end + 1
+                    else:
+                        raise ValueError("unterminated here-document")
+                    body_end = index
+                    if shell_input:
+                        scripts.append(command[begin:body_end])
+                    elif not quoted:
+                        cursor = begin
+                        while cursor < body_end:
+                            if command[cursor] == "\\":
+                                cursor += 2
+                            elif command.startswith("$(", cursor) or command[cursor] == "`":
+                                cursor = substitution(cursor)
+                            else:
+                                cursor += 1
+                    index = end + 1
+                heredocs = []
+                continue
+        else:
+            word += char
+        index += 1
+    if quote:
+        raise ValueError("unterminated quote")
+    finish_word()
+    if delimiter is not None or heredocs or redirect:
+        raise ValueError("unterminated redirect or here-document")
+    if words:
+        commands.append(words)
+    return commands, scripts, compound
 
-        git_cwd = cwd
-        cursor = index + 1
+
+def executable_words(words: list[str]) -> list[str]:
+    """Only unwrap command launchers; ordinary arguments are never commands."""
+    cursor = 0
+    while cursor < len(words):
+        current = words[cursor]
+        name = Path(current).name
+        if re.match(r"^[A-Za-z_][A-Za-z_0-9]*=", current):
+            cursor += 1
+        elif name in LAUNCHER_OPTIONS_WITH_VALUE:
+            cursor += 1
+            if name == "rtk" and words[cursor:cursor + 1] == ["proxy"]:
+                cursor += 1
+            while cursor < len(words) and words[cursor].startswith("-"):
+                option = words[cursor]
+                if name == "command" and any(flag in option[1:] for flag in "vV"):
+                    return [""]
+                cursor += 2 if option in LAUNCHER_OPTIONS_WITH_VALUE[name] else 1
+            if name == "timeout":
+                cursor += 1
+        else:
+            break
+    return words[cursor:] or [""]
+
+
+def find_git_commits(command: str, cwd: Path, nested: bool = False) -> list[tuple[Path, list[str], bool, bool]]:
+    commands, scripts, compound = shell_commands(command)
+    commits = []
+    for words in commands:
+        tokens = executable_words(words)
+        launchers = words[:len(words) - len(tokens)]
+        indirect = any(Path(word).name in {"sudo", "nice", "time", "timeout", "xargs", "exec"} for word in launchers)
+        indirect |= any(option == "-C" or option.startswith("--chdir") for option in launchers)
+        name = Path(tokens[0]).name
+        if name in {"bash", "sh", "zsh"}:
+            for index, option in enumerate(tokens[1:], 1):
+                if not option.startswith("-") or option == "--":
+                    break
+                if option.startswith("-") and not option.startswith("--") and "c" in option:
+                    if index + 1 < len(tokens):
+                        scripts.append(tokens[index + 1])
+                    break
+        if name != "git":
+            continue
+        git_cwd, relocated = cwd, False
+        cursor = 1
         while cursor < len(tokens):
             current = tokens[cursor]
-            if current == "-C" and cursor + 1 < len(tokens):
-                target = Path(tokens[cursor + 1])
-                git_cwd = (target if target.is_absolute() else git_cwd / target).resolve()
-                cursor += 2
-                continue
-            if current in {"-c", "--git-dir", "--work-tree", "--namespace"}:
-                cursor += 2
-                continue
             if current == "commit":
-                return git_cwd, tokens[cursor + 1 :]
-            if current.startswith("-"):
+                commits.append((git_cwd, tokens[cursor + 1:], nested or compound or indirect, relocated))
+                break
+            if current == "-C" or current.startswith("-C"):
+                target = Path(tokens[cursor + 1] if current == "-C" else current[2:])
+                git_cwd = (target if target.is_absolute() else git_cwd / target).resolve()
+                cursor += 2 if current == "-C" else 1
+            elif current in {"-c", "--namespace", "--git-dir", "--work-tree"}:
+                relocated |= current in {"--git-dir", "--work-tree"}
+                cursor += 2
+            elif current.startswith(("--git-dir=", "--work-tree=")):
+                relocated = True
                 cursor += 1
-                continue
-            break
-    return None
-
-
-def has_shell_chain(command: str) -> bool:
-    # 改行で `git add` と `git commit` をまとめると、PreToolUse時点の
-    # indexと実際のcommit対象がずれるため、引用符内も含めて禁止する。
-    if "\n" in command or "\r" in command:
-        return True
-    try:
-        lexer = shlex.shlex(command, posix=True, punctuation_chars=";&|")
-        lexer.whitespace_split = True
-        return any(token in {";", "&&", "||", "|", "&"} for token in lexer)
-    except ValueError:
-        return True
-
-
-def has_nested_git_commit(command: str) -> bool:
-    try:
-        tokens = shlex.split(command)
-    except ValueError:
-        return True
-    for index, token in enumerate(tokens[:-2]):
-        if Path(token).name in {"bash", "sh", "zsh"} and tokens[index + 1] == "-c":
-            return bool(re.search(r"(?:^|\s)(?:\S*/)?git\s+commit\b", tokens[index + 2]))
-    return False
+            elif current.startswith("-"):
+                cursor += 1
+            else:
+                break
+    for script in scripts:
+        commits.extend(find_git_commits(script, cwd, nested=True))
+    return commits
 
 
 def unsafe_commit_mode(args: list[str]) -> str | None:
@@ -148,6 +327,12 @@ def unsafe_commit_mode(args: list[str]) -> str | None:
             current.startswith(f"{flag}=") for flag in {"--only", "--include"}
         ):
             return current
+        if current.startswith("-") and not current.startswith("--"):
+            for flag in current[1:]:
+                if "-" + flag in COMMIT_OPTIONS_WITH_VALUE:
+                    break
+                if "-" + flag in UNSAFE_COMMIT_FLAGS:
+                    return current
         if current == "--":
             return "pathspec"
         if current in COMMIT_OPTIONS_WITH_VALUE:
@@ -182,26 +367,23 @@ def main() -> None:
     if not isinstance(command, str):
         return
 
-    if has_shell_chain(command) and re.search(r"\bcommit\b", command):
+    cwd = Path(payload.get("cwd") or ".").resolve()
+    try:
+        commits = find_git_commits(command, cwd)
+    except (ValueError, IndexError, RecursionError):
+        deny("Shell構文を解析できないため、git commitの有無を確認できません。")
+        return
+    if not commits:
+        return
+    if any(nested for _, _, nested, _ in commits) or len(commits) > 1:
         deny(
-            "git commitは他のコマンドと連結せず、単独のBash操作として実行してください。"
+            "git commitは入れ子や他のコマンドとの連結を使わず、単独のBash操作として実行してください。"
         )
         return
-    if has_nested_git_commit(command):
-        deny("bash -c等に入れ子にしたgit commitは実行できません。")
-        return
-    if re.search(r"--(?:git-dir|work-tree)(?:=|\s)", command) and re.search(
-        r"\bcommit\b", command
-    ):
+    git_cwd, commit_args, _, relocated = commits[0]
+    if relocated:
         deny("git commitで--git-dirまたは--work-treeは使用できません。")
         return
-
-    cwd = Path(payload.get("cwd") or ".").resolve()
-    parsed = find_git_commit(command, cwd)
-    if parsed is None:
-        return
-
-    git_cwd, commit_args = parsed
     root_result = subprocess.run(
         ["git", "rev-parse", "--show-toplevel"],
         cwd=git_cwd,

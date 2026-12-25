@@ -65,9 +65,8 @@ struct MainTabView: View {
             }
             .interactiveDismissDisabled()
         }
-        .onReceive(NotificationService.shared.$pendingTapIdentifier) { identifier in
-            guard identifier != nil else { return }
-            NotificationService.shared.pendingTapIdentifier = nil
+        .onReceive(NotificationService.shared.$pendingTapIdentifier.receive(on: DispatchQueue.main)) { identifier in
+            guard identifier != nil, NotificationService.shared.consumePendingTap() else { return }
             tabRouter.navigateHomeFromNotification()
         }
         .onAppear {

@@ -10,6 +10,7 @@ enum ScheduleFormField: Hashable {
     case category
     case title
     case endTime
+    case weekdays
 }
 
 /// FR-03登録・FR-04編集・FR-18誓いカード生成呼び出し・バリデーション。
@@ -27,6 +28,8 @@ final class ScheduleFormViewModel: ObservableObject {
     @Published var repeatsEnabled = false
     @Published var repeatType: RepeatType = .daily
     @Published var repeatDays: Set<Weekday> = []
+    @Published private(set) var weekdayCondition: WeeklyDayCondition = .includeHolidays
+    @Published private(set) var weekdayConditionNotice: String?
     /// 単発予定（`repeatsEnabled == false`）の対象日（2026-07-24追加）
     @Published var onceDate = Date()
     @Published var categoryId: String
@@ -52,16 +55,30 @@ final class ScheduleFormViewModel: ObservableObject {
     private let firestoreService: FirestoreService
     /// 「この回のみ」編集の対象日（ホーム画面からは今日、カレンダー画面からは選択日が渡される）
     private let targetDate: Date
+    private let isPersonalizableAppliedSchedule: Bool
+    private let openedOwnerID: String?
+    private var manualSwitch: (draft: Schedule, replacement: Schedule, confirmedAt: Date)?
+    private lazy var newScheduleID = "sch_\(UUID().uuidString.prefix(8))"
+
+    private enum Operation {
+        case save(EditScope?)
+        case delete(EditScope)
+    }
+
+    private var failedOperation: Operation?
     /// 直近でカテゴリ選択によって自動入力した`title`の値。ユーザーが手動でこの値以外に編集した後は、
     /// 別カテゴリを選んでも`title`を上書きしない（2026-07-22追加）
     private var lastAutoFilledTitle: String?
 
     var isEditMode: Bool { editingSchedule != nil }
 
-    init(editing schedule: Schedule? = nil, firestoreService: FirestoreService = .shared, targetDate: Date = Date()) {
+    init(editing schedule: Schedule? = nil, firestoreService: FirestoreService = .shared, targetDate: Date = Date(),
+         allowsAppliedPersonalization: Bool = false) {
         editingSchedule = schedule
         self.firestoreService = firestoreService
         self.targetDate = targetDate
+        isPersonalizableAppliedSchedule = allowsAppliedPersonalization && (schedule.map { firestoreService.isAppliedSchedule(id: $0.id) } ?? false)
+        openedOwnerID = firestoreService.privateEventOwnerID
         onceDate = targetDate
         if let schedule {
             title = schedule.title
@@ -69,7 +86,10 @@ final class ScheduleFormViewModel: ObservableObject {
             endTime = Self.date(fromHHmm: schedule.endTime)
             repeatsEnabled = schedule.repeatType != .once
             repeatType = schedule.repeatType == .once ? .daily : schedule.repeatType
-            repeatDays = Set(schedule.repeatDays)
+            let condition = schedule.repeatType == .weekly ? (schedule.weekdayCondition ?? .includeHolidays) : .includeHolidays
+            weekdayCondition = condition
+            weekdayConditionNotice = condition.legacyDaysNotice(for: schedule.repeatDays)
+            repeatDays = Set(schedule.repeatDays.filter(condition.allowsSelection(of:)))
             if let dateString = schedule.date, let parsedDate = Date.mockDateFormatter.date(from: dateString) {
                 onceDate = parsedDate
             }
@@ -107,6 +127,20 @@ final class ScheduleFormViewModel: ObservableObject {
         endTime = Calendar.current.date(byAdding: .minute, value: 30, to: startTime) ?? endTime
     }
 
+    func setWeekdayCondition(_ value: WeeklyDayCondition) {
+        guard value != weekdayCondition else { return }
+        weekdayConditionNotice = value.removedDaysNotice(for: repeatDays)
+        repeatDays = repeatDays.filter(value.allowsSelection(of:))
+        weekdayCondition = value
+        validationErrors.removeValue(forKey: .weekdays)
+    }
+
+    var businessDaysError: String? {
+        guard repeatsEnabled, repeatType == .weekly, weekdayCondition == .businessDaysOnly,
+              !repeatDays.contains(where: \.isBusinessWeekday) else { return nil }
+        return WeeklyDayCondition.invalidBusinessDaysMessage
+    }
+
     /// 2026-08-01：事前通知・フォローアップ通知の回数・間隔がホイールピッカー入力になったため、
     /// 0以下・非整数の値が構造上発生しなくなり、count/intervalのバリデーションは不要になった
     /// （SCR-12 FR-22のホイールピッカー化・ERR-16廃止と同じ理由）。2026-08-04：`preNotifyMinutesList`／
@@ -131,7 +165,26 @@ final class ScheduleFormViewModel: ObservableObject {
         if Self.hhmm(from: endTime) == Self.hhmm(from: startTime) {
             validationErrors[.endTime] = "開始時刻と終了時刻は別の時刻にしてください"
         }
+        if repeatsEnabled && repeatType == .weekly {
+            if let businessDaysError {
+                validationErrors[.weekdays] = businessDaysError
+            } else if repeatDays.isEmpty {
+                validationErrors[.weekdays] = "曜日を1つ以上選択してください"
+            }
+        }
         return validationErrors.isEmpty
+    }
+
+    var allowsSingleOccurrenceEdit: Bool {
+        guard let editingSchedule, repeatsEnabled, repeatType == .weekly, editingSchedule.repeatType == .weekly else { return true }
+        return weekdayCondition == (editingSchedule.weekdayCondition ?? .includeHolidays)
+    }
+
+    private var switchesAppliedScheduleToManual: Bool {
+        guard isPersonalizableAppliedSchedule, let editingSchedule else { return false }
+        let selectedType = repeatsEnabled ? repeatType : .once
+        return selectedType != editingSchedule.repeatType
+            || (selectedType == .weekly && repeatDays != Set(editingSchedule.repeatDays))
     }
 
     /// 保存を実行する。既存スケジュールの編集時は`scope`未指定のまま呼び出し、
@@ -148,94 +201,163 @@ final class ScheduleFormViewModel: ObservableObject {
     /// 更新されず、結果的に「繰り返しに変更したのに反映されない」不具合があった
     @discardableResult
     func save(scope: EditScope? = nil) async -> Bool {
-        guard !isSaving, validate() else { return false }
-        saveErrorMessage = nil
+        guard !isSaving else { return false }
+        clearOperationError()
+        guard validate() else { return false }
 
-        if isEditMode, scope == nil, repeatsEnabled, editingSchedule?.repeatType != .once {
+        let switchesToManual = switchesAppliedScheduleToManual
+        if isEditMode, !switchesToManual, scope == nil, repeatsEnabled, editingSchedule?.repeatType != .once {
             pendingEditScopeSchedule = editingSchedule
             return false
         }
 
         isSaving = true
-        var didSucceed = true
-
         // 保存直後にアプリがバックグラウンドに回っても、Firestoreへの書き込みと通知の
         // 再スケジューリングがOSに中断されず完了するよう保護する（2026-07-24。
         // HomeViewModel.toggleStatusと同種の不具合対策）
-        await BackgroundTaskRunner.withProtection(name: "ScheduleForm.save", enabled: !firestoreService.isMemoryOnly) { [firestoreService] in
-            let generatedPledge = firestoreService.isMemoryOnly ? editingSchedule?.pledge : await PledgeService.shared.generatePledge(
-                motivationText: motivationText.isEmpty ? nil : motivationText
-            )
-            let schedule = buildSchedule(pledge: generatedPledge)
+        let savedTitle = title
+        let didSucceed = await BackgroundTaskRunner.withProtection(name: "ScheduleForm.save", enabled: !firestoreService.isMemoryOnly) {
+            guard canWriteForOpenedOwner else { return false }
+            let didWrite: Bool
+            if switchesToManual, let editingSchedule {
+                didWrite = await saveManualReplacement(for: editingSchedule)
+            } else {
+                let generatedPledge = firestoreService.isMemoryOnly ? editingSchedule?.pledge : await PledgeService.shared.generatePledge(
+                    motivationText: motivationText.isEmpty ? nil : motivationText
+                )
+                guard canWriteForOpenedOwner else { return false }
+                let schedule = buildSchedule(pledge: generatedPledge)
+                didWrite = await write(schedule, scope: scope)
+            }
+            guard didWrite, canWriteForOpenedOwner else { return false }
+            if !firestoreService.isMemoryOnly { NotificationService.shared.refreshSchedules() }
+            return true
+        }
 
+        isSaving = false
+        pendingEditScopeSchedule = nil
+        if didSucceed {
+            OperationBanner.success("「\(savedTitle)」を保存しました。")
+        } else if !showDocumentNotFoundAlert {
+            failedOperation = .save(scope)
+            saveErrorMessage = "保存に失敗しました。入力は残っています。もう一度お試しください。"
+        }
+        return didSucceed
+    }
+
+    private var canWriteForOpenedOwner: Bool {
+        if let openedOwnerID { return openedOwnerID == firestoreService.privateEventOwnerID }
+        return firestoreService.isMemoryOnly && firestoreService.privateEventOwnerID == nil
+    }
+
+    func clearOperationError() {
+        failedOperation = nil
+        saveErrorMessage = nil
+    }
+
+    func retryFailedOperation() async -> Bool {
+        switch failedOperation {
+        case .save(let scope): return await save(scope: scope)
+        case .delete(let scope): return await delete(scope: scope)
+        case nil: return false
+        }
+    }
+
+    private func write(_ schedule: Schedule, scope: EditScope?) async -> Bool {
+        do {
             if let editingSchedule {
                 switch scope ?? .all {
                 case .thisOnly:
-                    do { try await firestoreService.addScheduleException(
+                    guard allowsSingleOccurrenceEdit else { return false }
+                    try await firestoreService.addScheduleException(
                         ScheduleException(
                             originalScheduleId: editingSchedule.id,
                             date: targetDate.dateKey,
                             overrideFields: FirestoreService.overrideFields(from: schedule)
                         )
-                    ) } catch { didSucceed = false }
+                    )
                 case .all:
-                    // FR-04 Step4・ERR-11（2026-07-30追加）：同時編集等で対象ドキュメントが
-                    // 既に削除されていた場合はアラートを出し、一覧（Firestoreの実データを
-                    // 反映するリスナー駆動の画面）へ戻す
-                    do {
-                        try await firestoreService.updateSchedule(schedule)
-                    } catch FirestoreServiceError.documentNotFound {
-                        didSucceed = false
-                        await MainActor.run { self.showDocumentNotFoundAlert = true }
-                    } catch {
-                        didSucceed = false
-                    }
+                    try await firestoreService.updateSchedule(schedule)
                 }
             } else {
-                do { try await firestoreService.addSchedule(schedule) } catch { didSucceed = false }
+                try await firestoreService.addSchedule(schedule)
             }
-
-            if didSucceed && !firestoreService.isMemoryOnly {
-                await NotificationService.shared.rescheduleNotifications(for: schedule, scope: scope, notBefore: editingSchedule == nil ? Date() : nil)
-            }
+            return true
+        } catch FirestoreServiceError.documentNotFound where editingSchedule != nil && scope != .thisOnly {
+            showDocumentNotFoundAlert = true
+            return false
+        } catch {
+            return false
         }
+    }
 
-        isSaving = false
-        pendingEditScopeSchedule = nil
-        if !didSucceed && !showDocumentNotFoundAlert {
-            saveErrorMessage = "保存に失敗しました。入力は残っています。もう一度お試しください。"
+    private func saveManualReplacement(for original: Schedule) async -> Bool {
+        guard let ownerID = openedOwnerID, ownerID == firestoreService.privateEventOwnerID else { return false }
+        let draft = buildSchedule(pledge: nil)
+        if manualSwitch?.draft != draft {
+            let confirmedAt = Date()
+            var replacement = draft
+            replacement.id = UUID().uuidString
+            replacement.createdAt = nil
+            replacement.recurrenceStartDay = nil
+            replacement.pledge = original.pledge
+            manualSwitch = (draft, replacement, confirmedAt)
         }
-        return didSucceed
+        guard let request = manualSwitch else { return false }
+        do {
+            try await firestoreService.switchAppliedScheduleToManual(original: original, replacement: request.replacement,
+                ownerID: ownerID, confirmedAt: request.confirmedAt, originalDay: targetDate)
+            return ownerID == firestoreService.privateEventOwnerID
+        } catch {
+            return false
+        }
     }
 
     /// 削除を実行する（編集モードのみ）。SCR-08廃止に伴いScheduleDetailViewから移設した
     /// （2026-07-22）。「この回のみ」はscheduleExceptionsへの追加、「今後すべて」は
     /// ドキュメント自体の削除として扱う。いずれも対応する通知の再計算・取消を行う。
     /// 削除直後にアプリがバックグラウンドに回っても中断されず完了するよう保護する（2026-07-24）
-    func delete(scope: EditScope) async {
-        guard let editingSchedule else { return }
-        await BackgroundTaskRunner.withProtection(name: "ScheduleForm.delete", enabled: !firestoreService.isMemoryOnly) { [firestoreService] in
-            switch scope {
-            case .thisOnly:
-                try? await firestoreService.addScheduleException(
-                    ScheduleException(originalScheduleId: editingSchedule.id, date: targetDate.dateKey, overrideFields: ["isDeleted": "true"])
-                )
-                if !firestoreService.isMemoryOnly { await NotificationService.shared.rescheduleNotifications(for: editingSchedule, scope: .thisOnly) }
-            case .all:
-                try? await firestoreService.deleteSchedule(id: editingSchedule.id)
-                if !firestoreService.isMemoryOnly { await NotificationService.shared.cancelAllNotifications(scheduleId: editingSchedule.id) }
+    func delete(scope: EditScope) async -> Bool {
+        guard let editingSchedule, !isSaving else { return false }
+        clearOperationError()
+        isSaving = true
+        defer { isSaving = false }
+        let didSucceed = await BackgroundTaskRunner.withProtection(name: "ScheduleForm.delete", enabled: !firestoreService.isMemoryOnly) {
+            guard canWriteForOpenedOwner else { return false }
+            do {
+                switch scope {
+                case .thisOnly:
+                    try await firestoreService.addScheduleException(
+                        ScheduleException(originalScheduleId: editingSchedule.id, date: targetDate.dateKey, overrideFields: ["isDeleted": "true"])
+                    )
+                case .all:
+                    try await firestoreService.deleteSchedule(id: editingSchedule.id)
+                }
+                guard canWriteForOpenedOwner else { return false }
+                if !firestoreService.isMemoryOnly { NotificationService.shared.refreshSchedules() }
+                return true
+            } catch {
+                return false
             }
         }
+        if didSucceed {
+            OperationBanner.success("「\(editingSchedule.title)」を削除しました。")
+        } else {
+            failedOperation = .delete(scope)
+            saveErrorMessage = "削除に失敗しました。もう一度お試しください。"
+        }
+        return didSucceed
     }
 
     private func buildSchedule(pledge: String?) -> Schedule {
-        Schedule(
-            id: editingSchedule?.id ?? "sch_\(UUID().uuidString.prefix(8))",
+        let selectedType = repeatsEnabled ? repeatType : .once
+        var schedule = Schedule(
+            id: editingSchedule?.id ?? newScheduleID,
             title: title,
             startTime: Self.hhmm(from: startTime),
             endTime: Self.hhmm(from: endTime),
-            repeatType: repeatsEnabled ? repeatType : .once,
-            repeatDays: (repeatsEnabled && repeatType == .weekly) ? Array(repeatDays) : [],
+            repeatType: selectedType,
+            repeatDays: [],
             date: repeatsEnabled ? nil : onceDate.dateKey,
             categoryId: categoryId,
             isProtectedTime: isProtectedTime,
@@ -247,6 +369,21 @@ final class ScheduleFormViewModel: ObservableObject {
             // サーバータイムスタンプが付与される。2026-07-24追加）
             createdAt: editingSchedule?.createdAt
         )
+        if selectedType == .weekly {
+            let selectedDays = Weekday.allCases.filter { repeatDays.contains($0) && weekdayCondition.allowsSelection(of: $0) }
+            schedule.repeatDays = selectedDays
+            schedule.weekdayCondition = weekdayCondition
+            if let original = editingSchedule, original.repeatType == .weekly,
+               weekdayCondition == (original.weekdayCondition ?? .includeHolidays) {
+                schedule.weekdayCondition = original.weekdayCondition
+                let originalSelectableDays = original.repeatDays.filter(weekdayCondition.allowsSelection(of:))
+                if Set(selectedDays) == Set(originalSelectableDays) {
+                    schedule.repeatDays = original.repeatDays
+                }
+            }
+        }
+        schedule.recurrenceStartDay = schedule.repeatType == .once ? nil : editingSchedule?.recurrenceStartDay
+        return schedule
     }
 
     private static let defaultStartTime = date(fromHHmm: "07:00")
@@ -259,11 +396,11 @@ final class ScheduleFormViewModel: ObservableObject {
         return formatter
     }()
 
-    private static func date(fromHHmm string: String) -> Date {
+    static func date(fromHHmm string: String) -> Date {
         timeFormatter.date(from: string) ?? Date()
     }
 
-    private static func hhmm(from date: Date) -> String {
+    static func hhmm(from date: Date) -> String {
         timeFormatter.string(from: date)
     }
 

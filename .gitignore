@@ -19,6 +19,7 @@ GoogleService-Info.plist
 # Xcode
 xcuserdata/
 DerivedData/
+/LocalPackages/
 *.xcuserstate
 
 # ローカル環境固有（他人の環境では動かない・個人情報を含む）

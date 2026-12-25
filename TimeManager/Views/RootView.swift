@@ -15,6 +15,7 @@ struct RootView: View {
                 OnboardingView(onFinish: { authViewModel.didCompleteOnboarding = true })
             } else {
                 MainTabView()
+                    .modifier(OperationBannerHost())
             }
         }
         .environmentObject(authViewModel)
@@ -40,20 +41,16 @@ struct RootView: View {
     /// 両方から呼ばれる（2026-07-30：重複していた処理を共通化）
     private func onForegroundActive() {
         // FR-19共通ルール#7 トリガー③：フォアグラウンド復帰のたびに7日先までの通知範囲を延長する
-        Task {
-            for schedule in FirestoreService.shared.schedules {
-                await NotificationService.shared.rescheduleNotifications(for: schedule)
-            }
-        }
+        NotificationService.shared.refreshSchedules()
         // FR-20：日付が変わっている可能性があるため、フォアグラウンド復帰のたびに
         // ウィジェットの当日データを再計算する
-        WidgetDataBridge.updateTodayOccurrences(FirestoreService.shared.occurrences(overlapping: Date()), records: FirestoreService.shared.records)
+        FirestoreService.shared.updateWidgetData()
 
         // FR-20拡張（2026-08-11追加）：ウィジェット内で記録した未同期分をFirestoreへ反映する。
         // 同期後はrecordsが更新されるため、ウィジェットの表示を最新状態にするため再度書き出す
         Task {
             await WidgetRecordSyncService.reconcilePendingRecords()
-            WidgetDataBridge.updateTodayOccurrences(FirestoreService.shared.occurrences(overlapping: Date()), records: FirestoreService.shared.records)
+            FirestoreService.shared.updateWidgetData()
         }
 
         recalculateScreenTimeAllowance()

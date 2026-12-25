@@ -20,6 +20,8 @@ struct HomeView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var showScheduleForm = false
     @State private var privateEditor: PrivateEventEditor?
+    @State private var savedScheduleSnapshot: SavedScheduleSnapshot?
+    @State private var savedScheduleApply: SavedScheduleApplyViewModel?
     @Environment(\.scenePhase) private var scenePhase
     @State private var underlineProgress: CGFloat = 0
 
@@ -75,10 +77,16 @@ struct HomeView: View {
         .sheet(item: $privateEditor) { editor in
             PrivateEventFormSheet(event: editor.event, occurrence: editor.occurrence, initialDate: editor.date, service: viewModel.firestoreService)
         }
+        .sheet(item: $savedScheduleSnapshot) { snapshot in
+            SaveScheduleSheet(service: viewModel.firestoreService, snapshot: snapshot, onSuccess: OperationBanner.success)
+        }
+        .sheet(item: $savedScheduleApply) { model in
+            ApplySavedScheduleSheet(service: viewModel.firestoreService, model: model, onSuccess: OperationBanner.success)
+        }
         .background(Color.appPaper.ignoresSafeArea())
         .navigationBarTitleDisplayMode(.inline)
         .navigationDestination(for: ScheduleOccurrence.self) { occurrence in
-            ScheduleEditDestination(occurrence: occurrence, service: viewModel.firestoreService)
+            ScheduleEditDestination(occurrence: occurrence, service: viewModel.firestoreService, allowsAppliedPersonalization: true)
         }
         .sheet(isPresented: $showScheduleForm) {
             ScheduleNewDestination(initialDate: viewModel.homeDate, service: viewModel.firestoreService) {
@@ -90,18 +98,25 @@ struct HomeView: View {
     // MARK: - 日記帳（今日のページ）
 
     private var journal: some View {
-        ScrollView {
+        let service = viewModel.firestoreService
+        let privateDisplay = viewModel.todayPrivateEventDisplay
+        let holidayUnresolved = privateDisplay.hasUnresolvedHoliday || service.scheduleHolidayStatusUnresolved(on: viewModel.homeDate)
+        return ScrollView {
             VStack(alignment: .leading, spacing: 0) {
                 Color.clear.frame(height: 0).id("home-top")
                 header
                     .padding(.bottom, 20)
 
-                PrivateEventCard(display: viewModel.todayPrivateEventDisplay,
+                if holidayUnresolved {
+                    Text(WeeklyDayCondition.unavailableHolidayMessage)
+                        .font(.footnote).foregroundStyle(Color.appInkMuted).padding(.bottom, 12)
+                }
+                PrivateEventCard(display: privateDisplay,
                     hasSeries: viewModel.firestoreService.privateEvents.contains { $0.privateRecurrence != nil },
                     series: { viewModel.firestoreService.privateSeriesForEditing() },
-                    onAdd: { if privateEditor == nil && !showScheduleForm { privateEditor = PrivateEventEditor(date: viewModel.homeDate) } },
+                    onAdd: { if privateEditor == nil && !showScheduleForm && savedScheduleSnapshot == nil { privateEditor = PrivateEventEditor(date: viewModel.homeDate) } },
                     onEdit: { occurrence in
-                        guard privateEditor == nil && !showScheduleForm else { return }
+                        guard privateEditor == nil && !showScheduleForm && savedScheduleSnapshot == nil else { return }
                         privateEditor = PrivateEventEditor(occurrence: occurrence, date: viewModel.homeDate)
                     })
                     .padding(.bottom, 20)
@@ -110,13 +125,24 @@ struct HomeView: View {
                         Label("時間の予定", systemImage: "clock").font(.appFont(.headline, weight: .bold)).foregroundStyle(Color.appInk)
                         Spacer()
                         if allowsScheduleEditing {
+                            SavedScheduleMenu(date: viewModel.homeDate, save: {
+                                guard let ownerID = service.privateEventOwnerID else { return }
+                                cancelHomeMotion()
+                                savedScheduleSnapshot = SavedScheduleSnapshot(ownerID: ownerID, rows: service.savedScheduleRows(on: viewModel.homeDate, calendar: .current), date: viewModel.homeDate)
+                            }, apply: {
+                                guard let ownerID = service.privateEventOwnerID else { return }
+                                cancelHomeMotion()
+                                savedScheduleApply = SavedScheduleApplyViewModel(service: service, ownerID: ownerID, fixedDate: viewModel.homeDate)
+                            })
+                            .disabled(service.privateEventOwnerID == nil || interactionGate.isSuppressed || returnScroll.isHomeDaySliding)
                             Button { showScheduleForm = true } label: { Image(systemName: "plus").frame(width: 44, height: 44) }
                                 .tint(Color.appLeafText).disabled(interactionGate.isSuppressed || returnScroll.isHomeDaySliding)
                                 .accessibilityLabel("時間の予定を追加")
                         }
                     }
-                    ScheduleTimelineView(segments: viewModel.daySegments, category: viewModel.category, editDestination: { occurrence in
-                        AnyView(ScheduleEditDestination(occurrence: occurrence, service: viewModel.firestoreService))
+                    ScheduleTimelineView(displayDate: viewModel.homeDate, segments: viewModel.daySegments,
+                                         category: viewModel.category, editDestination: { occurrence in
+                        AnyView(ScheduleEditDestination(occurrence: occurrence, service: service, allowsAppliedPersonalization: true))
                     }, recordControls: { occurrence in
                         AnyView(StartStopButton(status: viewModel.status(for: occurrence), delayText: viewModel.delayText(for: occurrence),
                             onStart: { viewModel.startRecord(for: occurrence) }, onStop: { viewModel.stopRecord(for: occurrence) },
@@ -150,9 +176,12 @@ struct HomeView: View {
             if returnPending && date != returnDate { cancelHomeReturn() }
         }
         .onChange(of: returnContext.renderedRevision) { _ in cancelHomeMotion() }
+        .onChange(of: returnContext.isSelected(.home)) { selected in
+            if !selected { cancelHomeMotion() }
+        }
         .onChange(of: reduceMotion) { _ in
             returnScroll.cancelHomeDaySlide()
-            if returnPending { beginHomeReturn() }
+            returnScroll.finishImmediately()
         }
         .onChange(of: privateEditor != nil) { _ in cancelHomeMotion() }
         .onChange(of: showScheduleForm) { _ in cancelHomeMotion() }
@@ -170,11 +199,16 @@ struct HomeView: View {
     private func moveHomeDay(_ offset: Int) { cancelHomeMotion(); viewModel.moveDay(by: offset) }
 
     private func swipeHomeDay(_ offset: Int) {
+        guard let target = Calendar.current.date(byAdding: .day, value: offset, to: viewModel.homeDate) else { return }
+        slideHomeDay(to: target, direction: offset)
+    }
+
+    private func slideHomeDay(to target: Date, direction: Int) {
         cancelHomeMotion()
-        if !reduceMotion, let target = Calendar.current.date(byAdding: .day, value: offset, to: viewModel.homeDate) {
-            returnScroll.prepareHomeDaySlide(targetKey: target.dateKey, direction: offset)
+        if !reduceMotion {
+            returnScroll.prepareHomeDaySlide(targetKey: target.dateKey, direction: direction)
         }
-        viewModel.moveDay(by: offset)
+        viewModel.showDay(target)
     }
 
     private func homeContentDidLayout() {
@@ -188,10 +222,11 @@ struct HomeView: View {
     }
 
     private func beginHomeReturn() {
-        returnScroll.cancelHomeDaySlide()
-        cancelHomeReturn()
+        guard returnVisible, returnContext.isSelected(.home),
+              returnContext.revision() == returnContext.renderedRevision,
+              privateEditor == nil, !showScheduleForm,
+              !returnPending, !returnScroll.isAnimating, !returnScroll.isHomeDaySliding else { return }
         returnRevision &+= 1
-        guard returnContext.isSelected(.home) else { return }
         returnRouteRevision = returnContext.revision()
         returnDate = viewModel.homeDate
         returnPending = true
@@ -209,7 +244,19 @@ struct HomeView: View {
         guard returnPending, returnVisible, !returnScroll.isAnimating,
               returnContext.isSelected(.home), returnContext.revision() == returnRouteRevision,
               viewModel.homeDate == returnDate, privateEditor == nil, !showScheduleForm,
-              returnScroll.frame(.home, key: returnDate.dateKey) != nil else { return }
+              let atTop = returnScroll.isHomeAtTop(key: returnDate.dateKey) else { return }
+        let today = viewModel.currentDate
+        switch HomeDayReturnAction(atTop: atTop, displayedDate: returnDate, today: today) {
+        case .none:
+            returnPending = false
+            return
+        case .showToday(let direction):
+            returnPending = false
+            slideHomeDay(to: today, direction: direction)
+            return
+        case .scrollToTop:
+            break
+        }
         let request = returnRevision
         returnScroll.move(to: .home, key: returnDate.dateKey, centered: false, duration: reduceMotion ? 0 : 0.3) { reached in
             guard request == returnRevision, returnPending else { return }

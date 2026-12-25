@@ -41,4 +41,24 @@ struct Schedule: Identifiable, Codable, Hashable {
     /// 作成日時（`FieldValue.serverTimestamp()`で付与。2026-07-24追加）。繰り返し予定が
     /// 作成日より前の日には適用されないようにする判定に使う（`FirestoreService.schedules(on:)`参照）
     var createdAt: Date?
+    var weekdayCondition: WeeklyDayCondition? = nil
+    var recurrenceStartDay: String? = nil
+    var occurrenceExclusions: [ScheduleOccurrenceExclusion]? = nil
+}
+
+/// An excluded range of occurrence start days. The upper bound is exclusive.
+struct ScheduleOccurrenceExclusion: Codable, Hashable {
+    enum HolidayScope: String, Codable {
+        case any, ordinary, holiday
+    }
+
+    let from: String
+    var until: String?
+    let weekday: Weekday
+    let holidayScope: HolidayScope
+
+    func contains(_ day: String, weekday: Weekday, isHoliday: Bool) -> Bool {
+        self.weekday == weekday && from <= day && until.map { day < $0 } != false &&
+            (holidayScope == .any || holidayScope == (isHoliday ? .holiday : .ordinary))
+    }
 }

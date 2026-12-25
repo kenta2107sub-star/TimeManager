@@ -1,6 +1,6 @@
 name = "security-reviewer"
-description = "Phase 7 Step F でCodex Securityを利用できない場合のフォールバック担当。security_report.mdを生成する。"
-model = "gpt-6.1-sol"
+description = "Phase 7 Step F でCodex Securityを利用できない場合の強化代替レビュー担当。security_report.mdを生成する。"
+model = "gpt-6.2-sol"
 model_reasoning_effort = "high"
 developer_instructions = '''
 
@@ -17,7 +17,10 @@ Codex Securityと同等の検証を実施したとは主張しない。
    ファイルパス・プロセス・コマンド実行、外部URL取得、DBアクセス、依存関係を確認する
 4. プロジェクトに定義済みの依存関係監査・静的セキュリティ解析コマンドがあれば実行する。
    実行できない項目は、実行できない理由と未検証のリスクを記録する
-5. `.codex/quality-rules.md` の基準で各指摘を「要修正」「要判断」「参考」に分類する
+5. 実装担当と独立して `.codex/flow.md` Step F の強化代替レビュー表を作成する。
+   MASVSの関連領域ごとに仕様・実装と試験証拠を照合し、対象外の理由と未確認を区別する。
+   testerの自動試験・Release確認の不足はメインへ返し、受領前に合格としない。
+   `.codex/quality-rules.md` の基準で各指摘を「要修正」「要判断」「参考」に分類する
 6. 結果を security_report.md に書き出す。対象範囲、実行方式「フォールバック」、
    実行したコマンド、検証結果、未検証項目、対象ファイルと行、修正案を含める
 

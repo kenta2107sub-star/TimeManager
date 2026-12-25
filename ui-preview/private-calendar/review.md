@@ -1,5 +1,73 @@
 # プライベート予定・祝日表示 操作プレビュー
 
+## 2026-11-06追記：新モック承認済み・親720px／1100px実操作PASS
+
+ユーザーの今回の「承認」と続く「プラン不要で続けて」を親が受領し、親progressへの承認保存が通常ゲートで成功済み。Homeの今日＋先頭へのsmooth復帰、Calendarの旧月表示→方向付き2D月送り→今日セル／週へのsmooth復帰、および短い画面高の外枠可視性を含む新HTMLモックは承認済み。下の「承認待ち」「親再確認待ち」は本追記で更新する。実Reduce Motion設定・SwiftUI・物理touchは未確認で全体LIMITED、製品未反映。
+
+親tab2の1280×720では、前月10月→本文下→Calendarで11月6日選択へ戻り、今日セル／所属週全体がfooterより上で可視、外枠上24px付近とmenu画面内をAX／画像で確認PASS。Home本文下→Homeでも今日・挿絵を含む先頭とmenu可視PASS。1280×1100一時viewportはDOMreadでinner1280／1100、当時Home contentTop72.195／bottom867／scroll0を実測。Calendar前月→End（scroll278実測）→Calendarで11月6日選択・今日セル全体・footer可視をfreshAX／画像確認PASS。
+
+親の中間DOM採取はrequestAnimationFrame未提供TypeError、続くRuntime.evaluate1回timeoutで未取得としnativeAX／画像へ戻したため、親の中間／console全確認とはしない。子の既存中間／console0証拠、38群、旧22case、過去720高FAILとCSS修正は保持。親viewport.reset成功呼出、tab2 markDeliverable／CUA completion済み。詳細は `.codex/eval/results/calendar-home-return-preview-2026-11-06/short-height-followup/report.md`。
+
+前turnのreport追記は16:50:06 JSTの `[delegation_missing]` 拒否で未保存のまま停止し、再送・回避なし。本追記は新しい正式followupで記録した。今回はreport2件／review1件のみ更新し、コード／テスト／browser／serverは再実行・変更なし。server維持、writer解放済み。
+
+## 2026-11-06追記：720px高の今日見切れ（外枠修正／親再確認待ち）
+
+親の1280×720のnative AX代表操作で、Calendar復帰後に今日所属週が画面上側へ切れるFAILを確認。前版の1280×1100の確認では不足していた。920px固定のプレビュー外枠を、sticky上端24px・max-height:calc(100dvh - 48px)で実画面へ収めた（100vh fallback併記）。100px週高・予定カード・dock・復帰ロジック・製品UI寸法は不変。
+
+38群selfcheck PASS／HTTP200・配信SHA一致。子CUAは利用不可のため追加browser PASSなし。親tab2で720高／1100高のCalendar・Home代表操作を再確認待ち。元の37群／22caseは旧版証拠として保持。詳細 `.codex/eval/results/calendar-home-return-preview-2026-11-06/short-height-followup/report.md`。新プレビュー承認は未受領。
+
+## 2026-11-06：Home／Calendarの今日復帰モーション（HTML／新プレビュー承認待ち）
+
+SCR-03は今日＋外側先頭へ300msで滑らかに復帰。SCR-05は今月なら今日週へ直接、別月なら旧月を見せる縦移動→320msの方向付き2D横送り→今日週への縦移動。週100px・既存色・連続帯・固定dock・Home日送り位置保持を維持。今日週は本文／実画面／dockの実測可視領域へ寄せる。連打・別画面・手動日付・矢印／swipe・wheel等で古い処理を失効し、Home一時heightも取消時に解放する。programmatic指定日は復帰扱いしない。
+
+37群selfcheck PASS、CUAで1280×1100／375×812・明暗・dock有無、縦scroll中間値・横translate中間値・過去／未来／24か月差・割込み・計測左右キーを実操作。console error0/warning0。Home取消後の空日scrollHeight=clientHeight797、左右swipeは本文167／時間軸774を保持。新プレビュー承認は未受領、製品未反映。
+
+判定LIMITED：HTML主要操作PASS。Reduce Motionの実ブラウザ設定変更手段がなく、その設定下の目視は未確認（隔離VMでscroll／月送りの実分岐はPASS）。SwiftUI／物理touch／native方式／製品build未確認。詳細・画像・中間証拠・起動PIDは `.codex/eval/results/calendar-home-return-preview-2026-11-06/report.md`、`browser-checks.json`、`validation.json`。
+
+URL：`http://127.0.0.1:8765/ui-preview/private-calendar/?v=calendar-home-return-20261106&date=2026-11-06#calendar-page`。この版だけdate queryを確認用の今日へ使う（省略時2026-11-06）。旧queryの意味は維持。コンセプトは「日付の向こうから、今日の帳面へ」：日記帳の色と密度の中で位置を追える動きに絞り、新しい装飾カードは追加していない。writer解放済み。
+
+## 2026-11-04：私用行の日付・メモに補助アイコン（HTML／親ゲート待ち）
+
+承認済み追加表示計画に沿ってHome／Calendar日別の共通rowだけを更新。日付左はcalendar、メモ左はnoteのinlineSVG（14px、補助文字と同じcurrentColor、gap4px）。タイトル→日付→メモと先頭の色印を維持し、空メモは行とアイコンを作らない。長文はmin-width:0／overflow-wrap:anywhereで折り返し、flex-startと小さな上余白でアイコンを先頭行へ合わせる。SVGはaria-hidden=true。月bandへは追加していない。
+
+コンセプトは日記帳の補助欄を読む目印。既存の色・文字階層・帯・挿絵・ナビゲーションは維持し、新しい汎用カードや装飾を追加していない。既存のnavigateTabを書き換えず、下部Homeの切替・再タップで今日＋先頭0へ戻す既存検証（scrollTop800開始）をそのまま再利用した。
+
+selfcheckは既存30群＋行アイコン1群＝31群PASS／exit0、diff check成功。実rowを隔離DOMで生成し、両アイコンの存在／異なるpath／aria-hidden／currentColor、タイトル・日付・メモ順、空と未定義メモの省略、長文span構造、折返し・先頭揃えCSS、月band非追加を検証。HTTP200／配信とソース一致、既存8765を再利用。旧3filesは新run/beforeへ保全、旧結果と画像は不変。
+
+担当によるブラウザ回復調査は行わず、親のIAB実表示を待つ。実寸法・375px／各幅・両テーマ・文字拡大時のアイコン位置と長文折返し・console／画像は未確認。前版の親ナビゲーション実測は過去の証拠で、新アイコンの合格証拠へ流用しない。SwiftUI／実機／製品ビルド・設計・progress・README・フック認可・端末は未変更。新preview承認は未受領。
+
+URL：`http://localhost:8765/ui-preview/private-calendar/?v=navigation-20261104&date=2026-11-04&revision=private-row-icons-20261104#home`。証拠 `.codex/eval/results/private-row-icons-preview-2026-11-04/` のselfcheck.log／validation.json／before。Writer解放済み。
+
+## 2026-11-04：日付ナビゲーション追加（HTML／親ブラウザゲート待ち）
+
+Additional decisions承認後の追加だけを実装。両「今日に戻る」を除去し、下部Homeは今日／先頭、Calendarは今月・今日選択／先頭へ、切替・再タップとも復帰する。Home本文全体（時間軸・帯ボタン含む）の左スワイプは翌日、右は前日。月カレンダーは左で翌月、右で前月へ、矢印と同じ月末clamp（1/31→2/28、閏年2/29）を使う。
+
+40px以上かつabsX≧1.5×absYで、pointerup時に1回だけ移動。drag後のclickをcaptureで抑え、普通tapとkeyboard clickを維持する。フォーム／固定dock／下部navは日付スワイプ対象外。月送り・移動・scroll・pointercancelで500ms長押しを取り消す。Homeスワイプは本文と時間軸のscrollTopを保存・復元し、短い／空の日でブラウザに座標をclampされない最小高さを保持する。Homeタブで先頭復帰時に本文min-heightを解除。計測Map／timer／dockのDOMは日付ナビゲーションで作り直さない。
+
+コンセプトは既存の日記帳を横にめくる操作の追加。見出し・短い日付・枠線開始・可変時間軸・月100pxと連続3帯は変更していない。新配色・装飾・依存なし。
+
+selfcheckは既存26群＋追加4群＝30群PASS／exit 0。追加群は月末／閏年／年跨ぎ、閾値境界、本文・時間軸の縦位置、空日経由、タブ切替と再タップ、button起点dragのtap抑止、月swipeと長押し取消、縦scroll／pointercancel、dock／input／modal除外を実ハンドラーの隔離VMで確認した。diff check成功。HTTP200／配信とソース一致、既存8765を再利用して新serverを起動していない。
+
+担当CUAは今回もapps／browsers空、Native service startup failed。実ブラウザ操作・明暗サイズmatrix・console・画像・実touchは未確認で親へ引き継ぐ。前版の親IAB実測を今回の追加操作のPASSへ流用しない。製品native／Simulator／build／端末は未変更・未実行。新preview承認は未受領。
+
+URL：`http://localhost:8765/ui-preview/private-calendar/?v=navigation-20261104&date=2026-11-04#home`。新証拠 `.codex/eval/results/navigation-preview-2026-11-04/`、旧3filesは同runのbeforeへ保存。旧結果は不変。Writer解放済み。
+
+## 2026-11-04：見出し・日付・実時間の時間軸・月セル長押し（HTML／LIMITED）
+
+承認済み `.grill/schedule-heading-timeline-refinement-20261104.md` に沿って、SCR-03 Home／SCR-05 Calendar の既存HTMLだけを更新。見出しの文字色・太さ、カレンダー／時計SVG、緑の＋を共通化。私用行はタイトル→短い日付→メモへ、開始は帯の白黒文字色を継ぐ枠線付き「▶ 開始」（visual 64×28／hit 64×44、一覧も共通）へ変更した。
+
+時間の実区間 `[start,end)` で重複を判定し、各時・開始・終了を境界として通常90px/時と最小44px（Home保護予定56px）＋隙間2pxを満たす最小座標を時刻順に計算する。帯・目盛り・小型重複マークが同じ座標を利用。実際の重複だけ既存重ね・一覧を使い、短い予定の説明文を除去。月セル100px／連続3帯の既存CSSは維持した。
+
+月セル500ms長押しで押した日の開始日・終了日を持つ私用追加フォームを開く。通常タップ、長押し後クリック抑止、8px超移動・スクロール・pointercancel・blurの取消を実装。既存フォーム取消・通常の＋は共用している。新しい確認サンプル「11月4日：隣接予定・見出し・日付」「11月4日：連続する5分予定」を追加し、実重複・日跨ぎ・年末は既存サンプルを維持。
+
+コンセプトは「日記帳の時刻を整える」。既存の挿絵・色帯・書体・レイアウトを保ち、時刻と予定の実際の関係を視覚へ反映する変更へ限定。汎用カードの追加や新しい配色方針は導入していない。
+
+`node ui-preview/private-calendar/selfcheck.cjs` は26群PASS／exit 0。日付書式、隣接5分、真の重複、境界ごとの最小座標、隙間2px、目盛りとマークの非干渉、長押しタイマーと全取消、開始ラベル・aria・disabled、既存計測状態／左右スライド／tickを隔離VMで確認した。これはブラウザ実操作の証拠ではない。両テーマの既存文字ペアと4096色の帯文字コントラスト検査も継続成功。
+
+担当のCUAは `Browser is not available: iab`、一覧 `apps:[], browsers:[]`、`Sky Computer Use service startup request failed`。実ブラウザの320／375／428／1280px・明暗・文字拡大、overflow／実hit寸法、console、スクリーンショット、実タッチは未確認のため提示ゲート判定は親へ委譲する。SwiftUI・シミュレータ・実機・製品ビルドは今回の対象外。旧版のブラウザPASSを今回へ流用しない。
+
+URL：`http://localhost:8765/ui-preview/private-calendar/?v=heading-timeline-20261104&date=2026-11-04#home`。既存8765の停止をcurl exit7／listener不在で確認後、同ポートへloopback配信1本を再開し、HTTP200／配信とソース一致を確認。証拠：`.codex/eval/results/heading-timeline-preview-2026-11-04/`。今回の製品UI反映・新プレビュー承認は未実施。
+
 ## 2026-11-02：カード全体が指・マウスに追従する左右スライド
 
 親gateでpointercancel後の抑止フラグがkeyboard由来のclick（detail=0）まで止める経路を確認し、実ハンドラー回帰の赤（native exit 1）からguard一箇所を修正した。keyboard clickを通し、pointer clickとinertカードを止める期待を既存gesture群へ追加し、24群green（native exit 0）。原22群は不変。CSS・構造・閾値を変えていないため下記16表示条件と途中フレームは先行SHAの証拠として再利用する。修正後IABはbrowser unavailable／環境起動失敗で利用不能となり、実操作・console・最終tab復帰は再確認できていない。今回修正の確認状態はLIMITED。詳細は専用証拠の`keyboard-guard-report.md`。

@@ -1,3 +1,4 @@
+import Combine
 import XCTest
 @testable import TimeManager
 
@@ -7,7 +8,7 @@ import XCTest
 /// - `GardenViewModel`は`@MainActor`のためテストクラス全体を`@MainActor`にしている。
 /// - `recalculate()`はprivateだが、`periodType`のdidSetから同期的に呼ばれる。initで購読している
 ///   Combineパイプライン（`.receive(on: DispatchQueue.main)`）経由の初回呼び出しは非同期でありテストの
-///   タイミングに依存するため、本テストでは**必ず明示的に`periodType`へ代入し直して同期的にrecalculate()を
+///   タイミングに依存するため、集計値の単体テストでは**明示的に`periodType`へ代入し直して同期的にrecalculate()を
 ///   発火させてから**アサーションする（didSetは値が変化していなくても必ず発火するSwiftの仕様を利用）。
 /// - `periodDays(for:referenceDate:calendar:)`・`combine(...)`・`calculateStreaks(calendar:)`・
 ///   `rate(done:total:)`等はいずれも`private static/instance func`であり、`@testable import`でも
@@ -28,6 +29,7 @@ import XCTest
 @MainActor
 final class GardenViewModelTests: XCTestCase {
 
+    private typealias Record = TimeManager.Record
     private let calendar = Calendar.current
 
     private var todayKey: String { Date().dateKey }
@@ -87,6 +89,23 @@ final class GardenViewModelTests: XCTestCase {
         viewModel.periodType = viewModel.periodType
     }
 
+    private func makeAppliedRow(title: String, on day: Date,
+                                startTime: String = "00:01", endTime: String = "00:02") -> AppliedScheduleRow {
+        let content = SavedScheduleRow(rowID: UUID().uuidString, title: title, startTime: startTime,
+                                       endTime: endTime, categoryId: "cat_1", isProtectedTime: true,
+                                       preNotifyMinutesList: [], followUpMinutesList: [5])
+        return AppliedScheduleRow(sourceID: UUID().uuidString, rowID: content.id, weekday: day.weekday,
+                                  versions: [AppliedScheduleVersion(validFrom: day.dateKey,
+                                                                    weekdayCondition: .includeHolidays,
+                                                                    content: content)])
+    }
+
+    private func waitForScheduleUpdates() async {
+        await withCheckedContinuation { continuation in
+            DispatchQueue.main.async { continuation.resume() }
+        }
+    }
+
     // MARK: - hasProtectedSchedule（periodTypeに依存しない・全件対象）
 
     func test_hasProtectedSchedule_trueIfAnyProtectedScheduleExists_regardlessOfPeriod() {
@@ -105,6 +124,98 @@ final class GardenViewModelTests: XCTestCase {
         forceRecalculate(viewModel)
 
         XCTAssertFalse(viewModel.hasProtectedSchedule)
+    }
+
+    func testWeeklyAppliedProtectedScheduleAloneShowsCompletedReview() async {
+        let day = startOfToday()
+        let row = makeAppliedRow(title: "英語", on: day)
+        let start = time(day, hour: 0, minute: 1)
+        let end = time(day, hour: 0, minute: 2)
+        let record = makeDoneRecord(scheduleId: row.id, dateKey: day.dateKey, scheduledStart: start,
+                                    scheduledEnd: end, delayMinutes: 0)
+        let service = FirestoreService(schedules: [], categories: [], records: [record],
+                                       savedScheduleUserID: "review-test", appliedScheduleRows: [row])
+        let viewModel = GardenViewModel(firestoreService: service)
+        await waitForScheduleUpdates()
+
+        XCTAssertTrue(viewModel.hasProtectedSchedule)
+        XCTAssertEqual(viewModel.overallRate, 100)
+    }
+
+    func testReviewRecalculatesAfterWeeklyApplyAndOccurrenceException() async throws {
+        let day = startOfToday()
+        let manual = makeOnceSchedule(id: "manual", date: day.dateKey)
+        let record = makeDoneRecord(scheduleId: manual.id, dateKey: day.dateKey,
+                                    scheduledStart: time(day, hour: 0, minute: 1),
+                                    scheduledEnd: time(day, hour: 0, minute: 2), delayMinutes: 0)
+        let row = makeAppliedRow(title: "読書", on: day, startTime: "00:03", endTime: "00:04")
+        let source = SavedSchedule(id: row.sourceID, name: "朝", rows: row.versions.map(\.content))
+        let owner = "review-test"
+        let service = FirestoreService(schedules: [manual], categories: [], records: [record],
+                                       savedScheduleUserID: owner, savedSchedules: [source])
+        let viewModel = GardenViewModel(firestoreService: service)
+        await waitForScheduleUpdates()
+        XCTAssertEqual(viewModel.overallRate, 100)
+
+        let command = SavedScheduleApplyCommand(operationID: UUID().uuidString, sourceID: source.id,
+                                                rows: source.rows, weekdays: [day.weekday],
+                                                weekdayCondition: .includeHolidays, confirmedAt: day, mode: .keep)
+        let plan = try await service.previewSavedScheduleApplication(command, ownerID: owner)
+        _ = try await service.applySavedSchedule(command, confirming: plan, ownerID: owner)
+        await waitForScheduleUpdates()
+        XCTAssertEqual(viewModel.overallRate, 50)
+
+        let applied = try XCTUnwrap(service.appliedScheduleRows.first)
+        try await service.addScheduleException(ScheduleException(originalScheduleId: applied.id, date: day.dateKey,
+                                                                 overrideFields: ["isDeleted": "true"]))
+        await waitForScheduleUpdates()
+        XCTAssertEqual(viewModel.overallRate, 100)
+    }
+
+    func testReviewRecalculatesWhenOnlyAppliedRowsChange() async throws {
+        let future = try XCTUnwrap(calendar.date(byAdding: .day, value: 8, to: startOfToday()))
+        let row = makeAppliedRow(title: "英語", on: future)
+        let service = FirestoreService(schedules: [], categories: [], records: [], savedScheduleUserID: "review-test",
+                                       appliedScheduleRows: [row])
+        let viewModel = GardenViewModel(firestoreService: service)
+        await waitForScheduleUpdates()
+        XCTAssertTrue(viewModel.hasProtectedSchedule)
+        XCTAssertNil(viewModel.overallRate)
+
+        try await service.deleteSchedule(id: row.id)
+        await waitForScheduleUpdates()
+        XCTAssertFalse(viewModel.hasProtectedSchedule)
+    }
+
+    func testExcuseUsesEachAppliedOccurrenceTitleAndRecordsItsOriginalDay() async throws {
+        let day = daysAgo(1)
+        let first = makeAppliedRow(title: "読書", on: day)
+        let second = makeAppliedRow(title: "英語", on: day)
+        let moved = ScheduleException(originalScheduleId: second.id, date: day.dateKey,
+                                      overrideFields: ["title": "夜の英語", "startTime": "23:30", "endTime": "00:15"])
+        let service = FirestoreService(schedules: [], categories: [], records: [], savedScheduleUserID: "excuse-test",
+                                       appliedScheduleRows: [first, second], scheduleExceptions: [moved])
+        let viewModel = ExcuseViewModel(firestoreService: service, targets: [])
+        let nextDay = try XCTUnwrap(calendar.date(byAdding: .day, value: 1, to: day))
+        viewModel.refreshPendingTargets(asOf: time(nextDay, hour: 12, minute: 0))
+
+        XCTAssertEqual(viewModel.pendingTargets.map(\.scheduleId), [first.id, second.id])
+        for (row, title, reason) in [(first, "読書", ExcuseReason.busy), (second, "夜の英語", .forgot)] {
+            let target = try XCTUnwrap(viewModel.currentTarget)
+            XCTAssertEqual(target.scheduleId, row.id)
+            XCTAssertEqual(target.date, day.dateKey)
+            XCTAssertEqual(viewModel.scheduleTitle(for: target), title)
+
+            let saved = expectation(description: "Reason saved for \(title)")
+            let observation = viewModel.$isSaving.dropFirst().first(where: { !$0 }).sink { _ in saved.fulfill() }
+            defer { observation.cancel() }
+            viewModel.selectReason(reason)
+            XCTAssertTrue(viewModel.recordCurrent())
+            await fulfillment(of: [saved], timeout: 1)
+            XCTAssertEqual(service.record(scheduleId: row.id, date: day.dateKey)?.reason, reason)
+            XCTAssertNil(service.record(scheduleId: row.id, date: nextDay.dateKey))
+        }
+        XCTAssertTrue(viewModel.pendingTargets.isEmpty)
     }
 
     // MARK: - FR-10 実施率集計（rateDefinition: .completion がデフォルト）

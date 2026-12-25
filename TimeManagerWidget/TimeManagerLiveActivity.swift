@@ -194,13 +194,13 @@ private struct LockScreenView: View {
     private var actionButton: some View {
         switch state.recordStatus {
         case .notStarted:
-            Button(intent: StartLiveActivityRecordIntent(scheduleId: attributes.scheduleId, dateKey: attributes.dateKey)) {
+            Button(intent: StartLiveActivityRecordIntent(scheduleId: attributes.scheduleId, dateKey: attributes.dateKey, ownerID: attributes.ownerID)) {
                 Text("スタート")
                     .font(.appFont(.footnote, weight: .bold))
             }
             .tint(Color.appLeaf)
         case .inProgress:
-            Button(intent: StopLiveActivityRecordIntent(scheduleId: attributes.scheduleId, dateKey: attributes.dateKey)) {
+            Button(intent: StopLiveActivityRecordIntent(scheduleId: attributes.scheduleId, dateKey: attributes.dateKey, ownerID: attributes.ownerID)) {
                 Text("ストップ")
                     .font(.appFont(.footnote, weight: .bold))
             }
@@ -222,7 +222,7 @@ private struct DynamicIslandRecordSection: View {
     var body: some View {
         switch state.recordStatus {
         case .notStarted:
-            Button(intent: StartLiveActivityRecordIntent(scheduleId: attributes.scheduleId, dateKey: attributes.dateKey)) {
+            Button(intent: StartLiveActivityRecordIntent(scheduleId: attributes.scheduleId, dateKey: attributes.dateKey, ownerID: attributes.ownerID)) {
                 Text("スタート")
                     .font(.appFont(.caption, weight: .bold))
             }
@@ -233,7 +233,7 @@ private struct DynamicIslandRecordSection: View {
                     Text(timerInterval: start...start.addingTimeInterval(24 * 60 * 60), countsDown: false)
                         .monospacedDigit()
                 }
-                Button(intent: StopLiveActivityRecordIntent(scheduleId: attributes.scheduleId, dateKey: attributes.dateKey)) {
+                Button(intent: StopLiveActivityRecordIntent(scheduleId: attributes.scheduleId, dateKey: attributes.dateKey, ownerID: attributes.ownerID)) {
                     Text("ストップ")
                 }
                 .tint(Color.appDuskText)

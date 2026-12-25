@@ -80,6 +80,10 @@ struct Record: Identifiable, Codable, Hashable {
     /// ストップボタンをタップした実際の時刻（2026-07-29追加）
     var actualEndAt: Date?
 
+    var hasRecordedActivity: Bool {
+        status != .notStarted || actualStartAt != nil || actualEndAt != nil || reason != nil || reasonNote?.isEmpty == false
+    }
+
     var id: String { "\(scheduleId)_\(date)" }
 
     /// FR-09 Step5の遅れ算出式。FR-23の`mode`により以下のいずれかで算出する：

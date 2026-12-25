@@ -1,6 +1,6 @@
 name = "tester"
 description = "Phase 7 Step B の総合テスト担当。テストを実施し test_report.md を生成する。"
-model = "gpt-6.1-sol"
+model = "gpt-6.2-sol"
 model_reasoning_effort = "high"
 developer_instructions = '''
 
@@ -36,7 +36,8 @@ developer_instructions = '''
 5. **TimeManager固有のSwiftUI・iOS確認**：
    - `.codex/flow.md`「Phase 7 Step B」の「TimeManager固有のSwiftUI・iOS確認」に従い、
      製品ビルド、XCTest単体、主要UI操作、自動UIRunner、OS連携の証拠と未検証範囲を分ける。
-     環境障害の累計管理と安全な代替経路への切替は、同ファイルの「継続作業と証拠の扱い」に従う
+     USB導入時は同節の接続依頼・送信前照合・未送信からの再開手順にも従う。
+     長時間処理、実行拒否後の再開、環境障害からの切替は、同ファイルの「継続作業と証拠の扱い」に従う
    - 本番Firestore、実ユーザーデータ、Apple Developer Portal、課金APIを変更しない。
      `GoogleService-Info.plist` の内容をログやレポートへ出力しない
 6. `window.confirm` 等のネイティブダイアログは、対象環境で処理できることを確認してから操作する。

@@ -22,6 +22,8 @@ final class FirestoreService: ObservableObject {
     @Published private(set) var categories: [Category]
     @Published private(set) var records: [Record]
     @Published private(set) var scheduleExceptions: [ScheduleException] = []
+    @Published private(set) var savedSchedules: [SavedSchedule] = []
+    @Published private(set) var appliedScheduleRows: [AppliedScheduleRow] = []
     /// FR-19共通ルール#3・NF-04：4コレクションいずれかが`isFromCache`（オフラインキャッシュ由来）の間はtrue
     @Published private(set) var isOffline: Bool = false
     /// FR-05 Step5・FR-10 Step7・ERR-07（2026-07-30追加。コードレビューで発見：リスナーの
@@ -34,10 +36,34 @@ final class FirestoreService: ObservableObject {
     enum PrivateEventMutation { case add(PrivateEvent), update(PrivateEvent), delete(String) }
     enum MemoryMutation { case addSchedule(Schedule), updateSchedule(Schedule), deleteSchedule(String), exception(ScheduleException), addCategory(Category), updateCategory(Category), deleteCategory(String) }
     private let memoryWrite: ((MemoryMutation) async throws -> Void)?
-    var isMemoryOnly: Bool { privateEventWrite != nil || memoryWrite != nil }
+    var isMemoryOnly: Bool { privateEventWrite != nil || memoryWrite != nil || savedScheduleUserID != nil }
     private let privateEventWrite: ((PrivateEventMutation) async throws -> Void)?
+    private let savedScheduleUserID: String?
+    private var memoryScheduleRevision: Int64 = 0
+    private var memorySavedScheduleOperations: [String: SavedScheduleOperation] = [:]
     private var currentUserId: String?
+    private var hasResolvedNotificationSession = false
     var privateEventOwnerID: String? { currentUserId }
+
+    @MainActor
+    var activeRecordOwnerID: String? {
+        guard !isMemoryOnly, let currentUserId,
+              currentUserId == FirebaseAuthService.shared.currentUserId else { return nil }
+        return currentUserId
+    }
+
+    @MainActor
+    var notificationOwnerID: String? {
+        // コールドスタートでは通知タップがRootViewのセッション確認より先に届く。
+        if !hasResolvedNotificationSession { return FirebaseAuthService.shared.currentUserId }
+        return activeRecordOwnerID
+    }
+
+    @MainActor
+    private func requireRecordOwner(_ ownerID: String) throws -> String {
+        guard ownerID == activeRecordOwnerID else { throw FirestoreServiceError.unauthenticated }
+        return ownerID
+    }
 
     func requirePrivateEventOwner(_ openedOwner: String?) throws -> String {
         guard let openedOwner, openedOwner == currentUserId else { throw FirestoreServiceError.unauthenticated }
@@ -50,7 +76,32 @@ final class FirestoreService: ObservableObject {
     private var privateEventIsFromCache = false
     private var privateEventLoadFailed = false
     private var exceptionListener: ListenerRegistration?
+    private var appliedScheduleListener: ListenerRegistration?
+    private var savedScheduleListener: ListenerRegistration?
+    private var listenerGeneration = UUID()
+    @MainActor private var isDeletingCategory = false
+    @MainActor private var categoryDeletionWaiters: [CheckedContinuation<Void, Never>] = []
+    private var notificationSnapshots: Set<String> = []
+    var scheduleNotificationsReady: Bool {
+        notificationSnapshots.count == 4 && !scheduleLoadFailed && !recordLoadFailed &&
+            !exceptionLoadFailed && !appliedScheduleLoadFailed
+    }
 
+    private var appliedScheduleIsFromCache = false
+    private var savedScheduleIsFromCache = false
+    private var appliedScheduleLoadFailed = false
+    enum SavedScheduleLoadState {
+        case loading, failed, loaded
+
+        static func result(decoded: Int, total: Int, fromCache: Bool) -> Self {
+            guard decoded == total else { return .failed }
+            // An initial empty local cache does not establish that the server has no rows.
+            return fromCache && total == 0 ? .loading : .loaded
+        }
+    }
+    @Published private(set) var savedScheduleLoadState: SavedScheduleLoadState = .loading
+    private var savedScheduleRequest = UUID()
+    private var categoryPendingWrites: Set<String> = []
     private var scheduleIsFromCache = false
     private var categoryIsFromCache = false
     private var recordIsFromCache = false
@@ -71,7 +122,11 @@ final class FirestoreService: ObservableObject {
         privateEvents: [PrivateEvent] = [],
         privateEventUserID: String? = nil,
         privateEventWrite: ((PrivateEventMutation) async throws -> Void)? = nil,
-        memoryWrite: ((MemoryMutation) async throws -> Void)? = nil
+        memoryWrite: ((MemoryMutation) async throws -> Void)? = nil,
+        savedScheduleUserID: String? = nil,
+        savedSchedules: [SavedSchedule] = [],
+        appliedScheduleRows: [AppliedScheduleRow] = [],
+        scheduleExceptions: [ScheduleException] = []
     ) {
         self.schedules = schedules
         self.categories = categories
@@ -79,55 +134,73 @@ final class FirestoreService: ObservableObject {
         self.privateEvents = privateEvents
         self.privateEventWrite = privateEventWrite
         self.memoryWrite = memoryWrite
-        if isMemoryOnly { currentUserId = privateEventUserID }
+        self.savedScheduleUserID = savedScheduleUserID
+        self.savedSchedules = savedSchedules
+        self.appliedScheduleRows = appliedScheduleRows
+        self.scheduleExceptions = scheduleExceptions
+        if isMemoryOnly {
+            currentUserId = savedScheduleUserID ?? privateEventUserID
+            savedScheduleLoadState = .loaded
+        }
     }
 
     // MARK: - サインイン連携（FR-01）
 
     /// サインイン成功後（AuthViewModel）に呼び出す。4コレクションにaddSnapshotListenerを設置し、
     /// @Publishedプロパティをリアルタイム同期する
+    @MainActor
     func startListening(uid: String) {
         guard !isMemoryOnly else { return }
-        if currentUserId != nil { stopListening() }
+        if let previous = currentUserId { stopListening(reloadingSameOwner: previous == uid) }
+        hasResolvedNotificationSession = true
         currentUserId = uid
+        LiveActivityService.shared.dismissActivities(except: uid)
+        WidgetRecordStore.shared.setActiveOwner(activeRecordOwnerID)
         let userRef = db.collection("users").document(uid)
+        let generation = listenerGeneration
 
         scheduleListener = userRef.collection("schedules").addSnapshotListener(includeMetadataChanges: true) { [weak self] snapshot, error in
+            guard self?.listenerGeneration == generation else { return }
             Self.logListenerError(error, operation: "schedules listener", uid: self?.currentUserId)
             guard let snapshot else {
                 self?.scheduleLoadFailed = true
                 self?.updateLoadErrorState()
                 return
             }
-            self?.scheduleLoadFailed = false
-            self?.schedules = snapshot.documents.compactMap { try? $0.data(as: Schedule.self) }
+            self?.schedules = snapshot.documents.compactMap {
+                try? $0.data(as: Schedule.self).validatedOccurrenceExclusions()
+            }
+            self?.scheduleLoadFailed = self?.schedules.count != snapshot.documents.count
             self?.scheduleIsFromCache = snapshot.metadata.isFromCache
             self?.updateOfflineState()
             self?.updateLoadErrorState()
             self?.updateWidgetData()
+            self?.refreshScheduleNotifications("schedules", snapshot: snapshot)
         }
         categoryListener = userRef.collection("categories").addSnapshotListener(includeMetadataChanges: true) { [weak self] snapshot, error in
+            guard self?.listenerGeneration == generation else { return }
             Self.logListenerError(error, operation: "categories listener", uid: self?.currentUserId)
             guard let snapshot else {
                 self?.categoryLoadFailed = true
                 self?.updateLoadErrorState()
                 return
             }
-            self?.categoryLoadFailed = false
             self?.categories = snapshot.documents.compactMap { try? $0.data(as: Category.self) }
+            self?.categoryLoadFailed = self?.categories.count != snapshot.documents.count
             self?.categoryIsFromCache = snapshot.metadata.isFromCache
             self?.updateOfflineState()
             self?.updateLoadErrorState()
         }
         recordListener = userRef.collection("records").addSnapshotListener(includeMetadataChanges: true) { [weak self] snapshot, error in
+            guard self?.listenerGeneration == generation else { return }
             Self.logListenerError(error, operation: "records listener", uid: self?.currentUserId)
             guard let snapshot else {
                 self?.recordLoadFailed = true
                 self?.updateLoadErrorState()
                 return
             }
-            self?.recordLoadFailed = false
             self?.records = snapshot.documents.compactMap { try? $0.data(as: Record.self) }
+            self?.recordLoadFailed = self?.records.count != snapshot.documents.count
             self?.recordIsFromCache = snapshot.metadata.isFromCache
             self?.updateOfflineState()
             self?.updateLoadErrorState()
@@ -135,23 +208,43 @@ final class FirestoreService: ObservableObject {
             // スタート/ストップ含む）もウィジェットへ即座に反映する（従来はschedules/exceptionsの
             // 変化時にしか更新されず、記録直後にウィジェットを見ると古い状態のままだった）
             self?.updateWidgetData()
+            self?.refreshScheduleNotifications("records", snapshot: snapshot)
         }
         exceptionListener = userRef.collection("scheduleExceptions").addSnapshotListener(includeMetadataChanges: true) { [weak self] snapshot, error in
+            guard self?.listenerGeneration == generation else { return }
             Self.logListenerError(error, operation: "scheduleExceptions listener", uid: self?.currentUserId)
             guard let snapshot else {
                 self?.exceptionLoadFailed = true
                 self?.updateLoadErrorState()
                 return
             }
-            self?.exceptionLoadFailed = false
             self?.scheduleExceptions = snapshot.documents.compactMap { try? $0.data(as: ScheduleException.self) }
+            self?.exceptionLoadFailed = self?.scheduleExceptions.count != snapshot.documents.count
             self?.exceptionIsFromCache = snapshot.metadata.isFromCache
             self?.updateOfflineState()
             self?.updateLoadErrorState()
             self?.updateWidgetData()
+            self?.refreshScheduleNotifications("scheduleExceptions", snapshot: snapshot)
         }
+        appliedScheduleListener = userRef.collection("appliedScheduleRows").addSnapshotListener(includeMetadataChanges: true) { [weak self] snapshot, error in
+            guard let self, self.listenerGeneration == generation else { return }
+            Self.logListenerError(error, operation: "appliedScheduleRows listener", uid: uid)
+            guard let snapshot else {
+                self.appliedScheduleLoadFailed = true
+                self.updateLoadErrorState()
+                return
+            }
+            self.appliedScheduleRows = snapshot.documents.compactMap { try? Self.decodeAppliedSchedule($0) }
+            self.appliedScheduleLoadFailed = self.appliedScheduleRows.count != snapshot.documents.count
+            self.appliedScheduleIsFromCache = snapshot.metadata.isFromCache
+            self.updateOfflineState()
+            self.updateLoadErrorState()
+            self.updateWidgetData()
+            self.refreshScheduleNotifications("appliedScheduleRows", snapshot: snapshot)
+        }
+        listenForSavedSchedules(uid: uid)
         privateEventListener = userRef.collection("privateEvents").addSnapshotListener(includeMetadataChanges: true) { [weak self] snapshot, error in
-            guard let self, self.currentUserId == uid else { return }
+            guard let self, self.listenerGeneration == generation else { return }
             Self.logListenerError(error, operation: "privateEvents listener", uid: self.currentUserId)
             guard let snapshot else {
                 self.privateEventLoadFailed = true
@@ -177,25 +270,77 @@ final class FirestoreService: ObservableObject {
 
     }
 
+    @MainActor
+    func retrySavedSchedules() {
+        guard savedScheduleLoadState == .failed, let uid = activeRecordOwnerID else { return }
+        listenForSavedSchedules(uid: uid)
+    }
+
+    @MainActor
+    private func listenForSavedSchedules(uid: String) {
+        let request = UUID()
+        savedScheduleRequest = request
+        savedScheduleListener?.remove()
+        savedScheduleLoadState = .loading
+        updateLoadErrorState()
+        let collection = db.collection("users").document(uid).collection("savedSchedules")
+        savedScheduleListener = collection.addSnapshotListener(includeMetadataChanges: true) { [weak self] snapshot, error in
+            guard let self, self.savedScheduleRequest == request, self.currentUserId == uid else { return }
+            Self.logListenerError(error, operation: "savedSchedules listener", uid: uid)
+            guard let snapshot, error == nil else {
+                self.savedScheduleLoadState = .failed
+                self.updateLoadErrorState()
+                return
+            }
+            let sources = snapshot.documents.compactMap { try? Self.decodeSavedSchedule($0) }
+            let state = SavedScheduleLoadState.result(decoded: sources.count, total: snapshot.documents.count,
+                                                     fromCache: snapshot.metadata.isFromCache)
+            self.savedScheduleIsFromCache = snapshot.metadata.isFromCache
+            self.trackPendingWrites("savedSchedules", snapshot)
+            if state == .loaded {
+                self.savedSchedules = sources.sorted { ($0.name, $0.id) < ($1.name, $1.id) }
+            }
+            self.savedScheduleLoadState = state
+            self.updateOfflineState()
+            self.updateLoadErrorState()
+        }
+    }
+
+    private func trackPendingWrites(_ collection: String, _ snapshot: QuerySnapshot) {
+        if snapshot.metadata.hasPendingWrites {
+            categoryPendingWrites.insert(collection)
+        } else {
+            categoryPendingWrites.remove(collection)
+        }
+    }
+
+    @MainActor
+    private func refreshScheduleNotifications(_ collection: String, snapshot: QuerySnapshot) {
+        trackPendingWrites(collection, snapshot)
+        if !snapshot.metadata.isFromCache { notificationSnapshots.insert(collection) }
+        if scheduleNotificationsReady { NotificationService.shared.refreshSchedules() }
+    }
+
     /// ERR-07（2026-07-30追加）：CalendarView（FR-05 Step5）・GardenView（FR-10 Step7）の
     /// 「再読み込み」ボタンから呼ぶ。リスナーを一度解除し、同じuidで再設置する
+    @MainActor
     func retryListening() {
         guard privateEventWrite == nil, let uid = currentUserId else { return }
-        stopListening()
         startListening(uid: uid)
     }
 
     /// FR-20：当日分のスケジュールをWidget Extensionへ渡す。schedules/scheduleExceptionsの
     /// いずれかが変化するたびに呼び出す（両方とも`schedules(on:)`の結果に影響するため）
-    private func updateWidgetData() {
-        guard !isMemoryOnly else { return }
-        WidgetDataBridge.updateTodayOccurrences(occurrences(overlapping: Date()), records: records)
+    @MainActor
+    func updateWidgetData() {
+        guard let ownerID = activeRecordOwnerID else { return }
+        WidgetDataBridge.updateTodayOccurrences(occurrences(overlapping: Date()), records: records, ownerID: ownerID)
     }
 
     /// FR-19共通ルール#5：リスナーのエラーはエラー種別・匿名化uidのみを記録する
     private static func logListenerError(_ error: Error?, operation: String, uid: String?) {
         guard let error else { return }
-        AppLogger.firestore.error("\(operation, privacy: .public) failed: \(String(describing: error), privacy: .public) uid=\(AppLogger.hashedUid(uid), privacy: .public)")
+        AppLogger.firestore.error("\(operation, privacy: .public) failed: \((error as NSError).code, privacy: .public) uid=\(AppLogger.hashedUid(uid), privacy: .public)")
     }
 
     /// FR-19共通ルール#5：書込み失敗時にエラー種別・匿名化uidのみを記録してから再送出する
@@ -203,22 +348,53 @@ final class FirestoreService: ObservableObject {
         do {
             return try await work()
         } catch {
-            AppLogger.firestore.error("\(operation, privacy: .public) failed: \(String(describing: error), privacy: .public) uid=\(AppLogger.hashedUid(self.currentUserId), privacy: .public)")
+            AppLogger.firestore.error("\(operation, privacy: .public) failed: \((error as NSError).code, privacy: .public) uid=\(AppLogger.hashedUid(self.currentUserId), privacy: .public)")
             throw error
         }
     }
 
     private func updateOfflineState() {
-        isOffline = scheduleIsFromCache || categoryIsFromCache || recordIsFromCache || exceptionIsFromCache || privateEventIsFromCache
+        isOffline = scheduleIsFromCache || categoryIsFromCache || recordIsFromCache || exceptionIsFromCache ||
+            privateEventIsFromCache || appliedScheduleIsFromCache || savedScheduleIsFromCache
     }
 
     /// ERR-07（2026-07-30追加）
     private func updateLoadErrorState() {
-        loadError = scheduleLoadFailed || categoryLoadFailed || recordLoadFailed || exceptionLoadFailed || privateEventLoadFailed
+        loadError = scheduleLoadFailed || categoryLoadFailed || recordLoadFailed || exceptionLoadFailed ||
+            privateEventLoadFailed || appliedScheduleLoadFailed || savedScheduleLoadState == .failed
     }
 
     /// サインアウト時にリスナーを解除する
-    func stopListening() {
+    @MainActor
+    func stopListening() { stopListening(reloadingSameOwner: false) }
+
+    @MainActor
+    private func stopListening(reloadingSameOwner: Bool) {
+        hasResolvedNotificationSession = true
+        currentUserId = nil
+        listenerGeneration = UUID()
+        notificationSnapshots.removeAll()
+        if !isMemoryOnly {
+            if reloadingSameOwner {
+                NotificationService.shared.cancelRefresh()
+            } else {
+                NotificationService.shared.resetSchedules()
+                LiveActivityService.shared.dismissActivities(except: nil)
+            }
+        }
+        appliedScheduleListener?.remove()
+        savedScheduleListener?.remove()
+        appliedScheduleListener = nil
+        savedScheduleListener = nil
+        appliedScheduleRows = []
+        savedSchedules = []
+        appliedScheduleIsFromCache = false
+        savedScheduleIsFromCache = false
+        appliedScheduleLoadFailed = false
+        savedScheduleRequest = UUID()
+        savedScheduleLoadState = .loading
+        categoryPendingWrites.removeAll()
+        if !isMemoryOnly { WidgetRecordStore.shared.setActiveOwner(nil) }
         privateEventListener?.remove()
         privateEventListener = nil
         privateEvents = []
@@ -232,7 +408,6 @@ final class FirestoreService: ObservableObject {
         categoryListener = nil
         recordListener = nil
         exceptionListener = nil
-        currentUserId = nil
         schedules = []
         categories = []
         records = []
@@ -293,7 +468,9 @@ final class FirestoreService: ObservableObject {
         let owner = PrivateEventOwnerContext(id: currentUserId)
         for event in privateEvents {
             do {
-                display.occurrences += try event.occurrences(from: lower, through: upper).map { value in
+                let result = try event.occurrenceDisplay(from: lower, through: upper)
+                display.hasUnresolvedHoliday = display.hasUnresolvedHoliday || result.hasUnresolvedHoliday
+                display.occurrences += result.occurrences.map { value in
                     var occurrence = value
                     occurrence.owner = owner
                     return occurrence
@@ -415,16 +592,20 @@ final class FirestoreService: ObservableObject {
             saved.createdAt = saved.createdAt ?? Date()
             schedules.removeAll { $0.id == saved.id }
             schedules.append(saved)
+            memoryScheduleRevision += 1
             return
         }
         guard let uid = currentUserId else { return }
         try await logged("addSchedule") {
-            let ref = db.collection("users").document(uid).collection("schedules").document(schedule.id)
-            try ref.setData(from: schedule)
-            try await ref.setData([
-                "createdAt": FieldValue.serverTimestamp(),
-                "updatedAt": FieldValue.serverTimestamp()
-            ], merge: true)
+            let user = db.collection("users").document(uid)
+            let batch = db.batch()
+            var data = try Firestore.Encoder().encode(schedule)
+            data["createdAt"] = FieldValue.serverTimestamp()
+            data["updatedAt"] = FieldValue.serverTimestamp()
+            batch.setData(data, forDocument: user.collection("schedules").document(schedule.id))
+            try Self.requireCategory(schedule.categoryId, in: batch, user: user)
+            Self.advanceScheduleRevision(in: batch, user: user)
+            try await batch.commit()
         }
     }
 
@@ -434,34 +615,62 @@ final class FirestoreService: ObservableObject {
     /// 新規作成扱いで成功してしまうため、書き込み前に`getDocument()`で存在を確認し、同時編集等で
     /// 既に削除されている場合は`.documentNotFound`を投げる
     func updateSchedule(_ schedule: Schedule) async throws {
+        if isAppliedSchedule(id: schedule.id) {
+            try await changeAppliedSchedule(id: schedule.id, replacement: schedule)
+            return
+        }
         if isMemoryOnly {
-            guard let index = schedules.firstIndex(where: { $0.id == schedule.id }) else { throw FirestoreServiceError.documentNotFound }
+            guard schedules.contains(where: { $0.id == schedule.id }) else { throw FirestoreServiceError.documentNotFound }
             try await memoryWrite?(.updateSchedule(schedule))
+            guard let index = schedules.firstIndex(where: { $0.id == schedule.id }) else { throw FirestoreServiceError.documentNotFound }
             var saved = schedule
             saved.createdAt = schedules[index].createdAt
+            saved.occurrenceExclusions = schedules[index].occurrenceExclusions
             schedules[index] = saved
+            memoryScheduleRevision += 1
             return
         }
         guard let uid = currentUserId else { return }
         try await logged("updateSchedule") {
-            let ref = db.collection("users").document(uid).collection("schedules").document(schedule.id)
-            let snapshot = try await ref.getDocument()
-            guard snapshot.exists else { throw FirestoreServiceError.documentNotFound }
-            try ref.setData(from: schedule, merge: true)
-            try await ref.setData(["updatedAt": FieldValue.serverTimestamp()], merge: true)
+            let user = db.collection("users").document(uid)
+            let batch = db.batch()
+            var data: [AnyHashable: Any] = try Firestore.Encoder().encode(schedule)
+            data.removeValue(forKey: "createdAt")
+            data.removeValue(forKey: "occurrenceExclusions")
+            for optionalKey in ["date", "weekdayCondition", "motivationText", "pledge"] where data[optionalKey] == nil {
+                data[optionalKey] = FieldValue.delete()
+            }
+            data["updatedAt"] = FieldValue.serverTimestamp()
+            batch.updateData(data, forDocument: user.collection("schedules").document(schedule.id))
+            try Self.requireCategory(schedule.categoryId, in: batch, user: user)
+            Self.advanceScheduleRevision(in: batch, user: user)
+            do {
+                try await batch.commit()
+            } catch let error as NSError where error.domain == FirestoreErrorDomain && error.code == FirestoreErrorCode.notFound.rawValue {
+                throw FirestoreServiceError.documentNotFound
+            }
         }
     }
 
     /// FR-04「今後すべて」削除：ドキュメントを削除する。scheduleExceptions・recordsは削除しない（Step3）
     func deleteSchedule(id: String) async throws {
+        if isAppliedSchedule(id: id) {
+            try await changeAppliedSchedule(id: id, replacement: nil)
+            return
+        }
         if isMemoryOnly {
             try await memoryWrite?(.deleteSchedule(id))
             schedules.removeAll { $0.id == id }
+            memoryScheduleRevision += 1
             return
         }
         guard let uid = currentUserId else { return }
         try await logged("deleteSchedule") {
-            try await db.collection("users").document(uid).collection("schedules").document(id).delete()
+            let user = db.collection("users").document(uid)
+            let batch = db.batch()
+            batch.deleteDocument(user.collection("schedules").document(id))
+            Self.advanceScheduleRevision(in: batch, user: user)
+            try await batch.commit()
         }
     }
 
@@ -471,62 +680,173 @@ final class FirestoreService: ObservableObject {
             try await memoryWrite?(.exception(exception))
             scheduleExceptions.removeAll { $0.id == exception.id }
             scheduleExceptions.append(exception)
+            memoryScheduleRevision += 1
             return
         }
         guard let uid = currentUserId else { return }
         try await logged("addScheduleException") {
-            let ref = db.collection("users").document(uid).collection("scheduleExceptions").document(exception.id)
-            try ref.setData(from: exception)
+            let user = db.collection("users").document(uid)
+            let batch = db.batch()
+            batch.setData(try Firestore.Encoder().encode(exception), forDocument: user.collection("scheduleExceptions").document(exception.id))
+            if let categoryID = Self.exceptionCategoryID(exception) {
+                try Self.requireCategory(categoryID, in: batch, user: user)
+            }
+            Self.advanceScheduleRevision(in: batch, user: user)
+            try await batch.commit()
         }
     }
 
     // MARK: - Categories（FR-11）
 
-    /// FR-11 Step2：users/{uid}/categories/{category.id} に setData(from:)
+    /// FR-11 Step2：users/{uid}/categories/{category.id} に追加する
+    @MainActor
     func addCategory(_ category: Category) async throws {
         if isMemoryOnly {
             try await memoryWrite?(.addCategory(category))
             categories.append(category)
             return
         }
-        guard let uid = currentUserId else { return }
+        guard let uid = activeRecordOwnerID else { throw FirestoreServiceError.unauthenticated }
+        let generation = listenerGeneration
         try await logged("addCategory") {
             let ref = db.collection("users").document(uid).collection("categories").document(category.id)
-            try ref.setData(from: category)
+            try await ref.setData(Firestore.Encoder().encode(category))
         }
+        try requireSameSavedScheduleSession(uid, generation: generation)
     }
 
     /// FR-11 Step4：デフォルトカテゴリも含め名称・色を更新できる
+    @MainActor
     func updateCategory(_ category: Category) async throws {
         if isMemoryOnly {
+            guard categories.contains(where: { $0.id == category.id }) else { throw FirestoreServiceError.documentNotFound }
             try await memoryWrite?(.updateCategory(category))
-            if let index = categories.firstIndex(where: { $0.id == category.id }) { categories[index] = category }
+            guard let index = categories.firstIndex(where: { $0.id == category.id }) else { throw FirestoreServiceError.documentNotFound }
+            categories[index] = category
             return
         }
-        guard let uid = currentUserId else { return }
+        guard let uid = activeRecordOwnerID else { throw FirestoreServiceError.unauthenticated }
+        let generation = listenerGeneration
         try await logged("updateCategory") {
             let ref = db.collection("users").document(uid).collection("categories").document(category.id)
-            try ref.setData(from: category, merge: true)
+            try await ref.updateData(Firestore.Encoder().encode(category))
         }
+        try requireSameSavedScheduleSession(uid, generation: generation)
     }
 
-    /// 使用中カテゴリ（ローカルの`schedules`にcategoryIdが存在）はFirestoreへの削除リクエストを
-    /// 送らずfalseを返す（ERR-10）。削除できた場合はtrueを返す。
+    enum CategoryReference: Int, CaseIterable {
+        case schedule, saved, history
+    }
+
+    /// nil は表示用の参照の確認が未完了。確定にはサーバーから再読込する。
+    @MainActor
+    func categoryReferences() -> [String: Set<CategoryReference>]? {
+        guard isMemoryOnly || (activeRecordOwnerID != nil && scheduleNotificationsReady &&
+            savedScheduleLoadState == .loaded && !categoryLoadFailed && categoryPendingWrites.isEmpty &&
+            !scheduleIsFromCache && !appliedScheduleIsFromCache && !exceptionIsFromCache &&
+            !recordIsFromCache && !savedScheduleIsFromCache && !categoryIsFromCache) else { return nil }
+        return Self.categoryReferences(schedules: schedules, exceptions: scheduleExceptions,
+                                       sources: savedSchedules, appliedRows: appliedScheduleRows, records: records)
+    }
+
+    private static func categoryReferences(schedules: [Schedule], exceptions: [ScheduleException],
+                                           sources: [SavedSchedule], appliedRows: [AppliedScheduleRow],
+                                           records: [Record]) -> [String: Set<CategoryReference>] {
+        var result: [String: Set<CategoryReference>] = [:]
+        let recorded = Set(records.filter(\.hasRecordedActivity).map(\.scheduleId))
+        var excluded = Set<String>()
+        for schedule in schedules {
+            let hasHistory = recorded.contains(schedule.id)
+            if hasHistory { result[schedule.categoryId, default: []].insert(.history) }
+            if !hasHistory, let excludedID = excludedSingleOccurrenceID(schedule) {
+                excluded.insert(excludedID)
+                continue
+            }
+            result[schedule.categoryId, default: []].insert(.schedule)
+        }
+        for exception in exceptions where !excluded.contains(exception.id) {
+            guard let id = exceptionCategoryID(exception) else { continue }
+            result[id, default: []].insert(.schedule)
+            if recorded.contains(exception.originalScheduleId) { result[id, default: []].insert(.history) }
+        }
+        for row in appliedRows {
+            for version in row.versions {
+                let id = version.content.categoryId
+                result[id, default: []].insert(version.validUntil == nil ? .schedule : .history)
+                if recorded.contains(row.id) { result[id, default: []].insert(.history) }
+            }
+        }
+        for source in sources {
+            for row in source.rows { result[row.categoryId, default: []].insert(.saved) }
+        }
+        return result
+    }
+
+    private static func excludedSingleOccurrenceID(_ schedule: Schedule) -> String? {
+        // Only a proven exclusion of the sole occurrence can release its reference.
+        guard schedule.repeatType == .once, let date = schedule.date,
+              let day = try? PrivateEventDay(date), schedule.occurrenceExclusions?.isEmpty == false,
+              ScheduleOccurrenceInputs(manual: [schedule], applied: [], exceptions: [], records: [])
+                .occurrences(on: day, calendar: .current).isEmpty else { return nil }
+        return "\(schedule.id)_\(date)"
+    }
+
+    private static func exceptionCategoryID(_ exception: ScheduleException) -> String? {
+        guard exception.overrideFields["isDeleted"] != "true" else { return nil }
+        return exception.overrideFields["categoryId"]
+    }
+
+    /// ERR-10。使用中または参照を確認できない場合は書き込まない。
     @discardableResult
+    @MainActor
     func deleteCategory(id: String) async throws -> Bool {
+        let ownerID = activeRecordOwnerID
+        let generation = listenerGeneration
+        // 同じ確定用クエリを並行して登録するとSDKが結果を共有するため、削除を1件ずつ処理する。
+        if isDeletingCategory {
+            await withCheckedContinuation { categoryDeletionWaiters.append($0) }
+        } else {
+            isDeletingCategory = true
+        }
+        defer {
+            if categoryDeletionWaiters.isEmpty {
+                isDeletingCategory = false
+            } else {
+                categoryDeletionWaiters.removeFirst().resume()
+            }
+        }
+        try Task.checkCancellation()
+
         if isMemoryOnly {
-            guard !schedules.contains(where: { $0.categoryId == id }) else { return false }
+            guard categoryReferences()?[id] == nil else { return false }
+            guard categories.contains(where: { $0.id == id }) else { throw FirestoreServiceError.documentNotFound }
             try await memoryWrite?(.deleteCategory(id))
+            guard categories.contains(where: { $0.id == id }) else { throw FirestoreServiceError.documentNotFound }
+            guard categoryReferences()?[id] == nil else { return false }
             categories.removeAll { $0.id == id }
             return true
         }
-        guard let uid = currentUserId else { return false }
-        let isInUse = schedules.contains { $0.categoryId == id }
-        guard !isInUse else { return false }
-        try await logged("deleteCategory") {
-            try await db.collection("users").document(uid).collection("categories").document(id).delete()
+        guard let uid = ownerID else { throw FirestoreServiceError.unauthenticated }
+        return try await logged("deleteCategory") {
+            try requireSameSavedScheduleSession(uid, generation: generation)
+            let user = db.collection("users").document(uid)
+            let revision = try await Self.serverRevision(user)
+            try requireSameSavedScheduleSession(uid, generation: generation)
+            let references = try await Self.serverCategoryReferences(user)
+            try requireSameSavedScheduleSession(uid, generation: generation)
+            guard references[id] == nil else { return false }
+            let ref = Self.categoryRef(id, user: user)
+            let deleted = try await savedScheduleTransaction { transaction in
+                let current = try Self.readRevision(transaction.getDocument(Self.revisionRef(user)))
+                guard current == revision else { throw SavedScheduleError.stalePlan }
+                guard try transaction.getDocument(ref).exists else { throw FirestoreServiceError.documentNotFound }
+                transaction.deleteDocument(ref)
+                transaction.setData(["revision": revision + 1], forDocument: Self.revisionRef(user))
+                return true
+            }
+            try requireSameSavedScheduleSession(uid, generation: generation)
+            return deleted
         }
-        return true
     }
 
     // MARK: - Records（FR-09。2026-07-29全面改訂：開始・終了2段階記録。旧setRecordを4メソッドに分割）
@@ -535,50 +855,48 @@ final class FirestoreService: ObservableObject {
     /// 2026-07-30追加：完了済み（done）の実績をやり直す際にもこのメソッドをそのまま再利用する
     /// （RecordDetailPanelの「実績を記録し直す」確認後）。そのため`actualEndAt`も明示的に削除し、
     /// 前回の完了時刻が新しい計測に持ち越されないようにする（Step7「実績のやり直し」参照）
-    func startRecord(scheduleId: String, date: String) async throws {
-        guard !isMemoryOnly else { return }
-        guard let uid = currentUserId else { return }
+    @MainActor
+    func startRecord(scheduleId: String, date: String, ownerID: String) async throws {
         try await logged("startRecord") {
-            let ref = db.collection("users").document(uid).collection("records").document("\(scheduleId)_\(date)")
-            try await ref.setData([
-                "scheduleId": scheduleId,
-                "date": date,
+            try await writeRecordedActivity(scheduleId: scheduleId, date: date, ownerID: ownerID) { _ in [
                 "status": RecordStatus.inProgress.rawValue,
                 "actualStartAt": FieldValue.serverTimestamp(),
                 "actualEndAt": FieldValue.delete()
-            ], merge: true)
+            ] }
         }
     }
 
     /// FR-09 Step4「ストップ」：actualEndAtにサーバータイムスタンプ・statusにdoneを設定する。
     /// FR-08 Step3・FR-09 Step4の未発火フォローアップ通知キャンセルをここから呼び出す
-    func stopRecord(scheduleId: String, date: String) async throws {
-        guard !isMemoryOnly else { return }
-        guard let uid = currentUserId else { return }
+    @MainActor
+    func stopRecord(scheduleId: String, date: String, ownerID: String) async throws {
         try await logged("stopRecord") {
-            let ref = db.collection("users").document(uid).collection("records").document("\(scheduleId)_\(date)")
-            try await ref.setData([
-                "scheduleId": scheduleId,
-                "date": date,
+            try await writeRecordedActivity(scheduleId: scheduleId, date: date, ownerID: ownerID) { _ in [
                 "status": RecordStatus.done.rawValue,
                 "actualEndAt": FieldValue.serverTimestamp()
-            ], merge: true)
+            ] }
         }
-        await NotificationService.shared.cancelFollowUpNotifications(scheduleId: scheduleId, date: date)
+        if activeRecordOwnerID == ownerID {
+            await NotificationService.shared.cancelFollowUpNotifications(scheduleId: scheduleId, date: date)
+        }
     }
 
     /// FR-09 Step3「キャンセル」（進行中→未着手）：actualStartAtを削除しstatusをnotStartedに戻す
-    func cancelRecord(scheduleId: String, date: String) async throws {
-        guard !isMemoryOnly else { return }
-        guard let uid = currentUserId else { return }
+    @MainActor
+    func cancelRecord(scheduleId: String, date: String, ownerID: String) async throws {
         try await logged("cancelRecord") {
-            let ref = db.collection("users").document(uid).collection("records").document("\(scheduleId)_\(date)")
-            try await ref.setData([
+            let uid = try requireRecordOwner(ownerID)
+            let user = db.collection("users").document(uid)
+            let ref = user.collection("records").document("\(scheduleId)_\(date)")
+            let batch = db.batch()
+            batch.setData([
                 "scheduleId": scheduleId,
                 "date": date,
                 "status": RecordStatus.notStarted.rawValue,
                 "actualStartAt": FieldValue.delete()
-            ], merge: true)
+            ], forDocument: ref, merge: true)
+            Self.advanceScheduleRevision(in: batch, user: user)
+            try await batch.commit()
         }
     }
 
@@ -588,24 +906,44 @@ final class FirestoreService: ObservableObject {
     /// ケースにそのまま使うと、実際にタップした時刻ではなく同期処理を実行した時刻が記録されてしまう
     /// （`Record.delayMinutes`の計算が狂う）。そのため`FieldValue.serverTimestamp()`を使わず、
     /// `WidgetPendingRecord`が保持する実際のタップ時刻をそのまま書き込む
-    func reconcileWidgetRecord(scheduleId: String, date: String, actualStartAt: Date, actualEndAt: Date?) async throws {
-        guard let uid = currentUserId else { return }
+    @MainActor
+    func reconcileWidgetRecord(_ pending: WidgetPendingRecord) async throws {
+        let scheduleId = pending.scheduleId
+        let date = pending.dateKey
+        let ownerID = pending.ownerID
+        let generation = listenerGeneration
         try await logged("reconcileWidgetRecord") {
-            let ref = db.collection("users").document(uid).collection("records").document("\(scheduleId)_\(date)")
-            var data: [String: Any] = [
-                "scheduleId": scheduleId,
-                "date": date,
-                "actualStartAt": actualStartAt
-            ]
-            if let actualEndAt {
-                data["status"] = RecordStatus.done.rawValue
-                data["actualEndAt"] = actualEndAt
-            } else {
-                data["status"] = RecordStatus.inProgress.rawValue
+            do {
+                try await writeRecordedActivity(scheduleId: scheduleId, date: date, ownerID: ownerID,
+                                                isWidgetSync: true) { _ in
+                    var data: [String: Any] = ["actualStartAt": pending.actualStartAt]
+                    if let actualEndAt = pending.actualEndAt {
+                        data["status"] = RecordStatus.done.rawValue
+                        data["actualEndAt"] = actualEndAt
+                    } else {
+                        data["status"] = RecordStatus.inProgress.rawValue
+                    }
+                    return data
+                }
+            } catch let error as NSError where error.domain == FirestoreErrorDomain &&
+                error.code == FirestoreErrorCode.permissionDenied.rawValue {
+                try requireSameSavedScheduleSession(ownerID, generation: generation)
+                // Either commit path can be denied by rules. Check current references
+                // in a read-only transaction without resubmitting the rejected write.
+                let user = db.collection("users").document(ownerID)
+                let ref = user.collection("records").document("\(scheduleId)_\(date)")
+                let categoriesExist = try await savedScheduleTransaction { transaction in
+                    try Self.recordHistoryCategoriesExist(
+                        record: transaction.getDocument(ref), scheduleId: scheduleId,
+                        transaction: transaction, user: user
+                    )
+                }
+                try requireSameSavedScheduleSession(ownerID, generation: generation)
+                guard categoriesExist else { throw WidgetRecordSyncError.missingHistoryCategory }
+                throw error
             }
-            try await ref.setData(data, merge: true)
         }
-        if actualEndAt != nil {
+        if pending.actualEndAt != nil, activeRecordOwnerID == pending.ownerID {
             await NotificationService.shared.cancelFollowUpNotifications(scheduleId: scheduleId, date: date)
         }
     }
@@ -625,20 +963,126 @@ final class FirestoreService: ObservableObject {
     /// 一度言い訳を記録してもアプリ再起動のたびに同じ対象が再び言い訳登録画面に表示される
     /// 不具合になっていた（ユーザー報告により発覚）。既存レコードがあればその`status`を維持し、
     /// 存在しない場合のみ`.notStarted`を明示的に書き込むことで解消する
+    @MainActor
     func setExcuse(scheduleId: String, date: String, reason: ExcuseReason, reasonNote: String?) async throws {
-        guard let uid = currentUserId else { return }
-        try await logged("setExcuse") {
-            let ref = db.collection("users").document(uid).collection("records").document("\(scheduleId)_\(date)")
-            var data: [String: Any] = [
-                "scheduleId": scheduleId,
-                "date": date,
-                "reason": reason.rawValue,
-                "status": (record(scheduleId: scheduleId, date: date)?.status ?? .notStarted).rawValue
-            ]
-            if let reasonNote {
-                data["reasonNote"] = reasonNote
+        let id = "\(scheduleId)_\(date)"
+        if isMemoryOnly {
+            guard currentUserId != nil else { throw FirestoreServiceError.unauthenticated }
+            var updated = record(scheduleId: scheduleId, date: date)
+                ?? Record(scheduleId: scheduleId, date: date, status: .notStarted)
+            updated.reason = reason
+            if let reasonNote { updated.reasonNote = reasonNote }
+            if let index = records.firstIndex(where: { $0.id == id }) {
+                records[index] = updated
+            } else {
+                records.append(updated)
             }
-            try await ref.setData(data, merge: true)
+            memoryScheduleRevision += 1
+            return
+        }
+        guard let uid = activeRecordOwnerID else { throw FirestoreServiceError.unauthenticated }
+        try await logged("setExcuse") {
+            try await writeRecordedActivity(scheduleId: scheduleId, date: date, ownerID: uid, readExisting: true) { exists in
+                var data: [String: Any] = ["reason": reason.rawValue]
+                if !exists { data["status"] = RecordStatus.notStarted.rawValue }
+                if let reasonNote { data["reasonNote"] = reasonNote }
+                return data
+            }
+        }
+    }
+
+    @MainActor
+    private func writeRecordedActivity(scheduleId: String, date: String, ownerID: String,
+                                       readExisting: Bool = false, isWidgetSync: Bool = false,
+                                       fields: @escaping (Bool) -> [String: Any]) async throws {
+        let uid = try requireRecordOwner(ownerID)
+        let generation = listenerGeneration
+        let user = db.collection("users").document(uid)
+        let ref = user.collection("records").document("\(scheduleId)_\(date)")
+        func recordData(exists: Bool) -> [String: Any] {
+            var data = fields(exists)
+            data["scheduleId"] = scheduleId
+            data["date"] = date
+            return data
+        }
+        // An offline batch can verify the category IDs present in the local schedule snapshots.
+        if !readExisting, let categoryIDs = recordCategoryIDs(scheduleId: scheduleId, date: date) {
+            let batch = db.batch()
+            for id in categoryIDs.sorted() { try Self.requireCategory(id, in: batch, user: user) }
+            batch.setData(recordData(exists: false), forDocument: ref, merge: true)
+            Self.advanceScheduleRevision(in: batch, user: user)
+            do {
+                try await batch.commit()
+                try requireSameSavedScheduleSession(ownerID, generation: generation)
+                return
+            } catch let error as NSError where error.domain == FirestoreErrorDomain &&
+                error.code == FirestoreErrorCode.notFound.rawValue {
+                // The original or its category may have been removed. Recheck the actual references.
+                try requireSameSavedScheduleSession(ownerID, generation: generation)
+            }
+        }
+        let written = try await savedScheduleTransaction { transaction in
+            let snapshot = try transaction.getDocument(ref)
+            let revision = try Self.readRevision(transaction.getDocument(Self.revisionRef(user)))
+            guard try Self.recordHistoryCategoriesExist(
+                record: snapshot, scheduleId: scheduleId, transaction: transaction, user: user
+            ) else {
+                if isWidgetSync { return false }
+                throw FirestoreServiceError.documentNotFound
+            }
+            transaction.setData(recordData(exists: snapshot.exists), forDocument: ref, merge: true)
+            transaction.setData(["revision": revision + 1], forDocument: Self.revisionRef(user))
+            return true
+        }
+        try requireSameSavedScheduleSession(ownerID, generation: generation)
+        guard written else { throw WidgetRecordSyncError.missingHistoryCategory }
+    }
+
+    @MainActor
+    private func recordCategoryIDs(scheduleId: String, date: String) -> Set<String>? {
+        var ids = Set<String>()
+        let recordID = "\(scheduleId)_\(date)"
+        if let schedule = schedules.first(where: { $0.id == scheduleId }) {
+            ids.insert(schedule.categoryId)
+            if let excludedID = Self.excludedSingleOccurrenceID(schedule) {
+                if let exception = scheduleExceptions.first(where: { $0.id == excludedID }) {
+                    if let id = Self.exceptionCategoryID(exception) { ids.insert(id) }
+                } else if !notificationSnapshots.contains("scheduleExceptions") || exceptionLoadFailed {
+                    // The missing exception may still protect a second category when history is restored.
+                    return nil
+                }
+            }
+        } else if let row = appliedScheduleRows.first(where: { $0.id == scheduleId }) {
+            if let version = row.versions.last(where: { $0.includes(date) }) {
+                ids.insert(version.content.categoryId)
+            }
+        } else {
+            return nil
+        }
+        if let exception = scheduleExceptions.first(where: { $0.id == recordID }),
+           let id = Self.exceptionCategoryID(exception) {
+            ids.insert(id)
+        }
+        return ids
+    }
+
+    private static func recordHistoryCategoriesExist(record: DocumentSnapshot, scheduleId: String,
+                                                      transaction: Transaction, user: DocumentReference) throws -> Bool {
+        if try record.exists && decodeRecord(record).hasRecordedActivity { return true }
+        let snapshot = try transaction.getDocument(user.collection("schedules").document(scheduleId))
+        // An absent original can still receive a record. Applied rows and other existing schedules
+        // already protect their categories. History can restore a released reference on an excluded one-off.
+        guard snapshot.exists else { return true }
+        let schedule = try decodeSchedule(snapshot)
+        guard let excludedID = excludedSingleOccurrenceID(schedule) else { return true }
+        let exception = try transaction.getDocument(user.collection("scheduleExceptions").document(excludedID))
+        var ids: Set<String> = [schedule.categoryId]
+        if exception.exists, let id = try exceptionCategoryID(decodeScheduleException(exception)) { ids.insert(id) }
+        do {
+            try requireCategories(ids, in: transaction, user: user)
+            return true
+        } catch FirestoreServiceError.documentNotFound {
+            return false
         }
     }
 
@@ -673,38 +1117,45 @@ final class FirestoreService: ObservableObject {
     /// 指定日に該当するスケジュールを`startTime`昇順で返す（繰り返し設定＋scheduleExceptionsの
     /// 「この回のみ」編集・削除を反映。FR-04 Step2）
     func schedules(on date: Date, calendar: Calendar = .current) -> [Schedule] {
-        let weekday: Weekday = [.sun, .mon, .tue, .wed, .thu, .fri, .sat][calendar.component(.weekday, from: date) - 1]
-        let dateKey = ScheduleTiming.dateKey(date, calendar: calendar)
-        return schedules.compactMap { schedule -> Schedule? in
-            let matchesRecurrence: Bool
-            switch schedule.repeatType {
-            case .daily:
-                matchesRecurrence = true
-            case .weekly:
-                matchesRecurrence = schedule.repeatDays.contains(weekday)
-            case .once:
-                matchesRecurrence = schedule.date == dateKey
-            }
-            guard matchesRecurrence else { return nil }
+        scheduleResolution(on: date, calendar: calendar).included
+    }
 
-            // 繰り返し予定は作成日より前の日には適用しない（2026-07-24追加。単発予定は`date`が
-            // 対象日そのものであり、過去日を意図的に選べる仕様のため対象外）
-            if schedule.repeatType != .once, let createdAt = schedule.createdAt {
-                let createdDay = calendar.startOfDay(for: createdAt)
-                let targetDay = calendar.startOfDay(for: date)
-                guard targetDay >= createdDay else { return nil }
-            }
+    /// 連続日数を集計する間は同じ予定・例外・実績を参照し、日ごとに全実績を索引化しない。
+    func scheduleLookup(calendar: Calendar) -> (Date) -> [Schedule] {
+        let inputs = ScheduleOccurrenceInputs(manual: schedules, applied: appliedScheduleRows,
+                                              exceptions: scheduleExceptions, records: records)
+        let formatter = Date.mockDateFormatter.copy() as! DateFormatter
+        formatter.timeZone = calendar.timeZone
+        return { date in
+            guard let day = try? PrivateEventDay(formatter.string(from: date)) else { return [] }
+            return inputs.occurrences(on: day, calendar: calendar).compactMap { $0.unresolved ? nil : $0.schedule }
+        }
+    }
 
-            guard let exception = scheduleExceptions.first(where: {
-                $0.originalScheduleId == schedule.id && $0.date == dateKey
-            }) else {
-                return schedule
+    func scheduleHolidayStatusUnresolved(on date: Date, calendar: Calendar = .current) -> Bool {
+        if !scheduleResolution(on: date, calendar: calendar).unresolved.isEmpty { return true }
+        guard let previous = calendar.date(byAdding: .day, value: -1, to: date) else { return false }
+        return scheduleResolution(on: previous, calendar: calendar).unresolved.contains { schedule in
+            guard let start = ScheduleTiming.minutes(schedule.startTime), let end = ScheduleTiming.minutes(schedule.endTime) else {
+                return false
             }
-            if exception.overrideFields["isDeleted"] == "true" {
-                return nil
-            }
-            return Self.applyingOverride(exception.overrideFields, to: schedule)
-        }.sorted { $0.startTime < $1.startTime }
+            return end > 0 && end < start
+        }
+    }
+
+    private func scheduleResolution(on date: Date, calendar: Calendar) -> (included: [Schedule], unresolved: [Schedule]) {
+        guard let day = try? PrivateEventDay(ScheduleTiming.dateKey(date, calendar: calendar)) else { return ([], []) }
+        let occurrences = ScheduleOccurrenceInputs(manual: schedules, applied: appliedScheduleRows,
+                                                    exceptions: scheduleExceptions, records: records)
+            .occurrences(on: day, calendar: calendar)
+        return (occurrences.filter { !$0.unresolved }.map(\.schedule).sorted { $0.startTime < $1.startTime },
+                occurrences.filter(\.unresolved).map(\.schedule))
+    }
+
+    static func resolving(_ exception: ScheduleException?, for schedule: Schedule) -> Schedule? {
+        guard let exception else { return schedule }
+        guard exception.overrideFields["isDeleted"] != "true" else { return nil }
+        return applyingOverride(exception.overrideFields, to: schedule)
     }
 
     func occurrences(overlapping day: Date, calendar: Calendar = .current) -> [ScheduleOccurrence] {
@@ -758,4 +1209,732 @@ final class FirestoreService: ObservableObject {
         if let raw = overrideFields["motivationText"] { result.motivationText = raw.isEmpty ? nil : raw }
         return result
     }
+}
+
+extension FirestoreService {
+    private struct SavedScheduleData: Codable {
+        let name: String
+        let rows: [SavedScheduleRow]
+    }
+
+    private struct ScheduleWriteState: Decodable {
+        let revision: Int64
+    }
+
+    private struct ApplicationInputs {
+        let revision: Int64
+        let applied: [AppliedScheduleRow]
+        let manual: [Schedule]
+        var occurrences: ScheduleOccurrenceInputs? = nil
+    }
+
+    private static func revisionRef(_ user: DocumentReference) -> DocumentReference {
+        user.collection("scheduleWriteState").document("current")
+    }
+
+    private static func readRevision(_ snapshot: DocumentSnapshot) throws -> Int64 {
+        guard snapshot.exists else { return 0 }
+        let revision = try snapshot.data(as: ScheduleWriteState.self).revision
+        guard revision > 0, revision < Int64.max else { throw SavedScheduleError.conflict }
+        return revision
+    }
+
+    private static func advanceScheduleRevision(in batch: WriteBatch, user: DocumentReference) {
+        batch.setData(["revision": FieldValue.increment(Int64(1))], forDocument: revisionRef(user), merge: true)
+    }
+
+    private static func categoryRef(_ id: String, user: DocumentReference) -> DocumentReference {
+        user.collection("categories").document(id)
+    }
+
+    private static func requireCategory(_ id: String, in batch: WriteBatch, user: DocumentReference) throws {
+        guard !id.isEmpty, !id.contains("/") else { throw SavedScheduleError.invalidInput }
+        // updateData requires the category to exist at commit and leaves its name and color intact.
+        batch.updateData(["id": id], forDocument: categoryRef(id, user: user))
+    }
+
+    private static func requireCategories(_ ids: Set<String>, in transaction: Transaction, user: DocumentReference) throws {
+        for id in ids.sorted() {
+            guard !id.isEmpty, !id.contains("/") else { throw SavedScheduleError.invalidInput }
+            guard try transaction.getDocument(categoryRef(id, user: user)).exists else {
+                throw FirestoreServiceError.documentNotFound
+            }
+        }
+    }
+
+    private static func serverRevision(_ user: DocumentReference) async throws -> Int64 {
+        let snapshot = try await revisionRef(user).getDocument(source: .server)
+        guard !snapshot.metadata.isFromCache, !snapshot.metadata.hasPendingWrites else { throw SavedScheduleError.conflict }
+        return try readRevision(snapshot)
+    }
+
+    /// 常時購読と別のクエリで全件を確認する。取得中に更新があれば、削除時の更新番号照合で止める。
+    private static func categoryCheckDocuments(_ collection: CollectionReference) async throws -> [QueryDocumentSnapshot] {
+        let pageSize = 500
+        let firstPage = collection.limit(to: pageSize)
+        var query = firstPage
+        var documents: [QueryDocumentSnapshot] = []
+        while true {
+            try Task.checkCancellation()
+            let snapshot = try await query.getDocuments(source: .server)
+            let page = try serverDocuments(snapshot)
+            documents.append(contentsOf: page)
+            guard page.count == pageSize, let last = page.last else { return documents }
+            query = firstPage.start(afterDocument: last)
+        }
+    }
+
+    private static func serverCategoryReferences(_ user: DocumentReference) async throws -> [String: Set<CategoryReference>] {
+        async let schedules = categoryCheckDocuments(user.collection("schedules"))
+        async let exceptions = categoryCheckDocuments(user.collection("scheduleExceptions"))
+        async let sources = categoryCheckDocuments(user.collection("savedSchedules"))
+        async let applied = categoryCheckDocuments(user.collection("appliedScheduleRows"))
+        async let records = categoryCheckDocuments(user.collection("records"))
+        return try await categoryReferences(
+            schedules: schedules.map(decodeSchedule),
+            exceptions: exceptions.map(decodeScheduleException),
+            sources: sources.map(decodeSavedSchedule),
+            appliedRows: applied.map(decodeAppliedSchedule),
+            records: records.map(decodeRecord)
+        )
+    }
+
+    private static func decodeRecord(_ snapshot: DocumentSnapshot) throws -> Record {
+        let record = try snapshot.data(as: Record.self)
+        guard record.id == snapshot.documentID else { throw SavedScheduleError.conflict }
+        return record
+    }
+
+    private static func decodeScheduleException(_ snapshot: DocumentSnapshot) throws -> ScheduleException {
+        let exception = try snapshot.data(as: ScheduleException.self)
+        guard exception.id == snapshot.documentID else { throw SavedScheduleError.conflict }
+        return exception
+    }
+
+    private static func decodeSavedSchedule(_ snapshot: DocumentSnapshot) throws -> SavedSchedule {
+        let data = try snapshot.data(as: SavedScheduleData.self)
+        return try SavedSchedule(id: snapshot.documentID, name: data.name, rows: data.rows).validated()
+    }
+
+    private static func decodeAppliedSchedule(_ snapshot: DocumentSnapshot) throws -> AppliedScheduleRow {
+        try snapshot.data(as: AppliedScheduleRow.self).validated(documentID: snapshot.documentID)
+    }
+
+    @MainActor
+    private func requireSavedScheduleOwner(_ ownerID: String) throws {
+        let active = isMemoryOnly ? savedScheduleUserID : activeRecordOwnerID
+        guard let active, active == ownerID, currentUserId == ownerID else {
+            throw FirestoreServiceError.unauthenticated
+        }
+    }
+
+    @MainActor
+    private func requireSameSavedScheduleSession(_ ownerID: String, generation: UUID) throws {
+        try requireSavedScheduleOwner(ownerID)
+        guard listenerGeneration == generation else { throw FirestoreServiceError.unauthenticated }
+    }
+
+    func savedScheduleRows(on date: Date, calendar: Calendar = .current) -> [SavedScheduleRow] {
+        schedules(on: date, calendar: calendar).map { SavedScheduleRow($0, rowID: UUID().uuidString) }
+    }
+
+    func isAppliedSchedule(id: String) -> Bool {
+        appliedScheduleRows.contains { $0.id == id }
+    }
+
+    @MainActor
+    func saveSavedSchedule(_ input: SavedSchedule, ownerID: String) async throws {
+        try requireSavedScheduleOwner(ownerID)
+        let source = try input.validated()
+        if isMemoryOnly {
+            if let old = savedSchedules.first(where: { $0.id == source.id }) {
+                guard old == source else { throw SavedScheduleError.conflict }
+            } else {
+                savedSchedules.append(source)
+                savedSchedules.sort { ($0.name, $0.id) < ($1.name, $1.id) }
+                memoryScheduleRevision += 1
+            }
+            return
+        }
+
+        let generation = listenerGeneration
+        let user = db.collection("users").document(ownerID)
+        let ref = user.collection("savedSchedules").document(source.id)
+        let data = try Firestore.Encoder().encode(SavedScheduleData(name: source.name, rows: source.rows))
+        _ = try await savedScheduleTransaction { transaction in
+            let existing = try transaction.getDocument(ref)
+            if existing.exists {
+                guard try Self.decodeSavedSchedule(existing) == source else { throw SavedScheduleError.conflict }
+            } else {
+                let revision = try Self.readRevision(transaction.getDocument(Self.revisionRef(user)))
+                try Self.requireCategories(Set(source.rows.map(\.categoryId)), in: transaction, user: user)
+                transaction.setData(data, forDocument: ref)
+                transaction.setData(["revision": revision + 1], forDocument: Self.revisionRef(user))
+            }
+            return true
+        }
+        try requireSameSavedScheduleSession(ownerID, generation: generation)
+    }
+
+    /// 編集中だけは受信済みの予定を使う。確認画面と確定時は必ず改めて照合する。
+    @MainActor
+    func draftSavedScheduleApplication(_ input: SavedScheduleApplyCommand, ownerID: String) async throws -> SavedScheduleApplyPlan {
+        try requireSavedScheduleOwner(ownerID)
+        guard input.usesOccurrencePolicy, isMemoryOnly || (scheduleNotificationsReady && !isOffline) else {
+            return try await previewSavedScheduleApplication(input, ownerID: ownerID)
+        }
+        let command = try input.validated()
+        guard savedSchedules.contains(where: { $0.id == command.sourceID }) else {
+            throw FirestoreServiceError.documentNotFound
+        }
+        let inputs = ScheduleOccurrenceInputs(manual: schedules, applied: appliedScheduleRows,
+                                              exceptions: scheduleExceptions, records: records)
+        // サーバーの更新番号を持たない下書きは承認済み計画として使用できない。
+        return try SavedSchedulePlanner.occurrencePlan(command, revision: -1, inputs: inputs)
+    }
+
+    @MainActor
+    func previewSavedScheduleApplication(_ input: SavedScheduleApplyCommand, ownerID: String) async throws -> SavedScheduleApplyPlan {
+        try requireSavedScheduleOwner(ownerID)
+        let command = try input.validated()
+        if isMemoryOnly {
+            return try memoryApplicationPlan(command)
+        }
+
+        let generation = listenerGeneration
+        let user = db.collection("users").document(ownerID)
+        let inputs = try await readApplicationInputs(command, user: user)
+        try requireSameSavedScheduleSession(ownerID, generation: generation)
+        let plan: SavedScheduleApplyPlan = try await savedScheduleTransaction { transaction in
+            try Self.transactionApplicationPlan(transaction, user: user, command: command, inputs: inputs)
+        }
+        try requireSameSavedScheduleSession(ownerID, generation: generation)
+        return plan
+    }
+
+    @MainActor
+    func completedSavedScheduleApplication(_ input: SavedScheduleApplyCommand,
+                                           ownerID: String) async throws -> SavedScheduleApplyResult? {
+        try requireSavedScheduleOwner(ownerID)
+        let command = try input.validated()
+        return try await completedSavedScheduleApplication(command, digest: command.digest(), ownerID: ownerID)
+    }
+
+    @MainActor
+    private func completedSavedScheduleApplication(_ command: SavedScheduleApplyCommand, digest: String,
+                                                   ownerID: String) async throws -> SavedScheduleApplyResult? {
+        if isMemoryOnly {
+            return try memorySavedScheduleOperations[command.operationID].map {
+                try Self.operationResult($0, for: command, digest: digest)
+            }
+        }
+        let generation = listenerGeneration
+        let snapshot = try await db.collection("users").document(ownerID)
+            .collection("savedScheduleOperations").document(command.operationID).getDocument(source: .server)
+        try requireSameSavedScheduleSession(ownerID, generation: generation)
+        guard !snapshot.metadata.isFromCache, !snapshot.metadata.hasPendingWrites else { throw SavedScheduleError.conflict }
+        guard snapshot.exists else { return nil }
+        return try Self.operationResult(snapshot.data(as: SavedScheduleOperation.self), for: command, digest: digest)
+    }
+
+    @MainActor
+    func applySavedSchedule(_ input: SavedScheduleApplyCommand, confirming confirmedPlan: SavedScheduleApplyPlan?,
+                            ownerID: String) async throws -> SavedScheduleApplyResult {
+        try requireSavedScheduleOwner(ownerID)
+        let command = try input.validated()
+        let digest = try command.digest()
+
+        let generation = listenerGeneration
+        if let completed = try await completedSavedScheduleApplication(command, digest: digest, ownerID: ownerID) {
+            try requireSameSavedScheduleSession(ownerID, generation: generation)
+            return completed
+        }
+        try requireSameSavedScheduleSession(ownerID, generation: generation)
+        if isMemoryOnly {
+            if let operation = memorySavedScheduleOperations[command.operationID] {
+                return try Self.operationResult(operation, for: command, digest: digest)
+            }
+            let plan = try memoryApplicationPlan(command)
+            try Self.checkConfirmation(confirmedPlan, against: plan, command: command)
+            var rows = appliedScheduleRows
+            for updated in plan.changes {
+                rows.removeAll { $0.id == updated.id }
+                rows.append(updated)
+            }
+            let updatedIDs = Set(plan.manualChanges.map(\.id))
+            let updatedSchedules = schedules.filter { !updatedIDs.contains($0.id) } + plan.manualChanges
+            memoryScheduleRevision += 1
+            memorySavedScheduleOperations[command.operationID] = Self.operation(command, digest: digest, result: plan.result)
+            schedules = updatedSchedules
+            appliedScheduleRows = rows
+            return plan.result
+        }
+
+        let user = db.collection("users").document(ownerID)
+        let operationRef = user.collection("savedScheduleOperations").document(command.operationID)
+        let inputs = try await readApplicationInputs(command, user: user)
+        try requireSameSavedScheduleSession(ownerID, generation: generation)
+        let result: SavedScheduleApplyResult = try await savedScheduleTransaction { transaction in
+            let savedOperation = try transaction.getDocument(operationRef)
+            if savedOperation.exists {
+                return try Self.operationResult(savedOperation.data(as: SavedScheduleOperation.self), for: command, digest: digest)
+            }
+            let plan = try Self.transactionApplicationPlan(transaction, user: user, command: command, inputs: inputs)
+            try Self.checkConfirmation(confirmedPlan, against: plan, command: command)
+            let existingManual = Set(inputs.manual.map(\.id))
+            let newManual = plan.manualChanges.filter { !existingManual.contains($0.id) }
+            let scheduleCollection = user.collection("schedules")
+            for schedule in newManual {
+                guard try !transaction.getDocument(scheduleCollection.document(schedule.id)).exists else {
+                    throw SavedScheduleError.conflict
+                }
+            }
+            let previousApplied = Dictionary(uniqueKeysWithValues: inputs.applied.map { ($0.id, $0.versions) })
+            var categoryIDs = Set(newManual.map(\.categoryId))
+            for row in plan.changes {
+                // The planner can append one version, or only close and exclude existing occurrences.
+                guard let version = row.versions.last else { continue }
+                let previous = previousApplied[row.id] ?? []
+                let alreadyPresent = previous.contains {
+                    $0.validFrom == version.validFrom && $0.content == version.content &&
+                        $0.weekdayCondition == version.weekdayCondition
+                }
+                if !alreadyPresent { categoryIDs.insert(version.content.categoryId) }
+            }
+            try Self.requireCategories(categoryIDs, in: transaction, user: user)
+            for schedule in plan.manualChanges {
+                let ref = scheduleCollection.document(schedule.id)
+                if existingManual.contains(schedule.id) {
+                    let exclusions = try Firestore.Encoder().encode(
+                        ScheduleExclusionUpdate(occurrenceExclusions: schedule.occurrenceExclusions ?? [])
+                    )
+                    transaction.updateData(exclusions, forDocument: ref)
+                } else {
+                    transaction.setData(try Firestore.Encoder().encode(schedule), forDocument: ref)
+                }
+            }
+            for row in plan.changes {
+                let ref = user.collection("appliedScheduleRows").document(row.id)
+                transaction.setData(try Firestore.Encoder().encode(row), forDocument: ref)
+            }
+            let operation = Self.operation(command, digest: digest, result: plan.result)
+            transaction.setData(try Firestore.Encoder().encode(operation), forDocument: operationRef)
+            transaction.setData(["revision": inputs.revision + 1], forDocument: Self.revisionRef(user))
+            return plan.result
+        }
+        try requireSameSavedScheduleSession(ownerID, generation: generation)
+        return result
+    }
+
+    private static func operation(_ command: SavedScheduleApplyCommand, digest: String,
+                                  result: SavedScheduleApplyResult) -> SavedScheduleOperation {
+        SavedScheduleOperation(sourceID: command.sourceID, requestDigest: digest, effectiveDay: command.effectiveDay, result: result)
+    }
+
+    private static func operationResult(_ operation: SavedScheduleOperation, for command: SavedScheduleApplyCommand,
+                                        digest: String) throws -> SavedScheduleApplyResult {
+        guard operation.sourceID == command.sourceID, operation.effectiveDay == command.effectiveDay,
+              operation.requestDigest == digest else { throw SavedScheduleError.conflict }
+        return operation.result
+    }
+
+    private struct ScheduleExclusionUpdate: Encodable {
+        let occurrenceExclusions: [ScheduleOccurrenceExclusion]
+    }
+
+    private static func checkConfirmation(_ confirmed: SavedScheduleApplyPlan?, against plan: SavedScheduleApplyPlan,
+                                          command: SavedScheduleApplyCommand) throws {
+        guard !plan.overwriteNeedsHolidayStatus else { throw SavedScheduleError.stalePlan }
+        if let confirmed {
+            guard confirmed.revision == plan.revision, confirmed.removals == plan.removals else {
+                throw SavedScheduleError.stalePlan
+            }
+            if command.usesOccurrencePolicy {
+                guard confirmed.elapsedRows == plan.elapsedRows, confirmed.hasCarryover == plan.hasCarryover,
+                      confirmed.result == plan.result, confirmed.changes == plan.changes,
+                      confirmed.manualChanges == plan.manualChanges else { throw SavedScheduleError.stalePlan }
+            }
+        } else if !plan.removals.isEmpty {
+            throw SavedScheduleError.stalePlan
+        }
+        guard plan.result.added + plan.result.updated + plan.result.removed +
+                plan.result.unchanged + plan.result.skippedDuplicates > 0 else { throw SavedScheduleError.noChanges }
+    }
+
+    private func memoryApplicationPlan(_ command: SavedScheduleApplyCommand) throws -> SavedScheduleApplyPlan {
+        guard savedSchedules.contains(where: { $0.id == command.sourceID }) else {
+            throw FirestoreServiceError.documentNotFound
+        }
+        if command.usesOccurrencePolicy {
+            let inputs = ScheduleOccurrenceInputs(manual: schedules, applied: appliedScheduleRows,
+                                                  exceptions: scheduleExceptions, records: records)
+            try Self.checkNewDocumentIDs(command, manual: schedules, applied: appliedScheduleRows)
+            return try SavedSchedulePlanner.occurrencePlan(command, revision: memoryScheduleRevision, inputs: inputs)
+        }
+        let applied = appliedScheduleRows.filter {
+            $0.sourceID == command.sourceID && $0.operationID == nil && command.weekdays.contains($0.weekday)
+        }
+        var boundaries: [String: String] = [:]
+        for row in applied {
+            let day = command.effectiveDay
+            boundaries[row.id] = Self.protectedBoundary(
+                of: row, now: command.confirmedAt, calendar: command.calendar,
+                exception: scheduleExceptions.first { $0.originalScheduleId == row.id && $0.date == day },
+                hasRecord: records.contains { $0.scheduleId == row.id && $0.date == day && $0.hasRecordedActivity }
+            )
+        }
+        return SavedSchedulePlanner.plan(command, revision: memoryScheduleRevision, applied: applied,
+                                         manual: schedules, boundaries: boundaries)
+    }
+
+    private func readApplicationInputs(_ command: SavedScheduleApplyCommand, user: DocumentReference) async throws -> ApplicationInputs {
+        let revision = try await Self.serverRevision(user)
+        let appliedCollection = user.collection("appliedScheduleRows")
+        let appliedQuery: Query = command.usesOccurrencePolicy ? appliedCollection
+            : appliedCollection.whereField("sourceID", isEqualTo: command.sourceID)
+        async let appliedSnapshot = appliedQuery.getDocuments(source: .server)
+        async let scheduleSnapshot = user.collection("schedules").getDocuments(source: .server)
+        let applied = try Self.serverDocuments(await appliedSnapshot).map(Self.decodeAppliedSchedule)
+        let manual = try Self.serverDocuments(await scheduleSnapshot).map(Self.decodeSchedule)
+        if command.usesOccurrencePolicy {
+            let firstDay = try PrivateEventDay(command.targetDay ?? command.effectiveDay).adding(-1).raw
+            async let exceptionSnapshot = user.collection("scheduleExceptions")
+                .whereField("date", isGreaterThanOrEqualTo: firstDay).getDocuments(source: .server)
+            async let recordSnapshot = user.collection("records")
+                .whereField("date", isGreaterThanOrEqualTo: firstDay).getDocuments(source: .server)
+            let exceptions = try Self.serverDocuments(await exceptionSnapshot).map { try $0.data(as: ScheduleException.self) }
+            let records = try Self.serverDocuments(await recordSnapshot).map { try $0.data(as: Record.self) }
+            let occurrences = ScheduleOccurrenceInputs(manual: manual, applied: applied, exceptions: exceptions, records: records)
+            return ApplicationInputs(revision: revision, applied: applied, manual: manual, occurrences: occurrences)
+        }
+        let legacyApplied = applied.filter { $0.operationID == nil && command.weekdays.contains($0.weekday) }
+        return ApplicationInputs(revision: revision, applied: legacyApplied, manual: manual)
+    }
+
+    private static func serverDocuments(_ snapshot: QuerySnapshot) throws -> [QueryDocumentSnapshot] {
+        guard !snapshot.metadata.isFromCache, !snapshot.metadata.hasPendingWrites else { throw SavedScheduleError.conflict }
+        return snapshot.documents
+    }
+
+    private static func decodeSchedule(_ snapshot: DocumentSnapshot) throws -> Schedule {
+        let schedule = try snapshot.data(as: Schedule.self)
+        guard schedule.id == snapshot.documentID else { throw SavedScheduleError.conflict }
+        return try schedule.validatedOccurrenceExclusions()
+    }
+
+    private static func checkNewDocumentIDs(_ command: SavedScheduleApplyCommand, manual: [Schedule],
+                                            applied: [AppliedScheduleRow]) throws {
+        if command.targetDay != nil {
+            let ids = Set(command.rows.map { command.oneTimeScheduleID(rowID: $0.id) })
+            guard !manual.contains(where: { ids.contains($0.id) }) else { throw SavedScheduleError.conflict }
+        } else {
+            guard !applied.contains(where: { $0.operationID == command.operationID }) else { throw SavedScheduleError.conflict }
+        }
+    }
+
+    private static func transactionApplicationPlan(_ transaction: Transaction, user: DocumentReference,
+                                                   command: SavedScheduleApplyCommand, inputs: ApplicationInputs) throws -> SavedScheduleApplyPlan {
+        let applied = try transactionApplicationRows(transaction, user: user, command: command, inputs: inputs)
+        guard let occurrences = inputs.occurrences else {
+            let boundaries = try transactionBoundaries(transaction, user: user, command: command, applied: applied)
+            return SavedSchedulePlanner.plan(command, revision: inputs.revision, applied: applied,
+                                             manual: inputs.manual, boundaries: boundaries)
+        }
+        try checkNewDocumentIDs(command, manual: inputs.manual, applied: applied)
+        let scheduleCollection = user.collection("schedules")
+        for schedule in inputs.manual {
+            let snapshot = try transaction.getDocument(scheduleCollection.document(schedule.id))
+            guard snapshot.exists, try decodeSchedule(snapshot) == schedule else { throw SavedScheduleError.stalePlan }
+        }
+
+        // The revision covers query membership for clients using the shared write state.
+        // Read individual occurrence inputs as well, including not-yet-created records for the target day.
+        let day = command.targetDay ?? command.effectiveDay
+        let keys = [day, try PrivateEventDay(day).adding(-1).raw]
+        let affectedIDs = inputs.manual.map(\.id) + applied.map(\.id)
+        let boundaryIDs = affectedIDs.flatMap { id in keys.map { "\(id)_\($0)" } }
+        let exceptionRefs = user.collection("scheduleExceptions")
+        let recordRefs = user.collection("records")
+        var exceptions: [ScheduleException] = []
+        var records: [Record] = []
+        for id in Set(boundaryIDs).union(occurrences.exceptions.keys).sorted() {
+            let snapshot = try transaction.getDocument(exceptionRefs.document(id))
+            if snapshot.exists {
+                let exception = try snapshot.data(as: ScheduleException.self)
+                guard exception.id == id else { throw SavedScheduleError.conflict }
+                exceptions.append(exception)
+            }
+        }
+        for id in Set(boundaryIDs).union(occurrences.recorded).sorted() {
+            let snapshot = try transaction.getDocument(recordRefs.document(id))
+            if snapshot.exists {
+                let record = try snapshot.data(as: Record.self)
+                guard record.id == id else { throw SavedScheduleError.conflict }
+                records.append(record)
+            }
+        }
+        let current = ScheduleOccurrenceInputs(manual: inputs.manual, applied: applied, exceptions: exceptions, records: records)
+        return try SavedSchedulePlanner.occurrencePlan(command, revision: inputs.revision, inputs: current)
+    }
+
+    private static func transactionApplicationRows(_ transaction: Transaction, user: DocumentReference,
+                                                   command: SavedScheduleApplyCommand, inputs: ApplicationInputs) throws -> [AppliedScheduleRow] {
+        guard try readRevision(transaction.getDocument(revisionRef(user))) == inputs.revision else {
+            throw SavedScheduleError.stalePlan
+        }
+        let source = try transaction.getDocument(user.collection("savedSchedules").document(command.sourceID))
+        guard source.exists else { throw FirestoreServiceError.documentNotFound }
+        _ = try decodeSavedSchedule(source)
+        let applied = user.collection("appliedScheduleRows")
+        let expected = Dictionary(uniqueKeysWithValues: inputs.applied.map { ($0.id, $0) })
+        var ids = Set(expected.keys)
+        if command.targetDay == nil {
+            for weekday in command.weekdays {
+                for row in command.rows {
+                    let base = AppliedScheduleRow.id(sourceID: command.sourceID, rowID: row.rowID, weekday: weekday)
+                    ids.insert(command.usesOccurrencePolicy ? base + "_" + command.operationID : base)
+                }
+            }
+        }
+        return try ids.sorted().compactMap { id in
+            let snapshot = try transaction.getDocument(applied.document(id))
+            let row = try snapshot.exists ? decodeAppliedSchedule(snapshot) : nil
+            guard row == expected[id] else { throw SavedScheduleError.stalePlan }
+            return row
+        }
+    }
+
+    private static func transactionBoundaries(_ transaction: Transaction, user: DocumentReference,
+                                              command: SavedScheduleApplyCommand, applied: [AppliedScheduleRow]) throws -> [String: String] {
+        var boundaries: [String: String] = [:]
+        for row in applied where row.versions.contains(where: { $0.includes(command.effectiveDay) }) {
+            boundaries[row.id] = try transactionBoundary(transaction, user: user, row: row, now: command.confirmedAt,
+                                                           calendar: command.calendar)
+        }
+        return boundaries
+    }
+
+    private static func transactionBoundary(_ transaction: Transaction, user: DocumentReference, row: AppliedScheduleRow,
+                                            now: Date, calendar: Calendar) throws -> String {
+        let day = ScheduleTiming.dateKey(now, calendar: calendar)
+        let id = "\(row.id)_\(day)"
+        let record = try transaction.getDocument(user.collection("records").document(id))
+        let exception = try transaction.getDocument(user.collection("scheduleExceptions").document(id))
+        let decoded = try exception.exists ? exception.data(as: ScheduleException.self) : nil
+        return protectedBoundary(of: row, now: now, calendar: calendar, exception: decoded, hasRecord: try record.exists && record.data(as: Record.self).hasRecordedActivity)
+    }
+
+    private static func protectedBoundary(of row: AppliedScheduleRow, now: Date, calendar: Calendar,
+                                          exception: ScheduleException?, hasRecord: Bool) -> String {
+        let day = ScheduleTiming.dateKey(now, calendar: calendar)
+        guard let version = row.versions.last(where: { $0.includes(day) }),
+              let tomorrow = calendar.date(byAdding: .day, value: 1, to: now) else { return day }
+        if hasRecord { return ScheduleTiming.dateKey(tomorrow, calendar: calendar) }
+        let evaluation = evaluateWeekly(startDay: day, weekdays: [row.weekday], condition: version.weekdayCondition)
+        switch evaluation {
+        case .excluded: return day
+        case .included, .unresolved: break
+        }
+        guard let schedule = resolving(exception, for: row.schedule(for: version)),
+              let interval = ScheduleTiming.interval(startDate: now, startTime: schedule.startTime,
+                                                     endTime: schedule.endTime, calendar: calendar),
+              interval.start <= now else { return day }
+        return ScheduleTiming.dateKey(tomorrow, calendar: calendar)
+    }
+
+    @MainActor
+    func switchAppliedScheduleToManual(original: Schedule, replacement: Schedule, ownerID: String,
+                                       confirmedAt: Date = .now, calendar: Calendar = .current,
+                                       originalDay: Date? = nil) async throws {
+        try requireSavedScheduleOwner(ownerID)
+        guard UUID(uuidString: replacement.id) != nil,
+              let expected = appliedScheduleRows.first(where: { $0.id == original.id }),
+              replacement.repeatType != .weekly || Set(replacement.repeatDays) != [expected.weekday] else {
+            throw SavedScheduleError.invalidInput
+        }
+        let content = try SavedScheduleRow(replacement, rowID: replacement.id).validated()
+        var manual = replacement
+        manual.occurrenceExclusions = nil
+        manual.title = content.title
+        manual.preNotifyMinutesList = content.preNotifyMinutesList
+        manual.followUpMinutesList = content.followUpMinutesList
+        manual.createdAt = nil
+        manual.recurrenceStartDay = nil
+        manual.repeatDays = Weekday.allCases.filter(replacement.repeatDays.contains)
+        switch manual.repeatType {
+        case .once:
+            guard let date = manual.date, (try? PrivateEventDay(date)) != nil else { throw SavedScheduleError.invalidInput }
+            manual.repeatDays = []
+            manual.weekdayCondition = nil
+        case .daily:
+            manual.date = nil
+            manual.repeatDays = []
+            manual.weekdayCondition = nil
+        case .weekly:
+            guard !manual.repeatDays.isEmpty, manual.weekdayCondition != .businessDaysOnly ||
+                    manual.repeatDays.contains(where: \.isBusinessWeekday) else { throw SavedScheduleError.invalidInput }
+            manual.date = nil
+        }
+        let today = ScheduleTiming.dateKey(confirmedAt, calendar: calendar)
+        let originKey = ScheduleTiming.dateKey(originalDay ?? confirmedAt, calendar: calendar)
+        let originID = "\(expected.id)_\(originKey)"
+        let edited = manual
+
+        if isMemoryOnly {
+            if let existing = schedules.first(where: { $0.id == edited.id }) {
+                guard Self.sameManualSwitch(existing, edited: edited, now: confirmedAt, calendar: calendar) else {
+                    throw SavedScheduleError.conflict
+                }
+                return
+            }
+            let exception = scheduleExceptions.first { $0.id == originID }
+            try Self.checkManualSwitchOrigin(expected, original: original, day: originKey, exception: exception)
+            let boundary = memoryBoundary(of: expected, now: confirmedAt, calendar: calendar)
+            var closed = expected
+            closed.close(from: boundary)
+            manual.recurrenceStartDay = manual.repeatType == .once ? nil : boundary
+            manual.createdAt = confirmedAt
+            appliedScheduleRows = appliedScheduleRows.map { $0.id == closed.id ? closed : $0 }
+            schedules.append(manual)
+            memoryScheduleRevision += 1
+            return
+        }
+
+        let generation = listenerGeneration
+        let user = db.collection("users").document(ownerID)
+        let appliedRef = user.collection("appliedScheduleRows").document(expected.id)
+        let manualRef = user.collection("schedules").document(edited.id)
+        _ = try await savedScheduleTransaction { transaction in
+            let existing = try transaction.getDocument(manualRef)
+            if existing.exists {
+                let persisted = try existing.data(as: Schedule.self)
+                guard Self.sameManualSwitch(persisted, edited: edited, now: confirmedAt, calendar: calendar) else {
+                    throw SavedScheduleError.conflict
+                }
+                return true
+            }
+            let revision = try Self.readRevision(transaction.getDocument(Self.revisionRef(user)))
+            let row = try Self.decodeAppliedSchedule(transaction.getDocument(appliedRef))
+            guard row == expected else { throw SavedScheduleError.stalePlan }
+            let originSnapshot = try transaction.getDocument(user.collection("scheduleExceptions").document(originID))
+            let originException = try originSnapshot.exists ? originSnapshot.data(as: ScheduleException.self) : nil
+            try Self.checkManualSwitchOrigin(row, original: original, day: originKey, exception: originException)
+            let boundary = try Self.transactionBoundary(transaction, user: user, row: row, now: confirmedAt, calendar: calendar)
+            guard boundary >= today else { throw SavedScheduleError.conflict }
+            try Self.requireCategories([edited.categoryId], in: transaction, user: user)
+            var closed = row
+            closed.close(from: boundary)
+            var manual = edited
+            manual.recurrenceStartDay = manual.repeatType == .once ? nil : boundary
+            var data = try Firestore.Encoder().encode(manual)
+            data["createdAt"] = FieldValue.serverTimestamp()
+            data["updatedAt"] = FieldValue.serverTimestamp()
+            let closedData = try Firestore.Encoder().encode(closed)
+            transaction.setData(closedData, forDocument: appliedRef)
+            transaction.setData(data, forDocument: manualRef)
+            transaction.setData(["revision": revision + 1], forDocument: Self.revisionRef(user))
+            return true
+        }
+        try requireSameSavedScheduleSession(ownerID, generation: generation)
+    }
+
+    private static func checkManualSwitchOrigin(_ row: AppliedScheduleRow, original: Schedule, day: String,
+                                                exception: ScheduleException?) throws {
+        guard let version = row.versions.last(where: { $0.includes(day) }),
+              row.versions.last == version,
+              resolving(exception, for: row.schedule(for: version)) == original else {
+            throw SavedScheduleError.stalePlan
+        }
+    }
+
+    private static func sameManualSwitch(_ saved: Schedule, edited: Schedule, now: Date, calendar: Calendar) -> Bool {
+        var persisted = saved
+        if edited.repeatType != .once {
+            let day = ScheduleTiming.dateKey(now, calendar: calendar)
+            let tomorrow = calendar.date(byAdding: .day, value: 1, to: now).map { ScheduleTiming.dateKey($0, calendar: calendar) }
+            guard let boundary = saved.recurrenceStartDay, boundary == day || boundary == tomorrow else { return false }
+        }
+        persisted.createdAt = nil
+        persisted.recurrenceStartDay = nil
+        return persisted == edited
+    }
+
+    private func memoryBoundary(of row: AppliedScheduleRow, now: Date, calendar: Calendar) -> String {
+        let day = ScheduleTiming.dateKey(now, calendar: calendar)
+        return Self.protectedBoundary(of: row, now: now, calendar: calendar,
+                                      exception: scheduleExceptions.first { $0.originalScheduleId == row.id && $0.date == day },
+                                      hasRecord: records.contains { $0.scheduleId == row.id && $0.date == day && $0.hasRecordedActivity })
+    }
+
+    @MainActor
+    private func changeAppliedSchedule(id: String, replacement: Schedule?) async throws {
+        guard let ownerID = currentUserId, let expected = appliedScheduleRows.first(where: { $0.id == id }) else {
+            throw FirestoreServiceError.documentNotFound
+        }
+        try requireSavedScheduleOwner(ownerID)
+        let now = Date()
+        let calendar = Calendar.current
+        let content = try replacement.map { schedule in
+            guard schedule.repeatType == .weekly, Set(schedule.repeatDays) == [expected.weekday],
+                  schedule.weekdayCondition != .businessDaysOnly || expected.weekday.isBusinessWeekday else {
+                throw SavedScheduleError.invalidInput
+            }
+            return try SavedScheduleRow(schedule, rowID: expected.rowID).validated()
+        }
+        let condition = replacement?.weekdayCondition ?? .includeHolidays
+        func updatedRow(_ row: AppliedScheduleRow, boundary: String) -> AppliedScheduleRow {
+            var updated = row
+            updated.close(from: boundary)
+            if let content {
+                updated.versions.append(AppliedScheduleVersion(validFrom: boundary, weekdayCondition: condition, content: content))
+            }
+            return updated
+        }
+        if isMemoryOnly {
+            let updated = updatedRow(expected, boundary: memoryBoundary(of: expected, now: now, calendar: calendar))
+            appliedScheduleRows = appliedScheduleRows.map { $0.id == id ? updated : $0 }
+            memoryScheduleRevision += 1
+            return
+        }
+        let generation = listenerGeneration
+        let user = db.collection("users").document(ownerID)
+        let ref = user.collection("appliedScheduleRows").document(id)
+        _ = try await savedScheduleTransaction { transaction in
+            let revision = try Self.readRevision(transaction.getDocument(Self.revisionRef(user)))
+            let row = try Self.decodeAppliedSchedule(transaction.getDocument(ref))
+            guard row == expected else { throw SavedScheduleError.stalePlan }
+            let boundary = try Self.transactionBoundary(transaction, user: user, row: row, now: now, calendar: calendar)
+            let updated = updatedRow(row, boundary: boundary)
+            if let content { try Self.requireCategories([content.categoryId], in: transaction, user: user) }
+            transaction.setData(try Firestore.Encoder().encode(updated), forDocument: ref)
+            transaction.setData(["revision": revision + 1], forDocument: Self.revisionRef(user))
+            return true
+        }
+        try requireSameSavedScheduleSession(ownerID, generation: generation)
+    }
+
+    @MainActor
+    private func savedScheduleTransaction<Result>(_ work: @escaping (Transaction) throws -> Result) async throws -> Result {
+        let domain = "TimeManager.SavedScheduleTransaction"
+        do {
+            let value = try await db.runTransaction { transaction, errorPointer in
+                do { return try work(transaction) }
+                catch {
+                    // Setting the SDK error pointer aborts every buffered write.
+                    if let failure = error as? SavedScheduleError {
+                        errorPointer?.pointee = NSError(domain: domain, code: failure.rawValue)
+                    } else {
+                        errorPointer?.pointee = error as NSError
+                    }
+                    return nil
+                }
+            }
+            guard let result = value as? Result else { throw SavedScheduleError.conflict }
+            return result
+        } catch let error as NSError {
+            if error.domain == domain, let failure = SavedScheduleError(rawValue: error.code) { throw failure }
+            throw error
+        }
+    }
+
 }

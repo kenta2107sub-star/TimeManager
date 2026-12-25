@@ -14,6 +14,83 @@ final class PrivateEventRecurrenceTests: XCTestCase {
     private func occurrence(_ event: PrivateEvent, _ origin: String) throws -> PrivateEventOccurrence { try XCTUnwrap(event.resolve(day(origin))) }
     private func rows(_ event: PrivateEvent, _ from: String, _ through: String) throws -> [PrivateEventOccurrence] { try event.occurrences(from: day(from), through: day(through)) }
 
+    func testWeeklyConditionDistinguishesHolidaysWeekendsAndUnavailableDays() {
+        let holidays = JapaneseHolidayProvider(csv: "date,name\n1955-01-01,元日\n2026-11-03,文化の日\n2027-03-22,休日\n2027-11-23,勤労感謝の日")
+        let weekdays: [Weekday] = [.tue, .thu, .mon, .sat]
+        func evaluate(_ day: String, _ condition: WeeklyDayCondition?) -> WeeklyDayEvaluation {
+            evaluateWeekly(startDay: day, weekdays: weekdays, condition: condition, holidays: holidays)
+        }
+        XCTAssertEqual(evaluate("2026-11-03", nil), .included)
+        XCTAssertEqual(evaluate("2026-11-03", .businessDaysOnly), .excluded)
+        XCTAssertEqual(evaluate("2026-11-05", .businessDaysOnly), .included)
+        XCTAssertEqual(evaluate("2027-03-22", .businessDaysOnly), .excluded)
+        XCTAssertEqual(evaluate("2027-03-27", .includeHolidays), .included)
+        XCTAssertEqual(evaluate("2027-11-27", .businessDaysOnly), .excluded)
+        XCTAssertEqual(evaluate("2027-11-24", .businessDaysOnly), .excluded)
+        XCTAssertEqual(evaluate("2027-11-25", .businessDaysOnly), .unresolved)
+        XCTAssertEqual(evaluate("2027-11-25", .includeHolidays), .included)
+        XCTAssertEqual(holidays.status(on: "1955-01-01"), .holiday)
+        XCTAssertEqual(holidays.status(on: "2027-11-23"), .holiday)
+        XCTAssertEqual(holidays.status(on: "1954-12-31"), .unavailable)
+        XCTAssertEqual(JapaneseHolidayProvider(csv: "date,name\n").status(on: "2026-11-05"), .unavailable)
+        XCTAssertEqual(JapaneseHolidayProvider(csv: "date,name\n2026-13-03,休日").status(on: "2026-11-05"), .unavailable)
+    }
+
+    func testWeeklyPrivateDisplayUsesStartDateAndKeepsExplicitMoves() throws {
+        let holidays = JapaneseHolidayProvider(csv: "date,name\n2026-11-03,文化の日\n2026-11-23,勤労感謝の日")
+        let source = event("2026-11-02", span: 2,
+            rule: .init(frequency: .weekly, weekdays: [2, 3, 5, 7], weekdayCondition: .businessDaysOnly))
+        let display = try source.occurrenceDisplay(from: day("2026-11-03"), through: day("2026-11-07"), holidays: holidays)
+        XCTAssertEqual(display.occurrences.map(\.originalStart.raw), ["2026-11-02", "2026-11-05"])
+        XCTAssertFalse(display.hasUnresolvedHoliday)
+
+        let opened = try occurrence(source, "2026-11-05")
+        let moved = try source.editing(opened, with: .init(start: day("2026-11-23")), scope: .thisOnly)
+        let movedDisplay = try moved.occurrenceDisplay(from: day("2026-11-23"), through: day("2026-11-23"), holidays: holidays)
+        XCTAssertEqual(movedDisplay.occurrences.map(\.id), [opened.id])
+        let resolved = try moved.occurrenceDisplay(from: day("2027-11-25"), through: day("2027-11-25"), holidays: holidays)
+        XCTAssertTrue(resolved.occurrences.isEmpty)
+        XCTAssertTrue(resolved.hasUnresolvedHoliday)
+    }
+
+    func testEditedPrivateOccurrenceSurvivesWeekdayChangeOnAnOrdinaryTuesday() throws {
+        let source = event("2026-11-03", rule: .init(frequency: .weekly, weekdays: [3]))
+        let opened = try occurrence(source, "2026-11-10")
+        let edited = try source.editing(opened, with: .init(title: "特別な火曜"), scope: .thisOnly)
+        let first = try occurrence(edited, "2026-11-03")
+        let revised = try edited.editing(first, with: .init(weekdays: [4], weekdayCondition: .businessDaysOnly), scope: .all)
+        let old = try rows(revised, "2026-11-10", "2026-11-10")
+        XCTAssertEqual(old.map(\.id), [opened.id])
+        XCTAssertEqual(old.first?.content.title, "特別な火曜")
+    }
+
+    func testWeeklyPrivateConditionIsOptionalAndCanChangeOnlyForSeriesScopes() throws {
+        let legacy = try JSONDecoder().decode(PrivateEventRule.self, from: Data(#"{"frequency":"weekly","weekdays":[3]}"#.utf8))
+        XCTAssertNil(legacy.weekdayCondition)
+        let source = event("2026-11-03", rule: legacy)
+        let opened = try occurrence(source, "2026-11-10")
+        let change = PrivateEventChange(weekdayCondition: .businessDaysOnly)
+        XCTAssertThrowsError(try source.editing(opened, with: change, scope: .thisOnly))
+        let future = try source.editing(opened, with: change, scope: .future)
+        XCTAssertEqual(try rows(future, "2026-11-03", "2026-11-03").map(\.id), ["series:2026-11-03"])
+        XCTAssertEqual(future.privateRecurrence?.future.first?.template.rule.weekdayCondition, .businessDaysOnly)
+        let copied = try JSONDecoder().decode(PrivateEvent.self, from: JSONEncoder().encode(future))
+        XCTAssertEqual(copied, future)
+        let all = try source.editing(opened, with: change, scope: .all)
+        let renamed = try source.editing(try occurrence(source, "2026-11-03"), with: .init(title: "renamed"), scope: .thisOnly)
+        let changed = try renamed.editing(opened, with: change, scope: .all)
+        let holidays = JapaneseHolidayProvider(csv: "date,name\n2026-11-03,文化の日")
+        XCTAssertTrue(try all.occurrenceDisplay(from: day("2026-11-03"), through: day("2026-11-03"), holidays: holidays).occurrences.isEmpty)
+        XCTAssertTrue(try changed.occurrenceDisplay(from: day("2026-11-03"), through: day("2026-11-03"), holidays: holidays).occurrences.isEmpty)
+
+        let weekendsLater = try source.editing(opened, with: .init(weekdays: [7]), scope: .future)
+        let earlier = try occurrence(weekendsLater, "2026-11-03")
+        let weekdaysOnly = try weekendsLater.editing(earlier, with: change, scope: .all)
+        try weekdaysOnly.validatePrivateEvent()
+        XCTAssertEqual(try rows(weekendsLater, "2026-11-14", "2026-11-14").count, 1)
+        XCTAssertTrue(try rows(weekdaysOnly, "2026-11-14", "2026-11-14").isEmpty)
+    }
+
     func testLongDailyExpansionStopsBeforeBuildingWeekBands() throws {
         let first = day("1900-01-01")
         let extreme = event(first.raw, span: first.distance(to: day("2200-01-01")) + 1)
@@ -219,7 +296,8 @@ final class PrivateEventRecurrenceFormTests: XCTestCase {
                                    privateRecurrence: .init(rule: .init(frequency: .daily), originAnchor: first))
         let date = try PrivateEventDay("2026-11-09").localDate
         let ordinary = PrivateEvent(id: "normal", title: "normal", date: "2026-11-09")
-        let store = FirestoreService(schedules: [], categories: [], records: [], privateEvents: [extreme, ordinary], privateEventUserID: "test-owner")
+        let store = FirestoreService(schedules: [], categories: [], records: [], privateEvents: [extreme, ordinary],
+                                     privateEventUserID: "test-owner", privateEventWrite: { _ in })
         let display = store.privateOccurrenceDisplay(from: date, through: date)
         XCTAssertEqual(display.occurrences.map(\.seriesID), ["normal"])
         XCTAssertEqual(display.limited.map(\.seriesID), ["extreme"])
@@ -268,7 +346,8 @@ final class PrivateEventRecurrenceFormTests: XCTestCase {
         let dense = PrivateEvent(id: "dense", title: "dense", date: start.raw, endDate: try start.adding(250).raw,
                                  privateRecurrence: .init(rule: .init(frequency: .daily), originAnchor: start))
         let ordinary = PrivateEvent(id: "normal", title: "normal", date: weekStart.raw, endDate: weekEnd.raw)
-        let store = FirestoreService(schedules: [], categories: [], records: [], privateEvents: [dense, ordinary], privateEventUserID: "test-owner")
+        let store = FirestoreService(schedules: [], categories: [], records: [], privateEvents: [dense, ordinary],
+                                     privateEventUserID: "test-owner", privateEventWrite: { _ in })
         for offset in 0...6 {
             let date = try weekStart.adding(offset).localDate
             let display = store.privateOccurrenceDisplay(from: date, through: date)
@@ -378,6 +457,28 @@ final class PrivateEventRecurrenceFormTests: XCTestCase {
         XCTAssertEqual(writes, 1)
         let event = try XCTUnwrap(store.privateEvents.first)
         XCTAssertNotNil(try event.resolve(PrivateEventDay("2026-11-05")))
+    }
+
+    func testPrivateFormRejectsWeekendOnlyBusinessDaysAndPreservesTheDraft() async throws {
+        var writes = 0
+        let store = FirestoreService(schedules: [], categories: [], records: [], privateEvents: [], privateEventUserID: "isolated", privateEventWrite: { _ in writes += 1 })
+        let form = PrivateEventFormViewModel(initialDate: try PrivateEventDay("2026-11-02").localDate, service: store)
+        XCTAssertEqual(form.weekdayCondition, .includeHolidays)
+        form.title = "draft"
+        form.frequency = .weekly
+        form.repeatWeekdays = [1, 7]
+        form.setWeekdayCondition(.businessDaysOnly)
+        let invalid = await form.save()
+        XCTAssertFalse(invalid)
+        XCTAssertEqual(form.validationErrors["repeat"], WeeklyDayCondition.invalidBusinessDaysMessage)
+        XCTAssertEqual(form.title, "draft")
+        XCTAssertEqual(writes, 0)
+
+        form.repeatWeekdays.append(2)
+        let valid = await form.save()
+        XCTAssertTrue(valid)
+        XCTAssertEqual(writes, 1)
+        XCTAssertEqual(store.privateEvents.first?.privateRecurrence?.rule.weekdayCondition, .businessDaysOnly)
     }
 
     func testSeriesEditRequiresAnEntryPointAndCanKeepPastOrIndividualOccurrences() async throws {
@@ -503,5 +604,92 @@ final class PrivateEventRecurrenceFormTests: XCTestCase {
         let kept = try XCTUnwrap(weekly.resolve(PrivateEventDay("2026-11-05")))
         XCTAssertEqual(kept.content.title, "individual")
         XCTAssertNil(kept.content.memo)
+    }
+}
+
+@MainActor
+final class SavedScheduleApplicationTests: XCTestCase {
+    func testRemovalConfirmedAfterStartPreservesTodaysOccurrence() async throws {
+        let owner = "fixture-owner"
+        let row = SavedScheduleRow(rowID: UUID().uuidString, title: "朝", startTime: "09:00", endTime: "09:30",
+                                   categoryId: "study", isProtectedTime: false, preNotifyMinutesList: [], followUpMinutesList: [])
+        let source = SavedSchedule(id: UUID().uuidString, name: "朝", rows: [row])
+        let store = FirestoreService(schedules: [], categories: [], records: [], savedScheduleUserID: owner)
+        try await store.saveSavedSchedule(source, ownerID: owner)
+        let day = Date.mockDateFormatter.date(from: "2026-11-10")!
+        let midnight = Calendar.current.startOfDay(for: day)
+        var clock = midnight.addingTimeInterval(8 * 3600)
+        let model = SavedScheduleApplyViewModel(service: store, ownerID: owner, now: { clock })
+        model.choose(source)
+        model.isWeekly = true
+        model.weekdays = [.tue]
+        await model.submit()
+        let initial = try XCTUnwrap(model.confirmation)
+        await model.confirm(initial)
+        let original = try XCTUnwrap(store.schedules(on: day).first)
+        let removal = SavedScheduleApplyViewModel(service: store, ownerID: owner, now: { clock })
+        removal.choose(source)
+        removal.isWeekly = true
+        removal.weekdays = [.tue]
+        removal.mode = .all
+        removal.removeRow(row.rowID)
+        await removal.submit()
+        XCTAssertNil(removal.confirmation)
+        XCTAssertFalse(removal.canSubmit)
+        removal.beginRowEdit()
+        removal.edit(title: "午後", startTime: "14:00", endTime: "14:30", categoryID: "study")
+        removal.finishRowEdit()
+        await removal.submit()
+        let confirmation = try XCTUnwrap(removal.confirmation)
+        XCTAssertEqual(confirmation.removals.first?.day, "2026-11-10")
+        clock = midnight.addingTimeInterval(9 * 3600 + 60)
+        await removal.confirm(confirmation)
+        XCTAssertNil(removal.result)
+        XCTAssertTrue(removal.confirmationChanged)
+        let revised = try XCTUnwrap(removal.confirmation)
+        XCTAssertEqual(revised.removals.first?.day, "2026-11-17")
+        await removal.confirm(revised)
+        XCTAssertEqual(removal.result?.removed, 1)
+        let today = store.schedules(on: day)
+        XCTAssertEqual(today.first?.id, original.id)
+        XCTAssertEqual(today.map(\.title), ["朝", "午後"])
+        XCTAssertEqual(store.schedules(on: Calendar.current.date(byAdding: .day, value: 7, to: day)!).map(\.title), ["午後"])
+    }
+
+    func testReapplyAfterPersonalizingWeekdayPreservesManualRowAndOriginal() async throws {
+        let owner = "fixture-owner"
+        let original = SavedScheduleRow(rowID: UUID().uuidString, title: "英語", startTime: "08:00", endTime: "08:30",
+                                        categoryId: "study", isProtectedTime: false, preNotifyMinutesList: [], followUpMinutesList: [])
+        let source = SavedSchedule(id: UUID().uuidString, name: "朝", rows: [original])
+        let store = FirestoreService(schedules: [], categories: [], records: [], savedScheduleUserID: owner)
+        try await store.saveSavedSchedule(source, ownerID: owner)
+        func day(_ key: String) -> Date { Date.mockDateFormatter.date(from: key)! }
+        func apply(_ row: SavedScheduleRow, _ weekday: Weekday, _ date: String) async throws -> String {
+            let command = SavedScheduleApplyCommand(operationID: UUID().uuidString, sourceID: source.id, rows: [row],
+                weekdays: [weekday], weekdayCondition: .businessDaysOnly, confirmedAt: day(date))
+            let preview = try await store.previewSavedScheduleApplication(command, ownerID: owner)
+            let first = try await store.applySavedSchedule(command, confirming: preview, ownerID: owner)
+            let retry = try await store.applySavedSchedule(command, confirming: preview, ownerID: owner)
+            XCTAssertEqual(first, retry)
+            return try XCTUnwrap(first.scheduleIDs.first)
+        }
+        _ = try await apply(original, .tue, "2026-11-02")
+        XCTAssertTrue(store.schedules(on: day("2026-11-03")).isEmpty)
+        let tuesday = try XCTUnwrap(store.schedules(on: day("2026-11-10")).first)
+        var manual = tuesday
+        manual.id = UUID().uuidString
+        manual.repeatDays = [.wed]
+        try await store.switchAppliedScheduleToManual(original: tuesday, replacement: manual, ownerID: owner,
+            confirmedAt: day("2026-11-11"), originalDay: day("2026-11-10"))
+        var edited = original
+        edited.startTime = "09:00"
+        edited.endTime = "09:30"
+        _ = try await apply(edited, .wed, "2026-11-11")
+        XCTAssertEqual(store.schedules(on: day("2026-11-10")).map(\.id), [tuesday.id])
+        XCTAssertTrue(store.schedules(on: day("2026-11-17")).isEmpty)
+        let wednesday = store.schedules(on: day("2026-11-18"))
+        XCTAssertEqual(wednesday.map(\.startTime).sorted(), ["08:00", "09:00"])
+        XCTAssertEqual(wednesday.first(where: { $0.id == manual.id })?.startTime, "08:00")
+        XCTAssertEqual(store.savedSchedules, [source])
     }
 }

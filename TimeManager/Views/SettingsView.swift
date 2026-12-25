@@ -10,14 +10,67 @@ import SwiftUI
 /// 統一した（「UIに統一感がない」との指摘のため）。
 struct SettingsView: View {
     @EnvironmentObject private var authViewModel: AuthViewModel
+    @ObservedObject private var service: FirestoreService
 
     /// Pickerが表示する値（確定前の一時状態を含む）。確定後は`DelayCalculationMode.draft`と一致する
-    @State private var selectedMode: DelayCalculationMode = DelayCalculationMode.draft
+    @State private var selectedMode: DelayCalculationMode
     /// 確認モーダルの表示トリガー。非nilの間、選択しようとしている値を保持する
     @State private var pendingMode: DelayCalculationMode?
+    @State private var savedScheduleApply: SavedScheduleApplyViewModel?
+
+    init(service: FirestoreService = .shared) {
+        self.service = service
+        _selectedMode = State(initialValue: service.isMemoryOnly ? .endTimeOnly : DelayCalculationMode.draft)
+    }
 
     var body: some View {
         List {
+            Section("スケジュール") {
+                Button {
+                    guard let ownerID = service.privateEventOwnerID else { return }
+                    savedScheduleApply = SavedScheduleApplyViewModel(service: service, ownerID: ownerID)
+                } label: {
+                    Label("保存スケジュールを適用", systemImage: "bookmark")
+                        .foregroundStyle(Color.appInk)
+                }
+                .disabled(service.privateEventOwnerID == nil)
+            }
+            .listRowBackground(Color.appCard)
+
+            if !service.isMemoryOnly { accountSettings }
+        }
+        .scrollContentBackground(.hidden)
+        .background(Color.appPaper.ignoresSafeArea())
+        .navigationTitle("設定")
+        .sheet(item: $savedScheduleApply) { model in
+            ApplySavedScheduleSheet(service: service, model: model, onSuccess: OperationBanner.success)
+        }
+        .alert(
+            "計算方法を変更しますか？",
+            isPresented: Binding(
+                get: { pendingMode != nil },
+                set: { if !$0 { pendingMode = nil } }
+            )
+        ) {
+            Button("キャンセル", role: .cancel) {
+                selectedMode = DelayCalculationMode.draft
+                pendingMode = nil
+            }
+            Button("変更する") {
+                if let pendingMode {
+                    Haptics.impact()
+                    DelayCalculationMode.draft = pendingMode
+                    OperationBanner.success("計算方法を変更しました。明日から反映します。")
+                }
+                pendingMode = nil
+            }
+        } message: {
+            Text("「\(pendingMode?.label ?? "")」に変更します。変更は本日には反映されず、明日0:00から適用されます")
+        }
+    }
+
+    @ViewBuilder
+    private var accountSettings: some View {
             Section("カテゴリ") {
                 NavigationLink {
                     CategoryManagementView()
@@ -61,31 +114,6 @@ struct SettingsView: View {
                 }
             }
             .listRowBackground(Color.appCard)
-        }
-        .scrollContentBackground(.hidden)
-        .background(Color.appPaper.ignoresSafeArea())
-        .navigationTitle("設定")
-        .alert(
-            "計算方法を変更しますか？",
-            isPresented: Binding(
-                get: { pendingMode != nil },
-                set: { if !$0 { pendingMode = nil } }
-            )
-        ) {
-            Button("キャンセル", role: .cancel) {
-                selectedMode = DelayCalculationMode.draft
-                pendingMode = nil
-            }
-            Button("変更する") {
-                if let pendingMode {
-                    Haptics.impact()
-                    DelayCalculationMode.draft = pendingMode
-                }
-                pendingMode = nil
-            }
-        } message: {
-            Text("「\(pendingMode?.label ?? "")」に変更します。変更は本日には反映されず、明日0:00から適用されます")
-        }
     }
 
     /// 実施記録セクションのfooterに常時表示する説明文（2026-08-01追加）。

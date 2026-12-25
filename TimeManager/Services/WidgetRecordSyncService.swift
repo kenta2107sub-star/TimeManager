@@ -1,9 +1,13 @@
 import Foundation
 
+enum WidgetRecordSyncError: Error {
+    case missingHistoryCategory
+}
+
 /// FR-20拡張（2026-08-11新設）：`RootView.onForegroundActive()`から呼ぶ。
 /// `WidgetRecordStore`に溜まった未同期の記録（ウィジェット内でスタート/ストップした分）を
-/// Firestoreへ反映し、**完了済み（ストップ済み）の記録だけ**消去する（失敗分・進行中の分は残し、
-/// 次回のフォアグラウンド復帰で再試行する）。
+/// Firestoreへ反映する。同期に成功した完了済み記録と、参照先の欠落で確定を拒否された記録を
+/// 消去する。一時的な失敗や同期に成功した進行中の記録は保持する。
 ///
 /// ⚠️ 2026-08-11バグ修正：以前は同期に成功しさえすれば（進行中でも）ローカルの一時保存を
 /// 消去していたため、①ウィジェット/Live Activityで「スタート」→②ストップを押す前に一度でも
@@ -12,19 +16,40 @@ import Foundation
 /// 既に無いため何もしない、という順序で「ストップを押してもアプリ側に記録されない」不具合に
 /// なっていた（ユーザー報告により発覚）。進行中（`actualEndAt == nil`）の記録はFirestoreへの
 /// 同期自体は行うが、ローカルの一時保存は`markStop`が後で見つけられるよう消去せず残すよう修正した
+@MainActor
 enum WidgetRecordSyncService {
+    private static var syncingOwners: Set<String> = []
+
     static func reconcilePendingRecords() async {
-        for pending in WidgetRecordStore.allPendingRecords() {
+        let firestore = FirestoreService.shared
+        guard let ownerID = firestore.activeRecordOwnerID, syncingOwners.insert(ownerID).inserted else { return }
+        defer { syncingOwners.remove(ownerID) }
+        await reconcilePendingRecords(
+            store: .shared,
+            currentOwner: { firestore.activeRecordOwnerID },
+            write: { try await firestore.reconcileWidgetRecord($0) }
+        )
+    }
+
+    static func reconcilePendingRecords(
+        store: WidgetRecordStore,
+        currentOwner: @MainActor () -> String?,
+        write: @MainActor (WidgetPendingRecord) async throws -> Void
+    ) async {
+        guard let ownerID = currentOwner() else { return }
+        for pending in store.pendingRecords(ownerID: ownerID) {
+            guard currentOwner() == ownerID else { return }
+            guard store.pendingRecord(ownerID: ownerID, scheduleId: pending.scheduleId, dateKey: pending.dateKey) == pending else { continue }
             do {
-                try await FirestoreService.shared.reconcileWidgetRecord(
-                    scheduleId: pending.scheduleId,
-                    date: pending.dateKey,
-                    actualStartAt: pending.actualStartAt,
-                    actualEndAt: pending.actualEndAt
-                )
+                try await write(pending)
+                guard currentOwner() == ownerID else { return }
                 if pending.actualEndAt != nil {
-                    WidgetRecordStore.remove(scheduleId: pending.scheduleId, dateKey: pending.dateKey)
+                    store.remove(pending)
                 }
+            } catch WidgetRecordSyncError.missingHistoryCategory {
+                guard currentOwner() == ownerID else { return }
+                // The store checks the owner and the complete entry under the queue lock.
+                store.remove(pending)
             } catch {
                 continue
             }

@@ -3,12 +3,27 @@ import DeviceActivity
 import FamilyControls
 import ManagedSettings
 
+struct ScheduledLockDateRange: Codable, Equatable {
+    var start: Date
+    var end: Date
+
+    var hasValidDuration: Bool {
+        (TimeInterval(ScheduledLockFrame.minimumDurationMinutes * 60)...604_800)
+            .contains(end.timeIntervalSince(start))
+    }
+
+    func contains(_ date: Date) -> Bool {
+        start <= date && date < end
+    }
+}
+
 struct ScheduledLockFrame: Codable, Identifiable, Equatable {
     var id: UUID
     var restrictedSelection: FamilyActivitySelection
     var startTime: String
     var endTime: String
     var activeWeekdays: Set<Weekday>
+    var dateRange: ScheduledLockDateRange?
 
     static let maximumCount = 10
     static let minimumDurationMinutes = 15
@@ -40,6 +55,10 @@ struct ScheduledLockFrame: Codable, Identifiable, Equatable {
     var validationError: ScheduledLockValidationError? {
         let hasTargets = !restrictedSelection.applicationTokens.isEmpty
             || !restrictedSelection.categoryTokens.isEmpty
+        if let dateRange {
+            guard hasTargets else { return .missingTargets }
+            return dateRange.hasValidDuration ? nil : .invalidDateRange
+        }
         return scheduledLockValidationError(
             hasTargets: hasTargets,
             activeWeekdays: activeWeekdays,
@@ -69,6 +88,8 @@ enum ScheduledLockValidationError: Error, Equatable, Identifiable {
     case missingTargets
     case missingWeekdays
     case invalidInterval
+    case startNotFuture
+    case invalidDateRange
     case maximumFrames
 
     var id: String { code }
@@ -77,7 +98,7 @@ enum ScheduledLockValidationError: Error, Equatable, Identifiable {
         switch self {
         case .missingTargets: return "ERR-20"
         case .missingWeekdays: return "ERR-21"
-        case .invalidInterval: return "ERR-22"
+        case .invalidInterval, .startNotFuture, .invalidDateRange: return "ERR-22"
         case .maximumFrames: return "ERR-23"
         }
     }
@@ -90,6 +111,10 @@ enum ScheduledLockValidationError: Error, Equatable, Identifiable {
             return "対象曜日を1日以上選択してください"
         case .invalidInterval:
             return "開始時刻と終了時刻は異なる時刻にし、時間帯は15分以上にしてください"
+        case .startNotFuture:
+            return "開始日時は現在より後にしてください"
+        case .invalidDateRange:
+            return "終了日時は開始より後にし、時間帯は15分以上1週間以内にしてください"
         case .maximumFrames:
             return "時間帯ロック枠は最大10個まで作成できます"
         }
@@ -200,6 +225,9 @@ func intervalState(
 }
 
 func shouldShield(frame: ScheduledLockFrame, now: Date, calendar: Calendar) -> Bool {
+    if let dateRange = frame.dateRange {
+        return dateRange.hasValidDuration && dateRange.contains(now)
+    }
     let state = intervalState(for: frame, now: now, calendar: calendar)
     guard state.isWithinInterval, let weekday = state.logicalStartWeekday else { return false }
     return frame.activeWeekdays.contains(weekday)

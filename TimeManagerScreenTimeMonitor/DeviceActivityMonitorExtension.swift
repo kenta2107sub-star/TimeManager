@@ -53,11 +53,26 @@ final class DeviceActivityMonitorExtension: DeviceActivityMonitor {
         let storeName = ManagedSettingsStore.Name(
             ScheduledLockFrame.activityPrefix + frameID.uuidString
         )
-        let settings = AppGroupScheduledLockSettingsStore().load()
-        guard let frame = settings.active.first(where: { $0.id == frameID }),
+        let settingsStore = AppGroupScheduledLockSettingsStore()
+        guard let frame = settingsStore.load().active.first(where: { $0.id == frameID }),
               shouldShield(frame: frame, now: Date(), calendar: .current)
         else {
             removeShield(storeName: storeName)
+            return
+        }
+        if frame.dateRange != nil {
+            let activityCenter = DeviceActivityCenter()
+            guard activityCenter.activities.contains(frame.activityName) else {
+                removeShield(storeName: storeName)
+                return
+            }
+            applyShield(for: frame.restrictedSelection, storeName: storeName)
+            // A cancellation or the end callback can run during start handling.
+            if !shouldShield(frame: frame, now: Date(), calendar: .current)
+                || !activityCenter.activities.contains(frame.activityName)
+                || !settingsStore.load().active.contains(where: { $0.id == frameID }) {
+                removeShield(storeName: storeName)
+            }
             return
         }
         applyShield(for: frame.restrictedSelection, storeName: storeName)

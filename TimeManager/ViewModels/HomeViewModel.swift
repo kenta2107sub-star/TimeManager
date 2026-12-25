@@ -23,17 +23,19 @@ final class HomeViewModel: ObservableObject {
     @Published private(set) var achievementFlourishToken = 0
 
     let firestoreService: FirestoreService
+    private let recordOwnerID: String?
     private var cancellables = Set<AnyCancellable>()
     private var wasAllProtectedDone = false
 
     init(firestoreService: FirestoreService = .shared, checkNotificationPermission: Bool = true, now: @escaping () -> Date = Date.init) {
         self.firestoreService = firestoreService
+        recordOwnerID = firestoreService.activeRecordOwnerID
         self.now = now
         homeDate = now()
         firestoreService.$schedules
-            .combineLatest(firestoreService.$records, firestoreService.$scheduleExceptions)
+            .combineLatest(firestoreService.$records, firestoreService.$scheduleExceptions, firestoreService.$appliedScheduleRows)
             .receive(on: DispatchQueue.main)
-            .sink { [weak self] schedules, records, _ in
+            .sink { [weak self] schedules, records, _, _ in
                 self?.reload(schedules: schedules, records: records)
             }
             .store(in: &cancellables)
@@ -64,14 +66,15 @@ final class HomeViewModel: ObservableObject {
 
     var todayPrivateEventDisplay: PrivateEventDisplay { firestoreService.privateOccurrenceDisplay(from: homeDate, through: homeDate) }
     var todayPrivateEvents: [PrivateEventOccurrence] { todayPrivateEventDisplay.occurrences }
-    var isDisplayingToday: Bool { Calendar.current.isDate(homeDate, inSameDayAs: now()) }
+    var currentDate: Date { now() }
+    var isDisplayingToday: Bool { Calendar.current.isDate(homeDate, inSameDayAs: currentDate) }
     func moveDay(by offset: Int) {
         guard let date = Calendar.current.date(byAdding: .day, value: offset, to: homeDate) else { return }
-        homeDate = date
-        reload(schedules: firestoreService.schedules, records: firestoreService.records)
+        showDay(date)
     }
-    func showToday() {
-        homeDate = now()
+    func showToday() { showDay(currentDate) }
+    func showDay(_ date: Date) {
+        homeDate = date
         reload(schedules: firestoreService.schedules, records: firestoreService.records)
     }
     var loadError: Bool { firestoreService.loadError }
@@ -142,27 +145,31 @@ final class HomeViewModel: ObservableObject {
         updateRunningRecords(records: firestoreService.records)
     }
     private func writeRecord(_ occurrence: ScheduleOccurrence, operation: RecordStatus) {
-        guard RecordOperationPolicy.allows(operation, occurrence: occurrence, record: record(for: occurrence),
+        guard let ownerID = recordOwnerID, ownerID == firestoreService.activeRecordOwnerID,
+              RecordOperationPolicy.allows(operation, occurrence: occurrence, record: record(for: occurrence),
                                           isDisplayingToday: isDisplayingToday, isMemoryOnly: firestoreService.isMemoryOnly) else { return }
         let timestamp = now()
         BackgroundTaskRunner.run(name: "Home.record") { [weak self, firestoreService] in
             let schedule = occurrence.schedule
             let key = occurrence.startDateKey
+            let store = WidgetRecordStore.shared
+            guard ownerID == firestoreService.activeRecordOwnerID else { return }
+            let pending = store.pendingRecord(ownerID: ownerID, scheduleId: schedule.id, dateKey: key)
             do {
                 switch operation {
                 case .inProgress:
-                    WidgetRecordStore.upsertStart(scheduleId: schedule.id, dateKey: key, at: timestamp)
-                    try await firestoreService.startRecord(scheduleId: schedule.id, date: key)
-                    await MainActor.run { self?.selectStartedRecord(occurrence.id) }
+                    store.upsertStart(ownerID: ownerID, scheduleId: schedule.id, dateKey: key, at: timestamp)
+                    try await firestoreService.startRecord(scheduleId: schedule.id, date: key, ownerID: ownerID)
+                    if ownerID == firestoreService.activeRecordOwnerID { self?.selectStartedRecord(occurrence.id) }
                 case .done:
-                    try await firestoreService.stopRecord(scheduleId: schedule.id, date: key)
-                    WidgetRecordStore.remove(scheduleId: schedule.id, dateKey: key)
+                    try await firestoreService.stopRecord(scheduleId: schedule.id, date: key, ownerID: ownerID)
                 case .notStarted:
-                    try await firestoreService.cancelRecord(scheduleId: schedule.id, date: key)
-                    WidgetRecordStore.remove(scheduleId: schedule.id, dateKey: key)
+                    try await firestoreService.cancelRecord(scheduleId: schedule.id, date: key, ownerID: ownerID)
                 }
             } catch { return }
-            await LiveActivityService.shared.syncAfterRecordChange(for: schedule, startDate: occurrence.date)
+            guard ownerID == firestoreService.activeRecordOwnerID else { return }
+            if operation != .inProgress, let pending { store.remove(pending) }
+            await LiveActivityService.shared.syncAfterRecordChange(for: schedule, ownerID: ownerID, startDate: occurrence.date)
         }
     }
     private func occurrence(for schedule: Schedule) -> ScheduleOccurrence? {

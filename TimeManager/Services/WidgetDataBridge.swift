@@ -7,11 +7,7 @@ import WidgetKit
 enum WidgetDataBridge {
     /// 2026-08-11：ウィジェット内での実施記録に対応するため`records`引数を追加し、
     /// スケジュールごとの現在の記録状態（`RecordStatus`・実際の開始/終了時刻）も渡すようにした
-    static func updateTodaySchedules(_ schedules: [Schedule], records: [Record]) {
-        updateTodayOccurrences(schedules.compactMap { ScheduleOccurrence(schedule: $0, startDate: Date()) }, records: records)
-    }
-
-    static func entries(for occurrences: [ScheduleOccurrence], records: [Record]) -> [WidgetScheduleEntry] {
+    static func entries(for occurrences: [ScheduleOccurrence], records: [Record], ownerID: String) -> [WidgetScheduleEntry] {
         occurrences.sorted { $0.interval.start < $1.interval.start }
             .map { occurrence -> WidgetScheduleEntry in
                 let schedule = occurrence.schedule
@@ -25,13 +21,14 @@ enum WidgetDataBridge {
                     isProtectedTime: schedule.isProtectedTime,
                     recordStatus: record?.status ?? .notStarted,
                     actualStartAt: record?.actualStartAt,
-                    actualEndAt: record?.actualEndAt
+                    actualEndAt: record?.actualEndAt,
+                    ownerID: ownerID
                 )
             }
     }
 
-    static func updateTodayOccurrences(_ occurrences: [ScheduleOccurrence], records: [Record]) {
-        let entries = entries(for: occurrences, records: records)
+    static func updateTodayOccurrences(_ occurrences: [ScheduleOccurrence], records: [Record], ownerID: String) {
+        let entries = entries(for: occurrences, records: records, ownerID: ownerID)
 
         guard let defaults = UserDefaults(suiteName: WidgetSharedStorage.appGroupID),
               let data = try? JSONEncoder().encode(entries) else { return }

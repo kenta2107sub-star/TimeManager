@@ -1,4 +1,5 @@
 import Foundation
+import Darwin
 
 /// FR-20（ホーム画面ウィジェット）：App Group共有コンテナ経由でWidget Extensionに渡す
 /// 当日のスケジュール1件分。Widget ExtensionはFirebase非依存のため、この型もFirebase非依存に保つ。
@@ -19,6 +20,7 @@ struct WidgetScheduleEntry: Codable {
     var recordStatus: RecordStatus
     var actualStartAt: Date?
     var actualEndAt: Date?
+    var ownerID: String?
 
     var interval: DateInterval? {
         guard let origin = Date.mockDateFormatter.date(from: dateKey) else { return nil }
@@ -31,60 +33,107 @@ struct WidgetScheduleEntry: Codable {
 /// 書き込まず、メインアプリが次回フォアグラウンド復帰時にこのキューを読み取ってFirestoreへ
 /// 反映してから該当分を消去する（`WidgetRecordSyncService`参照）。同期に失敗した分は残し、
 /// 次回のフォアグラウンド復帰で再試行する
-struct WidgetPendingRecord: Codable {
+struct WidgetPendingRecord: Codable, Equatable {
+    let id: UUID
+    let ownerID: String
     let scheduleId: String
     let dateKey: String
-    var actualStartAt: Date
+    let actualStartAt: Date
     var actualEndAt: Date?
 }
 
-/// App Group共有UserDefaultsでの`WidgetPendingRecord`のCRUD（2026-08-11新設）。
-/// Widget Extension側の`StartWidgetRecordIntent`/`StopWidgetRecordIntent`（書き込み）・
-/// `TodayScheduleProvider`（読み取り）、メインアプリ側の`WidgetRecordSyncService`（読み取り・消去）
-/// の3箇所から使う
-enum WidgetRecordStore {
-    private static func load() -> [WidgetPendingRecord] {
-        guard let defaults = UserDefaults(suiteName: WidgetSharedStorage.appGroupID),
-              let data = defaults.data(forKey: WidgetSharedStorage.pendingRecordsKey),
-              let records = try? JSONDecoder().decode([WidgetPendingRecord].self, from: data)
-        else { return [] }
-        return records
+struct WidgetRecordStore {
+    static let shared = WidgetRecordStore(directory: FileManager.default.containerURL(
+        forSecurityApplicationGroupIdentifier: WidgetSharedStorage.appGroupID
+    ))
+
+    private struct State: Codable, Equatable {
+        var activeOwnerID: String?
+        var records: [WidgetPendingRecord] = []
     }
 
-    private static func save(_ records: [WidgetPendingRecord]) {
-        guard let defaults = UserDefaults(suiteName: WidgetSharedStorage.appGroupID),
-              let data = try? JSONEncoder().encode(records) else { return }
-        defaults.set(data, forKey: WidgetSharedStorage.pendingRecordsKey)
+    let directory: URL?
+
+    // 別プロセスの操作も直列化する。atomic writeで差し替える本体とは別のファイルをロックする。
+    private func access<T>(_ update: (inout State) -> T) -> T? {
+        guard let directory else { return nil }
+        let lockURL = directory.appendingPathComponent("widget-record-queue.lock")
+        let descriptor = open(lockURL.path, O_CREAT | O_RDWR, 0o600)
+        guard descriptor >= 0 else { return nil }
+        defer { close(descriptor) }
+        guard flock(descriptor, LOCK_EX) == 0 else { return nil }
+
+        let file = directory.appendingPathComponent("widget-record-queue.json")
+        do {
+            let previous: State
+            do {
+                previous = try JSONDecoder().decode(State.self, from: Data(contentsOf: file))
+            } catch let error as CocoaError where error.code == .fileReadNoSuchFile {
+                // 旧UserDefaultsのキューは所有者を確認できないため、元のキーに保持する。
+                previous = State()
+            }
+            var next = previous
+            let result = update(&next)
+            if next != previous {
+                try JSONEncoder().encode(next).write(to: file, options: .atomic)
+            }
+            return result
+        } catch {
+            return nil
+        }
     }
 
-    static func pendingRecord(scheduleId: String, dateKey: String) -> WidgetPendingRecord? {
-        load().first { $0.scheduleId == scheduleId && $0.dateKey == dateKey }
+    var activeOwnerID: String? { access { $0.activeOwnerID } ?? nil }
+
+    func setActiveOwner(_ ownerID: String?) {
+        _ = access { $0.activeOwnerID = ownerID }
     }
 
-    /// `StartWidgetRecordIntent`から呼ぶ
-    static func upsertStart(scheduleId: String, dateKey: String, at date: Date) {
-        var records = load()
-        records.removeAll { $0.scheduleId == scheduleId && $0.dateKey == dateKey }
-        records.append(WidgetPendingRecord(scheduleId: scheduleId, dateKey: dateKey, actualStartAt: date))
-        save(records)
+    func pendingRecord(ownerID: String?, scheduleId: String, dateKey: String) -> WidgetPendingRecord? {
+        guard let ownerID else { return nil }
+        return pendingRecords(ownerID: ownerID).first { $0.scheduleId == scheduleId && $0.dateKey == dateKey }
     }
 
-    /// `StopWidgetRecordIntent`から呼ぶ。対応する`upsertStart`済みの一時保存が無い場合は何もしない
-    static func markStop(scheduleId: String, dateKey: String, at date: Date) {
-        var records = load()
-        guard let index = records.firstIndex(where: { $0.scheduleId == scheduleId && $0.dateKey == dateKey }) else { return }
-        records[index].actualEndAt = date
-        save(records)
+    @discardableResult
+    func upsertStart(ownerID: String?, scheduleId: String, dateKey: String, at date: Date) -> Bool {
+        guard let ownerID, !ownerID.isEmpty else { return false }
+        return access { state in
+            guard state.activeOwnerID == ownerID else { return false }
+            state.records.removeAll { $0.ownerID == ownerID && $0.scheduleId == scheduleId && $0.dateKey == dateKey }
+            state.records.append(WidgetPendingRecord(
+                id: UUID(), ownerID: ownerID, scheduleId: scheduleId, dateKey: dateKey, actualStartAt: date
+            ))
+            return true
+        } ?? false
     }
 
-    /// メインアプリの同期処理（`WidgetRecordSyncService`）から呼ぶ
-    static func allPendingRecords() -> [WidgetPendingRecord] { load() }
+    @discardableResult
+    func markStop(ownerID: String?, scheduleId: String, dateKey: String, at date: Date) -> Bool {
+        guard let ownerID, !ownerID.isEmpty else { return false }
+        return access { state in
+            guard state.activeOwnerID == ownerID,
+                  let index = state.records.firstIndex(where: {
+                      $0.ownerID == ownerID && $0.scheduleId == scheduleId && $0.dateKey == dateKey
+                  })
+            else { return false }
+            state.records[index].actualEndAt = date
+            return true
+        } ?? false
+    }
 
-    /// 同期に成功した1件だけを消去する（失敗分は残し次回再試行する）
-    static func remove(scheduleId: String, dateKey: String) {
-        var records = load()
-        records.removeAll { $0.scheduleId == scheduleId && $0.dateKey == dateKey }
-        save(records)
+    func pendingRecords(ownerID: String) -> [WidgetPendingRecord] {
+        guard !ownerID.isEmpty else { return [] }
+        return access { state in
+            guard state.activeOwnerID == ownerID else { return [] }
+            return state.records.filter { $0.ownerID == ownerID }
+        } ?? []
+    }
+
+    func remove(_ record: WidgetPendingRecord) {
+        _ = access { state in
+            guard state.activeOwnerID == record.ownerID else { return }
+            state.records.removeAll { $0 == record }
+        }
     }
 }
 
@@ -93,7 +142,7 @@ enum WidgetRecordStore {
 enum WidgetSharedStorage {
     static let appGroupID = "group.com.hoshikenta.timemanager"
     static let todaySchedulesKey = "todaySchedules"
-    /// ウィジェット内での実施記録の未同期分（2026-08-11新設）
+    /// 所有者を確認できない旧形式の未同期記録の保管キー
     static let pendingRecordsKey = "widgetPendingRecords"
     static let widgetKind = "TodayScheduleWidget"
     /// SCR-08と違い、この画面では表示件数の上限を1箇所に集約する（basic_design.md WG-01参照）

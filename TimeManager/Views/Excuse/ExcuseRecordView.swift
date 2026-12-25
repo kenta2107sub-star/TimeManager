@@ -83,6 +83,17 @@ struct ExcuseRecordView: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
             .background(Color.appPaper.ignoresSafeArea())
             .navigationTitle("未達成の記録")
+            .disabled(viewModel.isSaving)
+            .safeAreaInset(edge: .top) {
+                if viewModel.saveFailed {
+                    OperationResultBanner(message: "理由を記録できませんでした", isError: true, retry: { viewModel.recordCurrent() })
+                        .padding(.horizontal)
+                } else if viewModel.savedPrevious {
+                    OperationResultBanner(message: "前の予定の理由を記録しました")
+                        .padding(.horizontal)
+                        .onAppear { UIAccessibility.post(notification: .announcement, argument: "前の予定の理由を記録しました") }
+                }
+            }
             .navigationBarTitleDisplayMode(.inline)
         }
     }

@@ -47,18 +47,22 @@ struct PrivateEventRule: Codable, Hashable {
     var frequency: Frequency = .once
     var weekdays: [Int] = []
     var until: PrivateEventDay? = nil
-    init(frequency: Frequency = .once, weekdays: [Int] = [], until: PrivateEventDay? = nil) {
+    var weekdayCondition: WeeklyDayCondition? = nil
+    init(frequency: Frequency = .once, weekdays: [Int] = [], until: PrivateEventDay? = nil,
+         weekdayCondition: WeeklyDayCondition? = nil) {
         self.frequency = frequency; self.weekdays = Array(Set(weekdays)).sorted(); self.until = until
+        self.weekdayCondition = weekdayCondition
     }
     func validate() throws {
         guard weekdays.allSatisfy({ (1...7).contains($0) }), frequency != .weekly || !weekdays.isEmpty else { throw PrivateEventRecurrenceError.invalidData }
     }
-    enum CodingKeys: String, CodingKey { case frequency, weekdays, until }
+    enum CodingKeys: String, CodingKey { case frequency, weekdays, until, weekdayCondition }
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         frequency = try c.decode(Frequency.self, forKey: .frequency)
         weekdays = Array(Set(try c.decodeIfPresent([Int].self, forKey: .weekdays) ?? [])).sorted()
         until = try c.decodeIfPresent(PrivateEventDay.self, forKey: .until)
+        weekdayCondition = try c.decodeIfPresent(WeeklyDayCondition.self, forKey: .weekdayCondition)
         try validate()
     }
 }
@@ -109,6 +113,7 @@ struct PrivateEventOccurrence: Identifiable, Hashable {
 struct PrivateEventDisplay {
     var occurrences: [PrivateEventOccurrence] = []
     var limited: [PrivateEventOccurrence] = []
+    var hasUnresolvedHoliday = false
 }
 
 struct PrivateEventTemplate: Codable, Hashable {
@@ -137,7 +142,8 @@ struct PrivateEventChange: Codable, Hashable {
     var weekdays: [Int]? = nil
     var until: PrivateEventDay? = nil
     var clearUntil = false
-    var changesRule: Bool { frequency != nil || weekdays != nil || until != nil || clearUntil }
+    var weekdayCondition: WeeklyDayCondition? = nil
+    var changesRule: Bool { frequency != nil || weekdays != nil || until != nil || clearUntil || weekdayCondition != nil }
     func applying(to base: PrivateEventTemplate) -> PrivateEventTemplate {
         var value = base
         if let start { value.start = start }
@@ -149,6 +155,8 @@ struct PrivateEventChange: Codable, Hashable {
         if let weekdays { value.rule.weekdays = weekdays }
         if let until { value.rule.until = until }
         if clearUntil { value.rule.until = nil }
+        if value.rule.frequency != .weekly { value.rule.weekdayCondition = nil }
+        else if let weekdayCondition { value.rule.weekdayCondition = weekdayCondition }
         return value
     }
     mutating func merge(_ next: PrivateEventChange) {
@@ -193,11 +201,14 @@ extension PrivateEvent {
         guard privateRecurrence?.deletedFrom.map({ original < $0 }) ?? true,
               let segment = try segment(at: original) else { return nil }
         let exception = privateRecurrence?.exceptions.first { $0.originalStart == original }
-        return try resolve(original, segment: segment, exception: exception)
+        guard let result = try resolve(original, segment: segment, exception: exception, holidays: .shared),
+              result.evaluation == .included else { return nil }
+        return result.occurrence
     }
 
     private func resolve(_ original: PrivateEventDay, segment: PrivateEventSegment,
-                         exception: PrivateEventException?) throws -> PrivateEventOccurrence? {
+                         exception: PrivateEventException?, holidays: JapaneseHolidayProvider) throws
+        -> (occurrence: PrivateEventOccurrence, evaluation: WeeklyDayEvaluation)? {
         if exception?.deleted == true { return nil }
         let actual = try original.adding(segment.shiftDays)
         let isGenerated = segment.template.matches(actual)
@@ -206,16 +217,23 @@ extension PrivateEvent {
         content.start = actual
         if let exception { content = exception.change.applying(to: content) }
         try content.validate()
-        return PrivateEventOccurrence(source: self, originalStart: original, content: content)
+        let evaluation: WeeklyDayEvaluation = exception?.change.start != nil
+            ? .included : segment.template.holidayEvaluation(on: actual, holidays: holidays)
+        return (PrivateEventOccurrence(source: self, originalStart: original, content: content), evaluation)
     }
 
     func occurrences(from lower: PrivateEventDay, through upper: PrivateEventDay) throws -> [PrivateEventOccurrence] {
+        try occurrenceDisplay(from: lower, through: upper).occurrences
+    }
+
+    func occurrenceDisplay(from lower: PrivateEventDay, through upper: PrivateEventDay,
+                           holidays: JapaneseHolidayProvider = .shared) throws -> PrivateEventDisplay {
         try validatePrivateEvent()
-        guard lower <= upper else { return [] }
+        var display = PrivateEventDisplay()
+        guard lower <= upper else { return display }
         let all = try segments
         let exceptions = privateRecurrence?.exceptions ?? []
         let exceptionDays = Set(exceptions.map(\.originalStart))
-        var results: [PrivateEventOccurrence] = []
         var examined = 0
         for (index, segment) in all.enumerated() {
             let template = segment.template
@@ -228,9 +246,14 @@ extension PrivateEvent {
                 examined += 1
                 guard examined <= Self.privateOccurrenceDisplayLimit else { throw PrivateEventRecurrenceError.displayLimitExceeded }
                 if !exceptionDays.contains(original) {
-                    var content = template
-                    content.start = actual
-                    results.append(PrivateEventOccurrence(source: self, originalStart: original, content: content))
+                    switch template.holidayEvaluation(on: actual, holidays: holidays) {
+                    case .included:
+                        var content = template
+                        content.start = actual
+                        display.occurrences.append(PrivateEventOccurrence(source: self, originalStart: original, content: content))
+                    case .unresolved: display.hasUnresolvedHoliday = true
+                    case .excluded: break
+                    }
                 }
                 guard let next = try? actual.adding(1) else { break }
                 search = next
@@ -240,12 +263,18 @@ extension PrivateEvent {
             let original = exception.originalStart
             guard privateRecurrence?.deletedFrom.map({ original < $0 }) ?? true,
                   let segment = Self.segment(at: original, in: all),
-                  let result = try resolve(original, segment: segment, exception: exception),
-                  result.content.start <= upper, result.end >= lower else { continue }
-            guard results.count < Self.privateOccurrenceDisplayLimit else { throw PrivateEventRecurrenceError.displayLimitExceeded }
-            results.append(result)
+                  let result = try resolve(original, segment: segment, exception: exception, holidays: holidays),
+                  result.occurrence.content.start <= upper, result.occurrence.end >= lower else { continue }
+            switch result.evaluation {
+            case .included:
+                guard display.occurrences.count < Self.privateOccurrenceDisplayLimit else { throw PrivateEventRecurrenceError.displayLimitExceeded }
+                display.occurrences.append(result.occurrence)
+            case .unresolved: display.hasUnresolvedHoliday = true
+            case .excluded: break
+            }
         }
-        return results.sorted { $0.content.start == $1.content.start ? $0.id < $1.id : $0.content.start < $1.content.start }
+        display.occurrences.sort { $0.content.start == $1.content.start ? $0.id < $1.id : $0.content.start < $1.content.start }
+        return display
     }
 
     private func endBoundary(after index: Int, in segments: [PrivateEventSegment]) -> PrivateEventDay? {
@@ -313,7 +342,8 @@ extension PrivateEvent {
             let original = exception.originalStart
             if privateRecurrence?.deletedFrom.map({ original < $0 }) ?? true,
                let segment = Self.segment(at: original, in: all),
-               try resolve(original, segment: segment, exception: exception) != nil { return true }
+               let result = try resolve(original, segment: segment, exception: exception, holidays: .shared),
+               result.evaluation != .excluded { return true }
         }
 
         let deleted = Set(exceptions.filter(\.deleted).map(\.originalStart))
@@ -326,8 +356,7 @@ extension PrivateEvent {
                       nextBoundary.map({ original < $0 }) ?? true,
                       privateRecurrence?.deletedFrom.map({ original < $0 }) ?? true,
                       (try? start.adding(template.span - 1)) != nil else { break }
-                if !deleted.contains(original) { return true }
-                // Only a stored deletion can require looking at a later matching start.
+                if !deleted.contains(original), template.holidayEvaluation(on: start, holidays: .shared) != .excluded { return true }
                 guard let next = try? start.adding(1), next > start else { break }
                 search = next
             }
@@ -422,12 +451,21 @@ extension PrivateEventDay {
     func clampedAdding(_ days: Int) -> Self { (try? adding(days)) ?? (days < 0 ? .minimum : .maximum) }
 }
 extension PrivateEventTemplate {
+    fileprivate func holidayEvaluation(on day: PrivateEventDay, holidays: JapaneseHolidayProvider) -> WeeklyDayEvaluation {
+        // Existing individual exceptions keep their dates when the ordinary weekly rule is edited.
+        guard rule.frequency == .weekly, rule.weekdayCondition == .businessDaysOnly else { return .included }
+        return evaluateWeekly(startDay: day.raw, weekdays: Weekday.allCases,
+                              condition: rule.weekdayCondition, holidays: holidays)
+    }
+
     func matches(_ day: PrivateEventDay) -> Bool {
         guard day >= start, rule.until.map({ day <= $0 }) ?? true else { return false }
         switch rule.frequency {
         case .once: return day == start
         case .daily: return true
-        case .weekly: return rule.weekdays.contains(day.weekday)
+        case .weekly:
+            guard rule.weekdays.contains(day.weekday) else { return false }
+            return rule.weekdayCondition != .businessDaysOnly || Weekday(calendarWeekday: day.weekday)?.isBusinessWeekday == true
         case .monthly: return day.parts[2] == start.parts[2]
         case .yearly: return day.parts[1] == start.parts[1] && day.parts[2] == start.parts[2]
         }
@@ -467,7 +505,7 @@ extension PrivateEventTemplate {
     }
 }
 extension PrivateEventChange {
-    enum CodingKeys: String, CodingKey { case start, span, title, color, memo, frequency, weekdays, until, clearUntil }
+    enum CodingKeys: String, CodingKey { case start, span, title, color, memo, frequency, weekdays, until, clearUntil, weekdayCondition }
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         start = try c.decodeIfPresent(PrivateEventDay.self, forKey: .start)
@@ -479,6 +517,7 @@ extension PrivateEventChange {
         weekdays = try c.decodeIfPresent([Int].self, forKey: .weekdays)
         until = try c.decodeIfPresent(PrivateEventDay.self, forKey: .until)
         clearUntil = try c.decodeIfPresent(Bool.self, forKey: .clearUntil) ?? false
+        weekdayCondition = try c.decodeIfPresent(WeeklyDayCondition.self, forKey: .weekdayCondition)
     }
 }
 extension PrivateEvent {
@@ -507,13 +546,16 @@ extension PrivateEvent {
         }
     }
     func privateChange(from opened: PrivateEventTemplate, to input: PrivateEventTemplate) -> PrivateEventChange {
-        PrivateEventChange(start: input.start == opened.start ? nil : input.start,
+        let currentCondition = opened.rule.weekdayCondition ?? .includeHolidays
+        let selectedCondition = input.rule.weekdayCondition ?? .includeHolidays
+        return PrivateEventChange(start: input.start == opened.start ? nil : input.start,
             span: input.span == opened.span ? nil : input.span, title: input.title == opened.title ? nil : input.title,
             color: input.color == opened.color ? nil : input.color,
             memo: input.memo == opened.memo ? nil : input.memo ?? "",
             frequency: input.rule.frequency == opened.rule.frequency ? nil : input.rule.frequency,
             weekdays: Set(input.rule.weekdays) == Set(opened.rule.weekdays) ? nil : input.rule.weekdays,
             until: input.rule.until == opened.rule.until ? nil : input.rule.until,
-            clearUntil: input.rule.until != opened.rule.until && input.rule.until == nil)
+            clearUntil: input.rule.until != opened.rule.until && input.rule.until == nil,
+            weekdayCondition: input.rule.frequency == .weekly && selectedCondition != currentCondition ? selectedCondition : nil)
     }
 }

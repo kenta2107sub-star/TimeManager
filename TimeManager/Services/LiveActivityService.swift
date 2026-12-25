@@ -5,6 +5,7 @@ import ActivityKit
 /// 2026-07-30：コードレビューで未実装（空実装のスタブのまま）が発覚し実装した）。
 /// `TimeManagerActivityAttributes`/`ContentState`は`TimeManagerWidget/TimeManagerLiveActivity.swift`に
 /// 定義済み（変更不要。detailed_design.md 2-5参照）。
+@MainActor
 final class LiveActivityService {
     static let shared = LiveActivityService()
 
@@ -13,6 +14,22 @@ final class LiveActivityService {
     /// スケジュールごとに起動中のActivityを保持する（FR-13 Step7：同時間帯の複数スケジュールに
     /// 個別対応するため、schedule.idをキーにする）
     private var activities: [String: Activity<TimeManagerActivityAttributes>] = [:]
+    private var dismissingActivityIDs: Set<String> = []
+
+    /// 現在の利用者以外の表示を終了する。サインアウトではすべての表示が対象。
+    func dismissActivities(except ownerID: String?) {
+        let candidates = Array(activities.values) + Activity<TimeManagerActivityAttributes>.activities
+        activities = activities.filter { ownerID != nil && $0.value.attributes.ownerID == ownerID }
+        for activity in candidates where activity.activityState != .dismissed {
+            guard ownerID == nil || activity.attributes.ownerID != ownerID else { continue }
+            guard dismissingActivityIDs.insert(activity.id).inserted else { continue }
+            Task {
+                // 完了済みの表示はOSが取得と再終了を許す場合に限り消せる。
+                await activity.end(activity.content, dismissalPolicy: .immediate)
+                dismissingActivityIDs.remove(activity.id)
+            }
+        }
+    }
 
     /// FR-13 Step5
     var areActivitiesEnabled: Bool {
@@ -26,7 +43,8 @@ final class LiveActivityService {
     /// 表示側が`Text(timerInterval:)`/`ProgressView(timerInterval:)`で端末側にライブ更新させる方式に
     /// 変更した（旧方式はアプリのフォアグラウンド復帰時にしか更新されず、その間は数字が固定
     /// されたままになる不具合があった。ユーザー指摘により発覚）
-    func start(for schedule: Schedule, startDate: Date = Date()) async throws {
+    func start(for schedule: Schedule, ownerID: String, startDate: Date = Date()) async throws {
+        guard FirestoreService.shared.activeRecordOwnerID == ownerID else { return }
         guard areActivitiesEnabled else { throw LiveActivityServiceError.activitiesDisabled }
         // ⚠️ 2026-08-11バグ修正：`activities`はこのクラスのインスタンスが生きている間しか
         // 保持されないメモリ上のキャッシュのため、アプリが一度完全終了して再起動すると
@@ -41,21 +59,21 @@ final class LiveActivityService {
         // （＝一度完了したLive Activity）は再利用対象から除外するよう`activeActivity(for:)`に
         // 変更した（本節末尾の2026-08-12ノート参照）
         let key = schedule.id + "_" + startDate.dateKey
-        guard activeActivity(for: schedule.id, dateKey: startDate.dateKey) == nil else {
+        guard activeActivity(for: schedule.id, ownerID: ownerID, dateKey: startDate.dateKey) == nil else {
             // 既存（ローカルに元々あった、またはグローバルから復元した）Activityがある場合は
             // 新規作成せず、状態だけ最新化する
-            await refreshRecordState(for: schedule, startDate: startDate)
+            await refreshRecordState(for: schedule, ownerID: ownerID, startDate: startDate)
             return
         }
         // 2026-08-12追加：ここに到達した時点で「.activeなActivityは無い」ことは確定しているが、
         // 前回完了時（.ended。5分後の自動消去待ち）のActivityがまだ残っている可能性がある。
         // 新規Activityを作る直前に、それがあれば即座に消去を試みる（「実績の記録し直し」時に
         // 旧・新2枚のLive Activityが並んで見えるのを防ぐ。ユーザー要望）
-        await dismissLingeringActivity(for: schedule.id, dateKey: startDate.dateKey)
-        guard let interval = ScheduleTiming.interval(startDate: startDate, startTime: schedule.startTime, endTime: schedule.endTime) else { return }
+        await dismissLingeringActivity(for: schedule.id, ownerID: ownerID, dateKey: startDate.dateKey)
+        guard FirestoreService.shared.activeRecordOwnerID == ownerID, let interval = ScheduleTiming.interval(startDate: startDate, startTime: schedule.startTime, endTime: schedule.endTime) else { return }
         let dateKey = startDate.dateKey
-        let recordState = Self.currentRecordState(scheduleId: schedule.id, dateKey: dateKey)
-        let attributes = TimeManagerActivityAttributes(title: schedule.title, scheduleId: schedule.id, dateKey: dateKey)
+        let recordState = Self.currentRecordState(ownerID: ownerID, scheduleId: schedule.id, dateKey: dateKey)
+        let attributes = TimeManagerActivityAttributes(title: schedule.title, scheduleId: schedule.id, dateKey: dateKey, ownerID: ownerID)
         let state = TimeManagerActivityAttributes.ContentState(
             scheduledStartAt: interval.start,
             scheduledEndAt: interval.end,
@@ -81,21 +99,21 @@ final class LiveActivityService {
     /// 2026-08-11・2回目改訂：ウィジェット/アプリ側で完了（`.done`）したことをここで初めて検知した
     /// 場合も、`endActivity(_:state:)`で完了5分後の自動消去を設定して終了する（Live Activity自身の
     /// ストップボタン以外の経路で完了した場合も同じ挙動にするため）
-    func refreshRecordState(for schedule: Schedule, now: Date = Date(), startDate: Date? = nil) async {
+    func refreshRecordState(for schedule: Schedule, ownerID: String, now: Date = Date(), startDate: Date? = nil) async {
         // 2026-08-11追加：ローカルの辞書に無くてもActivityKit側には存在する可能性があるため、
         // start(for:)と同じくグローバルな一覧もフォールバックとして確認する。2026-08-12改訂：
         // `activeActivity(for:)`経由にし、`.ended`済みのActivityは対象外にした
         let dateKey = (startDate ?? now).dateKey
         let key = schedule.id + "_" + dateKey
-        guard let activity = activeActivity(for: schedule.id, dateKey: dateKey) else { return }
-        let recordState = Self.currentRecordState(scheduleId: schedule.id, dateKey: activity.attributes.dateKey)
+        guard let activity = activeActivity(for: schedule.id, ownerID: ownerID, dateKey: dateKey) else { return }
+        let recordState = Self.currentRecordState(ownerID: ownerID, scheduleId: schedule.id, dateKey: activity.attributes.dateKey)
         var state = activity.content.state
         state.recordStatus = recordState.status
         state.actualStartAt = recordState.start
         state.actualEndAt = recordState.end
         if recordState.status == .done {
             await endActivity(activity, state: state)
-            activities[key] = nil
+            if activities[key]?.id == activity.id { activities[key] = nil }
         } else {
             activities[key] = activity
             await activity.update(.init(state: state, staleDate: nil))
@@ -105,14 +123,15 @@ final class LiveActivityService {
     /// FR-13 Step3：endTime到達時に呼び出す。2026-08-11追加：記録中（`.inProgress`）の間は
     /// 終了させない（ストップボタンを消してしまうと記録を終えられなくなるため。ユーザーが
     /// 実際に「ストップ」をタップして`.done`になるまで表示を継続する）
-    func end(for schedule: Schedule, startDate: Date = Date()) async {
+    func end(for schedule: Schedule, ownerID: String, startDate: Date = Date()) async {
         // 2026-08-11追加：start(for:)/refreshRecordStateと同じく、ローカルの辞書に無くても
         // グローバルな一覧をフォールバックとして確認する。2026-08-12改訂：`activeActivity(for:)`経由にした
-        guard let activity = activeActivity(for: schedule.id, dateKey: startDate.dateKey) else { return }
+        guard let activity = activeActivity(for: schedule.id, ownerID: ownerID, dateKey: startDate.dateKey) else { return }
         let state = activity.content.state
         guard state.recordStatus != .inProgress else { return }
         await endActivity(activity, state: state)
-        activities[schedule.id + "_" + startDate.dateKey] = nil
+        let key = schedule.id + "_" + startDate.dateKey
+        if activities[key]?.id == activity.id { activities[key] = nil }
     }
 
     /// 2026-08-11新設：記録済み（`.done`）の場合は実際の終了時刻から5分後に自動的に消えるよう
@@ -137,20 +156,23 @@ final class LiveActivityService {
     /// 呼び出し元が`FirestoreService.schedules(on:)`（scheduleExceptions反映済み）で
     /// 絞り込んだ本日の`isProtectedTime`スケジュールを渡す（FR-13 Step6）
     func reconcile(protectedSchedulesToday: [Schedule], now: Date = Date()) async {
+        guard let ownerID = FirestoreService.shared.activeRecordOwnerID else { return }
         for schedule in protectedSchedulesToday {
-            await syncActivity(for: schedule, startDate: now, now: now)
+            await syncActivity(for: schedule, ownerID: ownerID, startDate: now, now: now)
         }
     }
 
     func reconcile(occurrences: [ScheduleOccurrence], now: Date = Date()) async {
+        guard let ownerID = FirestoreService.shared.activeRecordOwnerID else { return }
         for occurrence in occurrences where occurrence.schedule.isProtectedTime {
-            await syncActivity(for: occurrence.schedule, startDate: occurrence.date, now: now)
+            await syncActivity(for: occurrence.schedule, ownerID: ownerID, startDate: occurrence.date, now: now)
         }
         // 終了後も記録中の回は、表示日の抽出から外れても元の開始日で同期する。
-        for activity in Activity<TimeManagerActivityAttributes>.activities where activity.activityState == .active {
+        for activity in Activity<TimeManagerActivityAttributes>.activities
+        where activity.attributes.ownerID == ownerID && activity.activityState == .active {
             guard let origin = Date.mockDateFormatter.date(from: activity.attributes.dateKey),
                   let schedule = FirestoreService.shared.schedules(on: origin).first(where: { $0.id == activity.attributes.scheduleId }) else { continue }
-            await syncActivity(for: schedule, startDate: origin, now: now)
+            await syncActivity(for: schedule, ownerID: ownerID, startDate: origin, now: now)
         }
     }
 
@@ -161,22 +183,22 @@ final class LiveActivityService {
     /// `.done`で終了済みのLive Activityが次のフォアグラウンド復帰まで古いまま残ってしまい、
     /// さらに`.ended`のActivityへの`update()`は反映されない〔本節末尾ノート参照〕ため、
     /// 単に次回のreconcile任せにするだけでは解決しない不具合だった。ユーザー報告により発覚）
-    func syncAfterRecordChange(for schedule: Schedule, now: Date = Date(), startDate: Date? = nil) async {
+    func syncAfterRecordChange(for schedule: Schedule, ownerID: String, now: Date = Date(), startDate: Date? = nil) async {
         guard schedule.isProtectedTime else { return }
-        await syncActivity(for: schedule, startDate: startDate ?? now, now: now)
+        await syncActivity(for: schedule, ownerID: ownerID, startDate: startDate ?? now, now: now)
     }
 
-    private func syncActivity(for schedule: Schedule, startDate: Date, now: Date) async {
-        guard let interval = ScheduleTiming.interval(startDate: startDate, startTime: schedule.startTime, endTime: schedule.endTime) else { return }
+    private func syncActivity(for schedule: Schedule, ownerID: String, startDate: Date, now: Date) async {
+        guard FirestoreService.shared.activeRecordOwnerID == ownerID, let interval = ScheduleTiming.interval(startDate: startDate, startTime: schedule.startTime, endTime: schedule.endTime) else { return }
         if now >= interval.start && now < interval.end {
-            if activeActivity(for: schedule.id, dateKey: startDate.dateKey) == nil {
-                try? await self.start(for: schedule, startDate: startDate)
+            if activeActivity(for: schedule.id, ownerID: ownerID, dateKey: startDate.dateKey) == nil {
+                try? await self.start(for: schedule, ownerID: ownerID, startDate: startDate)
             } else {
-                await refreshRecordState(for: schedule, now: now, startDate: startDate)
+                await refreshRecordState(for: schedule, ownerID: ownerID, now: now, startDate: startDate)
             }
         } else if now >= interval.end {
-            await refreshRecordState(for: schedule, now: now, startDate: startDate)
-            await self.end(for: schedule, startDate: startDate)
+            await refreshRecordState(for: schedule, ownerID: ownerID, now: now, startDate: startDate)
+            await self.end(for: schedule, ownerID: ownerID, startDate: startDate)
         }
     }
 
@@ -192,16 +214,18 @@ final class LiveActivityService {
     /// 完了後に「実績を記録し直す」操作をしても新規Activityが作られず、Live Activityが
     /// 更新されないまま取り残される不具合になっていた（ユーザー報告により発覚）。
     /// ローカル辞書に`.active`でない参照が残っていた場合はここで取り除く（副作用）
-    private func activeActivity(for scheduleId: String, dateKey: String) -> Activity<TimeManagerActivityAttributes>? {
+    private func activeActivity(for scheduleId: String, ownerID: String, dateKey: String) -> Activity<TimeManagerActivityAttributes>? {
+        guard FirestoreService.shared.activeRecordOwnerID == ownerID else { return nil }
         let key = scheduleId + "_" + dateKey
         if let cached = activities[key] {
-            if cached.activityState == .active {
+            if cached.attributes.ownerID == ownerID && cached.activityState == .active {
                 return cached
             }
             activities[key] = nil
         }
         guard let found = Activity<TimeManagerActivityAttributes>.activities.first(where: {
-            $0.attributes.scheduleId == scheduleId && $0.attributes.dateKey == dateKey && $0.activityState == .active
+            $0.attributes.ownerID == ownerID && $0.attributes.scheduleId == scheduleId &&
+                $0.attributes.dateKey == dateKey && $0.activityState == .active && !dismissingActivityIDs.contains($0.id)
         }) else { return nil }
         activities[key] = found
         return found
@@ -210,8 +234,8 @@ final class LiveActivityService {
     /// 2026-08-11新設：指定スケジュールの「現在の記録状態」を判定する。`WidgetRecordStore`
     /// （FR-20と共有。ウィジェット/Live Activity内操作で未同期の分）を`FirestoreService.shared.records`
     /// より優先する（タップ直後の見た目を優先し、フォアグラウンド復帰での同期完了を待たない）
-    private static func currentRecordState(scheduleId: String, dateKey: String) -> (status: RecordStatus, start: Date?, end: Date?) {
-        if let pending = WidgetRecordStore.pendingRecord(scheduleId: scheduleId, dateKey: dateKey) {
+    private static func currentRecordState(ownerID: String, scheduleId: String, dateKey: String) -> (status: RecordStatus, start: Date?, end: Date?) {
+        if let pending = WidgetRecordStore.shared.pendingRecord(ownerID: ownerID, scheduleId: scheduleId, dateKey: dateKey) {
             return (pending.actualEndAt == nil ? .inProgress : .done, pending.actualStartAt, pending.actualEndAt)
         }
         if let record = FirestoreService.shared.record(scheduleId: scheduleId, date: dateKey) {
@@ -226,9 +250,10 @@ final class LiveActivityService {
     /// 「既にendしたActivityへ再度end()を呼んだ場合の挙動」は明確に文書化されておらず、確実に
     /// 効くという保証はない（`end`は非throwingのため、効かなかった場合もクラッシュ・エラーには
     /// ならず、単に元々の5分後の自動消去がそのまま働く）。効果は実機での確認が必要
-    private func dismissLingeringActivity(for scheduleId: String, dateKey: String) async {
+    private func dismissLingeringActivity(for scheduleId: String, ownerID: String, dateKey: String) async {
         guard let lingering = Activity<TimeManagerActivityAttributes>.activities.first(where: {
-            $0.attributes.scheduleId == scheduleId && $0.attributes.dateKey == dateKey
+            $0.attributes.ownerID == ownerID && $0.attributes.scheduleId == scheduleId &&
+                $0.attributes.dateKey == dateKey && !dismissingActivityIDs.contains($0.id)
         }) else { return }
         await lingering.end(ActivityContent(state: lingering.content.state, staleDate: nil), dismissalPolicy: .immediate)
     }

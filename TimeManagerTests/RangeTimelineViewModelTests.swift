@@ -122,9 +122,18 @@ final class RangeTimelineViewModelTests: XCTestCase {
         XCTAssertTrue(store.schedules(on: today).isEmpty)
         try await store.deleteSchedule(id: item.id)
         XCTAssertTrue(store.schedules.isEmpty)
-        try await store.startRecord(scheduleId: item.id, date: today.dateKey)
-        try await store.stopRecord(scheduleId: item.id, date: today.dateKey)
-        try await store.cancelRecord(scheduleId: item.id, date: today.dateKey)
+        do {
+            try await store.startRecord(scheduleId: item.id, date: today.dateKey, ownerID: "isolated")
+            XCTFail("An isolated store must reject record writes")
+        } catch FirestoreServiceError.unauthenticated {}
+        do {
+            try await store.stopRecord(scheduleId: item.id, date: today.dateKey, ownerID: "isolated")
+            XCTFail("An isolated store must reject record writes")
+        } catch FirestoreServiceError.unauthenticated {}
+        do {
+            try await store.cancelRecord(scheduleId: item.id, date: today.dateKey, ownerID: "isolated")
+            XCTFail("An isolated store must reject record writes")
+        } catch FirestoreServiceError.unauthenticated {}
         XCTAssertTrue(store.records.isEmpty)
     }
 }

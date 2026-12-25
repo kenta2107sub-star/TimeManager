@@ -5,22 +5,39 @@ import FirebaseCore
 struct TimeManagerApp: App {
     init() {
         #if DEBUG
-        if !ProcessInfo.processInfo.arguments.contains("--private-calendar-demo") { FirebaseApp.configure() }
+        if !Self.isTestHost && !ProcessInfo.processInfo.arguments.contains("--private-calendar-demo") && !Self.showsSavedScheduleDemo {
+            FirebaseApp.configure()
+            _ = NotificationService.shared
+        }
         #else
         FirebaseApp.configure()
+        _ = NotificationService.shared
         #endif
     }
+
+    private static var isTestHost: Bool {
+        ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] != nil || NSClassFromString("XCTestCase") != nil
+    }
+
+    #if DEBUG
+    private static var showsSavedScheduleDemo: Bool {
+        ProcessInfo.processInfo.arguments.contains("--saved-schedule-demo")
+    }
+    #endif
 
     var body: some Scene {
         WindowGroup {
             Group {
-                if ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] != nil
-                    || NSClassFromString("XCTestCase") != nil {
+                if Self.isTestHost {
                     Color.clear
                 } else {
                     #if DEBUG
-                    if ProcessInfo.processInfo.arguments.contains("--private-calendar-demo") {
+                    if Self.showsSavedScheduleDemo {
+                        PrivateCalendarDemoRoot(showsSavedSchedules: true)
+                            .modifier(OperationBannerHost())
+                    } else if ProcessInfo.processInfo.arguments.contains("--private-calendar-demo") {
                         PrivateCalendarDemoRoot()
+                            .modifier(OperationBannerHost())
                     } else {
                         RootView()
                     }

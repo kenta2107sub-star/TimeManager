@@ -109,8 +109,9 @@ final class GardenViewModel: ObservableObject {
 
         firestoreService.$schedules
             .combineLatest(firestoreService.$records, firestoreService.$categories)
+            .combineLatest(firestoreService.$appliedScheduleRows, firestoreService.$scheduleExceptions)
             .receive(on: DispatchQueue.main)
-            .sink { [weak self] _, _, _ in
+            .sink { [weak self] _ in
                 self?.recalculate()
             }
             .store(in: &cancellables)
@@ -139,7 +140,11 @@ final class GardenViewModel: ObservableObject {
         let calendar = Self.gardenCalendar
         let days = Self.periodDays(for: periodType, referenceDate: Date(), calendar: calendar)
 
+        // 適用終了後も過去の振り返りに使うため、毎週適用の全バージョンを確認する。
         hasProtectedSchedule = firestoreService.schedules.contains { $0.isProtectedTime }
+            || firestoreService.appliedScheduleRows.contains { row in
+                row.versions.contains { $0.content.isProtectedTime }
+            }
 
         let streaks = calculateStreaks(calendar: calendar)
         currentStreak = streaks.current
@@ -344,8 +349,9 @@ final class GardenViewModel: ObservableObject {
             return (0, 0)
         }
 
+        let schedulesOnDay = firestoreService.scheduleLookup(calendar: calendar)
         for _ in 0..<Self.streakLookbackLimitDays {
-            let protectedSchedules = firestoreService.schedules(on: day).filter { $0.isProtectedTime }
+            let protectedSchedules = schedulesOnDay(day).filter { $0.isProtectedTime }
             if !protectedSchedules.isEmpty {
                 let dateKey = day.dateKey
                 let achieved = protectedSchedules.allSatisfy { schedule in

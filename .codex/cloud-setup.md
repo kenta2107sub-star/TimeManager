@@ -32,7 +32,7 @@ TimeManagerの製品ビルド環境は次のとおり。
 - Xcode 15.2 / Swift 5.9系ツールチェーン
 - XcodeGen 2.45.4
 - iOS deployment target 16.2
-- Firebase iOS SDK 11.9.0（`project.yml`と`Package.resolved`で固定）
+- Firebase iOS SDK 11.9.0（`Tools/firebase-source-lock.json`でソースを固定）
 
 Codex Cloudの現行公式文書は、`universal`コンテナ、setup script、
 PythonやNode.js等のversion pinを説明しているが、TimeManagerに必要な
@@ -62,7 +62,8 @@ test -f .codex/cloud-task-template.md
 test -f .codex/flow.md
 test -f project.yml
 test -f TimeManager.xcodeproj/project.pbxproj
-test -f TimeManager.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved
+test -f Tools/firebase-source-lock.json
+test -f Tools/prepare_firebase.py
 test ! -e TimeManager/Resources/GoogleService-Info.plist
 ```
 
@@ -73,7 +74,7 @@ test ! -e TimeManager/Resources/GoogleService-Info.plist
 なし。
 
 Cloud側で製品依存を導入しないため、キャッシュ再開時に更新する対象がない。
-`project.yml`または`Package.resolved`が変わった場合も、製品依存の解決はローカルXcodeで行う。
+依存設定の変更時も、製品依存はMacで `python3 Tools/prepare_firebase.py` を実行して準備する。
 
 ## 7. 環境変数
 
@@ -127,7 +128,8 @@ Cloud setup用Secretsはなし。
 6. 次のファイルが存在することを確認する
    - project.yml
    - TimeManager.xcodeproj/project.pbxproj
-   - TimeManager.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved
+   - Tools/firebase-source-lock.json
+   - Tools/prepare_firebase.py
 7. TimeManager/Resources/GoogleService-Info.plistが存在しないことを確認する
 8. git diff --check、git status --short --branch、git diff --exit-codeを実行する
 
@@ -149,7 +151,8 @@ command -v swift || true
 command -v xcodegen || true
 test -f project.yml
 test -f TimeManager.xcodeproj/project.pbxproj
-test -f TimeManager.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved
+test -f Tools/firebase-source-lock.json
+test -f Tools/prepare_firebase.py
 test ! -e TimeManager/Resources/GoogleService-Info.plist
 git diff --check
 git status --short --branch

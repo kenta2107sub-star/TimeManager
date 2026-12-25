@@ -15,6 +15,13 @@ enum ScheduleTiming {
         return hour < 24 && minute < 60 ? hour * 60 + minute : nil
     }
 
+    static func currentMinute(on displayDate: Date, at now: Date, calendar: Calendar = .current) -> Int? {
+        guard calendar.isDate(displayDate, inSameDayAs: now) else { return nil }
+        let clock = calendar.dateComponents([.hour, .minute], from: now)
+        guard let hour = clock.hour, let minute = clock.minute else { return nil }
+        return hour * 60 + minute
+    }
+
     static func interval(startDate: Date, startTime: String, endTime: String,
                          calendar: Calendar = .current) -> DateInterval? {
         guard let start = minutes(startTime), let end = minutes(endTime), start != end,
@@ -67,6 +74,11 @@ struct ScheduleDaySegment: Identifiable, Hashable {
 }
 
 enum ScheduleTimelineLayout {
+    static func initialScrollHour(firstSegment: ScheduleDaySegment?, currentMinute: Int?) -> Int {
+        let hour = firstSegment.map { Int($0.top / 90) } ?? (currentMinute ?? 0) / 60
+        return max(0, hour - 1)
+    }
+
     struct Placement: Identifiable {
         let segment: ScheduleDaySegment
         let lane: Int

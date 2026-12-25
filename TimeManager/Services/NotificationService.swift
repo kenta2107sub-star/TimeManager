@@ -1,4 +1,5 @@
 import Foundation
+import CryptoKit
 import UserNotifications
 
 /// FR-06（リマインド）・FR-07（事前通知）・FR-08（フォローアップ）・FR-19共通ルール#7を担当する。
@@ -9,7 +10,8 @@ final class NotificationService: NSObject, ObservableObject, UNUserNotificationC
 
     /// 通知タップが届いたことを`MainTabView`に伝える（2026-08-12：ホーム画面への切替のみに
     /// 使うため、識別子の値自体はもう解決しない。非nilになったことだけが合図）
-    @Published var pendingTapIdentifier: String?
+    @MainActor @Published private(set) var pendingTapIdentifier: String?
+    @MainActor private var pendingTapOwnerID: String?
 
     private override init() {
         super.init()
@@ -20,7 +22,8 @@ final class NotificationService: NSObject, ObservableObject, UNUserNotificationC
 
     /// iOSはアプリ全体で保留中のローカル通知を最大64件までしか登録できないため、
     /// requirements.md記載の60日ではなく7日先までとした（2026-07-22ユーザー承認。FR-19共通ルール#7参照）
-    private let horizonDays = 7
+    private static let horizonDays = 7
+    private static let ownerTagKey = "scheduleNotificationOwner"
 
     var authorizationStatus: UNAuthorizationStatus {
         get async {
@@ -28,7 +31,7 @@ final class NotificationService: NSObject, ObservableObject, UNUserNotificationC
         }
     }
 
-    /// FR-06 Step8：初回スケジュール登録時に許可を求める。`rescheduleNotifications`の先頭からも呼ばれる
+    /// FR-06 Step8：初回スケジュール登録時に許可を求める。
     @discardableResult
     func requestAuthorizationIfNeeded() async -> Bool {
         let settings = await center.notificationSettings()
@@ -38,118 +41,120 @@ final class NotificationService: NSObject, ObservableObject, UNUserNotificationC
         return (try? await center.requestAuthorization(options: [.alert, .sound, .badge])) ?? false
     }
 
-    /// FR-19共通ルール#7。呼び出し契機：①FR-03新規登録直後、②FR-04編集・削除直後、③アプリのフォアグラウンド復帰時。
-    /// 対象スケジュールの既存通知をすべて削除してから、7日先までを`scheduleExceptions`を反映して再登録する。
-    /// - Parameter scope: FR-04の「この回のみ」「今後すべて」。現状は毎回7日分を全再計算するため区別せず受け取るのみ
-    func rescheduleNotifications(for schedule: Schedule, scope: EditScope? = nil, notBefore: Date? = nil) async {
-        await requestAuthorizationIfNeeded()
+    // FR-27/28: 同じ発生回を表示・通知に使う。途中で更新が届けば、最後の状態を優先する。
+    @MainActor private var refreshTask: Task<Void, Never>?
 
-        let existing = await center.pendingNotificationRequests()
-        let prefix = "\(schedule.id)_"
-        center.removePendingNotificationRequests(withIdentifiers: existing.map(\.identifier).filter { $0.hasPrefix(prefix) })
-
-        guard Self.isAuthorized(await authorizationStatus) else { return }
-
-        let calendar = Calendar.current
-        let today = calendar.startOfDay(for: Date())
-        let exceptions = FirestoreService.shared.scheduleExceptions.filter { $0.originalScheduleId == schedule.id }
-
-        var requests: [UNNotificationRequest] = []
-
-        for offset in -1..<horizonDays {
-            guard let date = calendar.date(byAdding: .day, value: offset, to: today) else { continue }
-            let dateKey = date.dateKey
-
-            let matchesRecurrence: Bool
-            switch schedule.repeatType {
-            case .daily:
-                matchesRecurrence = true
-            case .weekly:
-                matchesRecurrence = schedule.repeatDays.contains(date.weekday)
-            case .once:
-                matchesRecurrence = schedule.date == dateKey
+    @MainActor
+    func refreshSchedules() {
+        let store = FirestoreService.shared
+        guard let owner = store.activeRecordOwnerID, store.scheduleNotificationsReady else { return }
+        let previous = refreshTask
+        previous?.cancel()
+        refreshTask = Task {
+            await previous?.value
+            guard !Task.isCancelled, store.activeRecordOwnerID == owner else { return }
+            let pending = await center.pendingNotificationRequests()
+            let desired = Self.requests(now: Date(), records: store.records, ownerID: owner) { store.schedules(on: $0) }
+            if !desired.isEmpty { await requestAuthorizationIfNeeded() }
+            let authorized = Self.isAuthorized(await authorizationStatus)
+            guard !Task.isCancelled, store.activeRecordOwnerID == owner else { return }
+            let ids = Set(desired.map(\.identifier))
+            center.removePendingNotificationRequests(withIdentifiers: pending.map(\.identifier).filter { !ids.contains($0) })
+            guard authorized else { return }
+            for request in desired {
+                guard !Task.isCancelled, store.activeRecordOwnerID == owner else { return }
+                if let old = pending.first(where: { $0.identifier == request.identifier }),
+                   Self.belongs(old, to: owner),
+                   let trigger = old.trigger as? UNCalendarNotificationTrigger,
+                   trigger.dateComponents == (request.trigger as? UNCalendarNotificationTrigger)?.dateComponents,
+                   old.content.body == request.content.body { continue }
+                try? await center.add(request)
             }
-            guard matchesRecurrence else { continue }
-            if schedule.repeatType != .once, let createdAt = schedule.createdAt ?? notBefore,
-               date < calendar.startOfDay(for: createdAt) { continue }
-
-            let exception = exceptions.first { $0.date == dateKey }
-            if exception?.overrideFields["isDeleted"] == "true" {
-                continue
-            }
-
-            let startTimeString = exception?.overrideFields["startTime"] ?? schedule.startTime
-            let endTimeString = exception?.overrideFields["endTime"] ?? schedule.endTime
-            let title = exception?.overrideFields["title"] ?? schedule.title
-            let isProtectedTime = exception?.overrideFields["isProtectedTime"].map { $0 == "true" } ?? schedule.isProtectedTime
-            let preNotifyMinutesList = exception?.overrideFields["preNotifyMinutesList"].map { raw in
-                raw.split(separator: ",").compactMap { Int($0) }
-            } ?? schedule.preNotifyMinutesList
-            let followUpMinutesList = exception?.overrideFields["followUpMinutesList"].map { raw in
-                raw.split(separator: ",").compactMap { Int($0) }
-            } ?? schedule.followUpMinutesList
-
-            // FR-08異常系「既に完了済みの場合、以降の予定済み通知は自動的にキャンセルされ送信されない」
-            // （2026-07-30バグ修正）：この関数はフォアグラウンド復帰のたびに全日程を無条件で再構築するため、
-            // stopRecordが一度キャンセルした当日分のfollowUp通知が次回フォアグラウンド復帰時に復活していた。
-            // 対象日のrecordが既にdoneならfollowUpを再登録しない
-            let isCompletedForDate = FirestoreService.shared.records.contains {
-                $0.scheduleId == schedule.id && $0.date == dateKey && $0.status == .done
-            }
-
-            guard let interval = ScheduleTiming.interval(startDate: date, startTime: startTimeString, endTime: endTimeString, calendar: calendar) else { continue }
-            let startDate = interval.start
-
-            if let request = Self.makeRequest(
-                id: "\(schedule.id)_\(dateKey)_reminder",
-                fireDate: startDate,
-                body: "\(title)の時間です",
-                interruptionLevel: .timeSensitive
-            ) {
-                requests.append(request)
-            }
-
-            if isProtectedTime, !preNotifyMinutesList.isEmpty {
-                for (index, minutesBefore) in preNotifyMinutesList.enumerated() {
-                    let n = index + 1
-                    let preNotifyDate = startDate.addingTimeInterval(-Double(minutesBefore) * 60)
-                    if let request = Self.makeRequest(
-                        id: "\(schedule.id)_\(dateKey)_preNotify\(n)",
-                        fireDate: preNotifyDate,
-                        body: "まもなく\(title)の時間です（\(minutesBefore)分前）",
-                        interruptionLevel: .active
-                    ) {
-                        requests.append(request)
-                    }
-                }
-            }
-
-            if isProtectedTime, !followUpMinutesList.isEmpty, !isCompletedForDate {
-                for (index, minutesAfter) in followUpMinutesList.enumerated() {
-                    let n = index + 1
-                    let followUpDate = interval.end.addingTimeInterval(Double(minutesAfter) * 60)
-                    if let request = Self.makeRequest(
-                        id: "\(schedule.id)_\(dateKey)_followUp\(n)",
-                        fireDate: followUpDate,
-                        body: "\(title)はまだ完了していません（\(n)回目のお知らせ）",
-                        interruptionLevel: .timeSensitive
-                    ) {
-                        requests.append(request)
-                    }
-                }
-            }
-        }
-
-        for request in requests {
-            try? await center.add(request)
         }
     }
 
-    /// FR-04「今後すべて」削除時：再登録は行わずスケジュール全体の保留通知を取り消す
-    func cancelAllNotifications(scheduleId: String) async {
-        let pending = await center.pendingNotificationRequests()
-        let prefix = "\(scheduleId)_"
-        center.removePendingNotificationRequests(withIdentifiers: pending.map(\.identifier).filter { $0.hasPrefix(prefix) })
+    @MainActor
+    func cancelRefresh() { refreshTask?.cancel() }
+
+    @MainActor
+    func resetSchedules() {
+        clearPendingTap()
+        let previous = refreshTask
+        previous?.cancel()
+        refreshTask = Task {
+            await previous?.value
+            center.removeAllPendingNotificationRequests()
+            center.removeAllDeliveredNotifications()
+        }
+    }
+
+    static func requests(
+        now: Date, records: [Record], ownerID: String? = nil, schedules: (Date) -> [Schedule]
+    ) -> [UNNotificationRequest] {
+        let calendar = Calendar.current
+        let today = calendar.startOfDay(for: now)
+        let ownerTag = ownerID.map(Self.ownerTag)
+        var requests: [UNNotificationRequest] = []
+        for offset in -1..<horizonDays {
+            guard let date = calendar.date(byAdding: .day, value: offset, to: today) else { continue }
+            let dateKey = date.dateKey
+            for schedule in schedules(date) {
+                let isCompletedForDate = records.contains {
+                    $0.scheduleId == schedule.id && $0.date == dateKey && $0.status == .done
+                }
+                guard let interval = ScheduleTiming.interval(startDate: date, startTime: schedule.startTime, endTime: schedule.endTime, calendar: calendar) else { continue }
+                let startDate = interval.start
+
+                if let request = Self.makeRequest(now: now,
+                    id: "\(schedule.id)_\(dateKey)_reminder",
+                    fireDate: startDate,
+                    body: "\(schedule.title)の時間です",
+                    interruptionLevel: .timeSensitive,
+                    ownerTag: ownerTag
+                ) {
+                    requests.append(request)
+                }
+
+                if schedule.isProtectedTime, !schedule.preNotifyMinutesList.isEmpty {
+                    for (index, minutesBefore) in schedule.preNotifyMinutesList.enumerated() {
+                        let n = index + 1
+                        let preNotifyDate = startDate.addingTimeInterval(-Double(minutesBefore) * 60)
+                        if let request = Self.makeRequest(now: now,
+                            id: "\(schedule.id)_\(dateKey)_preNotify\(n)",
+                            fireDate: preNotifyDate,
+                            body: "まもなく\(schedule.title)の時間です（\(minutesBefore)分前）",
+                            interruptionLevel: .active,
+                            ownerTag: ownerTag
+                        ) {
+                            requests.append(request)
+                        }
+                    }
+                }
+
+                if schedule.isProtectedTime, !schedule.followUpMinutesList.isEmpty, !isCompletedForDate {
+                    for (index, minutesAfter) in schedule.followUpMinutesList.enumerated() {
+                        let n = index + 1
+                        let followUpDate = interval.end.addingTimeInterval(Double(minutesAfter) * 60)
+                        if let request = Self.makeRequest(now: now,
+                            id: "\(schedule.id)_\(dateKey)_followUp\(n)",
+                            fireDate: followUpDate,
+                            body: "\(schedule.title)はまだ完了していません（\(n)回目のお知らせ）",
+                            interruptionLevel: .timeSensitive,
+                            ownerTag: ownerTag
+                        ) {
+                            requests.append(request)
+                        }
+                    }
+                }
+            }
+        }
+        func fireTime(_ request: UNNotificationRequest) -> Date {
+            guard let trigger = request.trigger as? UNCalendarNotificationTrigger else { return .distantFuture }
+            return calendar.date(from: trigger.dateComponents) ?? .distantFuture
+        }
+        return Array(requests.sorted {
+            (fireTime($0), $0.identifier) < (fireTime($1), $1.identifier)
+        }.prefix(64))
     }
 
     /// FR-08 Step3・FR-09 Step5：statusがdoneになった際、当日分の未発火followUp通知をキャンセルする
@@ -163,26 +168,51 @@ final class NotificationService: NSObject, ObservableObject, UNUserNotificationC
         status == .authorized || status == .provisional || status == .ephemeral
     }
 
+    private static func ownerTag(_ ownerID: String) -> String {
+        Data(SHA256.hash(data: Data(ownerID.utf8))).base64EncodedString()
+    }
+
+    static func belongs(_ request: UNNotificationRequest, to ownerID: String?) -> Bool {
+        guard let ownerID, let tag = request.content.userInfo[ownerTagKey] as? String else { return false }
+        return tag == ownerTag(ownerID)
+    }
+
     /// 現在時刻より過去になる場合は登録しない（当日の開始時刻を既に過ぎている場合等）
     private static func makeRequest(
+        now: Date,
         id: String,
         fireDate: Date,
         body: String,
-        interruptionLevel: UNNotificationInterruptionLevel
+        interruptionLevel: UNNotificationInterruptionLevel,
+        ownerTag: String?
     ) -> UNNotificationRequest? {
-        guard fireDate > Date() else { return nil }
+        guard fireDate > now else { return nil }
 
         let content = UNMutableNotificationContent()
         content.title = "TimeManager"
         content.body = body
         content.sound = .default
         content.interruptionLevel = interruptionLevel
+        if let ownerTag { content.userInfo[ownerTagKey] = ownerTag }
 
         let components = Calendar.current.dateComponents([.year, .month, .day, .hour, .minute], from: fireDate)
         let trigger = UNCalendarNotificationTrigger(dateMatching: components, repeats: false)
         return UNNotificationRequest(identifier: id, content: content, trigger: trigger)
     }
 
+
+    @MainActor
+    private func clearPendingTap() {
+        pendingTapOwnerID = nil
+        pendingTapIdentifier = nil
+    }
+
+    @MainActor
+    func consumePendingTap() -> Bool {
+        guard let ownerID = pendingTapOwnerID else { return false }
+        clearPendingTap()
+        return ownerID == FirestoreService.shared.activeRecordOwnerID
+    }
 
     // MARK: - UNUserNotificationCenterDelegate
 
@@ -192,16 +222,24 @@ final class NotificationService: NSObject, ObservableObject, UNUserNotificationC
         willPresent notification: UNNotification,
         withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Void
     ) {
-        completionHandler([.banner, .sound, .badge])
+        Task { @MainActor in
+            let ownerID = FirestoreService.shared.notificationOwnerID
+            completionHandler(Self.belongs(notification.request, to: ownerID) ? [.banner, .sound, .badge] : [])
+        }
     }
 
-    /// 通知タップ時：識別子を保持し、`MainTabView`が購読してSCR-08へ遷移させる
+    /// 本人の通知タップを保持し、`MainTabView`でホームへ遷移させる。
     func userNotificationCenter(
         _ center: UNUserNotificationCenter,
         didReceive response: UNNotificationResponse,
         withCompletionHandler completionHandler: @escaping () -> Void
     ) {
-        pendingTapIdentifier = response.notification.request.identifier
-        completionHandler()
+        Task { @MainActor in
+            defer { completionHandler() }
+            let request = response.notification.request
+            guard let ownerID = FirestoreService.shared.notificationOwnerID, Self.belongs(request, to: ownerID) else { return }
+            pendingTapOwnerID = ownerID
+            pendingTapIdentifier = request.identifier
+        }
     }
 }

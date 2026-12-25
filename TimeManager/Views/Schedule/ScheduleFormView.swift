@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 
 /// SCR-04 スケジュール登録・編集画面（FR-03/FR-04/FR-18）。
 /// デザイン：「絵日記帳」— 日記に書き込むフォーム。カテゴリは色のインク壺。
@@ -41,10 +42,13 @@ struct ScheduleFormView: View {
             .padding(20)
             .padding(.bottom, 100) // 画面下部中央の保存ボタンに隠れないよう余白を確保（2026-07-24変更）
         }
+        .disabled(viewModel.isSaving)
         .background(Color.appPaper.ignoresSafeArea())
         .safeAreaInset(edge: .top) {
             if let message = viewModel.saveErrorMessage {
-                Text(message).font(.footnote).foregroundStyle(Color.appSeal)
+                OperationResultBanner(message: message, isError: true, retry: {
+                    Task { if await viewModel.retryFailedOperation() { onSaved() } }
+                }, dismiss: { viewModel.clearOperationError() })
                     .padding(12).frame(maxWidth: .infinity).background(Color.appPaper)
                     .accessibilityIdentifier("schedule-save-error")
             }
@@ -58,22 +62,15 @@ struct ScheduleFormView: View {
             ToolbarItem(placement: .cancellationAction) {
                 Button("キャンセル") { dismiss() }
                     .foregroundStyle(Color.appInkMuted)
+                    .disabled(viewModel.isSaving)
             }
             if viewModel.isEditMode {
                 ToolbarItem(placement: .topBarTrailing) {
                     Button("削除", role: .destructive) {
                         Haptics.impact(.medium)
-                        // 単発予定には「この回のみ／今後すべて」の区別が無いため、
-                        // 選択なしで直接削除する（2026-07-24追加）
-                        if viewModel.editingSchedule?.repeatType == .once {
-                            Task {
-                                await viewModel.delete(scope: .all)
-                                onSaved()
-                            }
-                        } else {
-                            showDeleteConfirmation = true
-                        }
+                        showDeleteConfirmation = true
                     }
+                    .disabled(viewModel.isSaving)
                 }
             }
         }
@@ -86,10 +83,12 @@ struct ScheduleFormView: View {
                 }
             )
         ) {
-            Button("この回のみ") {
-                Task {
-                    if await viewModel.save(scope: .thisOnly) {
-                        onSaved()
+            if viewModel.allowsSingleOccurrenceEdit {
+                Button("この回のみ") {
+                    Task {
+                        if await viewModel.save(scope: .thisOnly) {
+                            onSaved()
+                        }
                     }
                 }
             }
@@ -103,22 +102,25 @@ struct ScheduleFormView: View {
             Button("キャンセル", role: .cancel) {}
         }
         .confirmationDialog(
-            "削除の範囲を選択してください",
+            viewModel.editingSchedule?.repeatType == .once ? "この予定を削除しますか？" : "削除の範囲を選択してください",
             isPresented: $showDeleteConfirmation
         ) {
-            Button("この回のみ", role: .destructive) {
-                Task {
-                    await viewModel.delete(scope: .thisOnly)
-                    onSaved()
+            if viewModel.editingSchedule?.repeatType != .once {
+                Button("この回のみ", role: .destructive) {
+                    Task {
+                        if await viewModel.delete(scope: .thisOnly) { onSaved() }
+                    }
                 }
             }
-            Button("今後すべて", role: .destructive) {
+            Button(viewModel.editingSchedule?.repeatType == .once ? "削除" : "今後すべて", role: .destructive) {
                 Task {
-                    await viewModel.delete(scope: .all)
-                    onSaved()
+                    if await viewModel.delete(scope: .all) { onSaved() }
                 }
             }
             Button("キャンセル", role: .cancel) {}
+        }
+        .onChange(of: viewModel.saveErrorMessage) { message in
+            if let message { UIAccessibility.post(notification: .announcement, argument: message) }
         }
         .alert(
             "このスケジュールは既に削除されています",
@@ -159,7 +161,7 @@ struct ScheduleFormView: View {
         }
         .padding(.horizontal, 20)
         .padding(.bottom, 16)
-        .disabled(viewModel.isSaving)
+        .disabled(viewModel.isSaving || viewModel.businessDaysError != nil)
         .opacity(viewModel.isSaving ? 0.6 : 1)
     }
 
@@ -291,8 +293,26 @@ struct ScheduleFormView: View {
                     )
                     .padding(.top, 6)
                     if viewModel.repeatType == .weekly {
-                        WeekdaySelector(selectedDays: $viewModel.repeatDays)
+                        WeekdaySelector(selectedDays: Binding(
+                            get: { viewModel.repeatDays },
+                            set: {
+                                viewModel.repeatDays = $0
+                                viewModel.validationErrors.removeValue(forKey: .weekdays)
+                            }
+                        ), condition: viewModel.weekdayCondition)
                             .padding(.top, 4)
+                        WeeklyDayConditionPicker(selection: Binding(
+                            get: { viewModel.weekdayCondition }, set: { viewModel.setWeekdayCondition($0) }
+                        ))
+                        if viewModel.weekdayCondition == .businessDaysOnly {
+                            Text(WeeklyDayCondition.businessDaysDescription).font(.footnote).foregroundStyle(.secondary)
+                        }
+                        if let notice = viewModel.weekdayConditionNotice {
+                            Text(notice).font(.footnote).foregroundStyle(.secondary)
+                        }
+                        if let error = viewModel.businessDaysError ?? viewModel.validationErrors[.weekdays] {
+                            errorText(error)
+                        }
                     }
                 }
             }
@@ -358,8 +378,9 @@ struct ScheduleEditDestination: View {
     @StateObject private var viewModel: ScheduleFormViewModel
     @Environment(\.dismiss) private var dismiss
 
-    init(occurrence: ScheduleOccurrence, service: FirestoreService = .shared) {
-        _viewModel = StateObject(wrappedValue: ScheduleFormViewModel(editing: occurrence.schedule, firestoreService: service, targetDate: occurrence.date))
+    init(occurrence: ScheduleOccurrence, service: FirestoreService = .shared, allowsAppliedPersonalization: Bool = false) {
+        _viewModel = StateObject(wrappedValue: ScheduleFormViewModel(editing: occurrence.schedule, firestoreService: service,
+            targetDate: occurrence.date, allowsAppliedPersonalization: allowsAppliedPersonalization))
     }
 
     var body: some View {

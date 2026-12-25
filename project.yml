@@ -24,11 +24,10 @@ packages:
   # 12.0.0以降はswift-tools-version:6.0以降を要求し、Xcode 15.2（Swift 5.9）では解決できない。
   # さらに11.10.0以降は`FirebaseFirestore`が常に依存する`FirebaseSharedSwift`（third_party/FirebaseDataEncoder.swift）が
   # Swift 5.10限定構文（nonisolated(unsafe)）を使用しており、FirebaseAI/AppCheckを使わなくてもビルドが失敗することを実機確認済み。
-  # 11.9.0以前は同構文を含まないため exactVersion で固定する
-  # （design/TimeManager_architecture.md 4.2・progress.md 2026-07-21参照）。
-  Firebase:
-    url: https://github.com/firebase/firebase-ios-sdk
-    exactVersion: 11.9.0
+  # Firebase 11.9.0 の Firestore をソースからビルドし、Abseil 20240722.2 を使用する。
+  # Tools/firebase-source-lock.json で固定。生成前に Tools/prepare_firebase.py を実行する。
+  firebase-ios-sdk:
+    path: LocalPackages/firebase-ios-sdk
 targets:
   TimeManager:
     type: application
@@ -42,11 +41,11 @@ targets:
         embed: true
       - target: TimeManagerActivityReport
         embed: true
-      - package: Firebase
+      - package: firebase-ios-sdk
         product: FirebaseCore
-      - package: Firebase
+      - package: firebase-ios-sdk
         product: FirebaseAuth
-      - package: Firebase
+      - package: firebase-ios-sdk
         product: FirebaseFirestore
     settings:
       groups: [versioning, teamSigning]

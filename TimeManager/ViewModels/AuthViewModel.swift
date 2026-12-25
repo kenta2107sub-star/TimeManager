@@ -11,7 +11,10 @@ final class AuthViewModel: ObservableObject {
 
     /// FR-01 Step1：起動時に既存セッションがあるか確認する
     func checkExistingSession() {
-        guard let uid = FirebaseAuthService.shared.currentUserId else { return }
+        guard let uid = FirebaseAuthService.shared.currentUserId else {
+            FirestoreService.shared.stopListening()
+            return
+        }
         FirestoreService.shared.startListening(uid: uid)
         isSignedIn = true
     }
@@ -19,8 +22,8 @@ final class AuthViewModel: ObservableObject {
     /// テスト用：初回ログイン状態に戻して動作確認できるようにする（設計書に定義されたFRではなく、
     /// SettingsViewから一時的に呼び出す。本実装完了後に残すか削除するかは別途判断する）
     func signOut() {
-        try? FirebaseAuthService.shared.signOut()
         FirestoreService.shared.stopListening()
+        try? FirebaseAuthService.shared.signOut()
         isSignedIn = false
         isNewUser = false
         didCompleteOnboarding = false

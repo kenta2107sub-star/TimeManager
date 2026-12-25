@@ -5,6 +5,7 @@ import Combine
 @MainActor
 final class CategoryViewModel: ObservableObject {
     @Published private(set) var categories: [Category] = []
+    @Published private(set) var deletionReasons: [String: String] = [:]
     @Published var deleteErrorMessage: String?
 
     private let firestoreService: FirestoreService
@@ -12,9 +13,30 @@ final class CategoryViewModel: ObservableObject {
 
     init(firestoreService: FirestoreService = .shared) {
         self.firestoreService = firestoreService
-        firestoreService.$categories
+        refreshReferences()
+        firestoreService.objectWillChange
             .receive(on: DispatchQueue.main)
-            .assign(to: &$categories)
+            .sink { [weak self] in self?.refreshReferences() }
+            .store(in: &cancellables)
+    }
+
+    private func refreshReferences() {
+        categories = firestoreService.categories
+        let references = firestoreService.categoryReferences()
+        var reasons: [String: String] = [:]
+        for category in categories {
+            guard let references else {
+                reasons[category.id] = "使用状況を確認できるまで削除できません"
+                continue
+            }
+            guard let uses = references[category.id] else { continue }
+            var labels: [String] = []
+            if uses.contains(.schedule) { labels.append("残っている時間の予定") }
+            if uses.contains(.saved) { labels.append("保存スケジュール") }
+            if uses.contains(.history) { labels.append("記録・履歴") }
+            reasons[category.id] = labels.joined(separator: "・") + "で使用中"
+        }
+        deletionReasons = reasons
     }
 
     func validateName(_ name: String) -> String? {
@@ -30,28 +52,30 @@ final class CategoryViewModel: ObservableObject {
 
     /// バックグラウンドに回っても中断されずFirestoreへの書き込みを完了できるよう
     /// `BackgroundTaskRunner`で保護する（2026-07-24。HomeViewModel.toggleStatusと同種の不具合対策）
-    func addCategory(name: String, colorHex: String) {
-        let category = Category(id: "cat_\(UUID().uuidString.prefix(8))", name: name, colorHex: colorHex, isDefault: false)
-        BackgroundTaskRunner.run(name: "addCategory", enabled: !firestoreService.isMemoryOnly) { [firestoreService] in
-            try? await firestoreService.addCategory(category)
-        }
-    }
-
-    func updateCategory(_ category: Category, name: String, colorHex: String) {
-        var updated = category
-        updated.name = name
-        updated.colorHex = colorHex
-        BackgroundTaskRunner.run(name: "updateCategory", enabled: !firestoreService.isMemoryOnly) { [firestoreService] in
-            try? await firestoreService.updateCategory(updated)
+    func save(_ category: Category, isNew: Bool) async -> Bool {
+        await BackgroundTaskRunner.withProtection(name: "saveCategory", enabled: !firestoreService.isMemoryOnly) {
+            do {
+                if isNew {
+                    try await firestoreService.addCategory(category)
+                } else {
+                    try await firestoreService.updateCategory(category)
+                }
+                return true
+            } catch { return false }
         }
     }
 
     func deleteCategory(_ category: Category) {
         BackgroundTaskRunner.run(name: "deleteCategory", enabled: !firestoreService.isMemoryOnly) { [firestoreService, weak self] in
-            let didDelete = (try? await firestoreService.deleteCategory(id: category.id)) ?? false
-            await MainActor.run {
-                self?.deleteErrorMessage = didDelete ? nil : "このカテゴリは使用中のため削除できません"
-            }
+            do {
+                if try await firestoreService.deleteCategory(id: category.id) {
+                    self?.deleteErrorMessage = nil
+                    OperationBanner.success("カテゴリ「\(category.name)」を削除しました")
+                } else {
+                    self?.refreshReferences()
+                    self?.deleteErrorMessage = self?.deletionReasons[category.id] ?? "このカテゴリは使用中のため削除できません"
+                }
+            } catch { self?.deleteErrorMessage = "カテゴリを削除できませんでした。もう一度お試しください" }
         }
     }
 }

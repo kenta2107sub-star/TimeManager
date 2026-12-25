@@ -39,18 +39,19 @@ struct TodayScheduleProvider: TimelineProvider {
     }
 
     private static func loadSchedules() -> [WidgetScheduleEntry] {
-        guard let defaults = UserDefaults(suiteName: WidgetSharedStorage.appGroupID),
+        guard let ownerID = WidgetRecordStore.shared.activeOwnerID,
+              let defaults = UserDefaults(suiteName: WidgetSharedStorage.appGroupID),
               let data = defaults.data(forKey: WidgetSharedStorage.todaySchedulesKey),
               let entries = try? JSONDecoder().decode([WidgetScheduleEntry].self, from: data) else {
             return []
         }
-        return entries.map(applyPendingRecordIfNeeded)
+        return entries.filter { $0.ownerID == ownerID }.map(applyPendingRecordIfNeeded)
     }
 
     /// 2026-08-11新設：ウィジェット内で記録した未同期分（`WidgetRecordStore`）があれば、
     /// メインアプリが最後に書き出した状態より優先して表示に反映する
     private static func applyPendingRecordIfNeeded(_ entry: WidgetScheduleEntry) -> WidgetScheduleEntry {
-        guard let pending = WidgetRecordStore.pendingRecord(scheduleId: entry.scheduleId, dateKey: entry.dateKey) else {
+        guard let pending = WidgetRecordStore.shared.pendingRecord(ownerID: entry.ownerID, scheduleId: entry.scheduleId, dateKey: entry.dateKey) else {
             return entry
         }
         var entry = entry
@@ -176,7 +177,7 @@ private struct WidgetScheduleRow: View {
     private var recordingControl: some View {
         switch schedule.recordStatus {
         case .notStarted:
-            Button(intent: StartWidgetRecordIntent(scheduleId: schedule.scheduleId, dateKey: schedule.dateKey)) {
+            Button(intent: StartWidgetRecordIntent(scheduleId: schedule.scheduleId, dateKey: schedule.dateKey, ownerID: schedule.ownerID)) {
                 Text("スタート")
                     .font(.appFont(.caption, weight: .bold))
             }
@@ -189,7 +190,7 @@ private struct WidgetScheduleRow: View {
                         .font(.appFont(.caption2, weight: .regular).monospacedDigit())
                         .foregroundStyle(Color.appDuskText)
                 }
-                Button(intent: StopWidgetRecordIntent(scheduleId: schedule.scheduleId, dateKey: schedule.dateKey)) {
+                Button(intent: StopWidgetRecordIntent(scheduleId: schedule.scheduleId, dateKey: schedule.dateKey, ownerID: schedule.ownerID)) {
                     Text("ストップ")
                         .font(.appFont(.caption, weight: .bold))
                 }

@@ -13,6 +13,9 @@ final class ExcuseViewModel: ObservableObject {
     @Published var selectedReason: ExcuseReason?
     @Published var reasonNote = ""
     @Published var validationErrorMessage: String?
+    @Published private(set) var isSaving = false
+    @Published private(set) var saveFailed = false
+    @Published private(set) var savedPrevious = false
 
     private let firestoreService: FirestoreService
 
@@ -33,7 +36,11 @@ final class ExcuseViewModel: ObservableObject {
     }
 
     func scheduleTitle(for target: Target) -> String {
-        firestoreService.schedules.first { $0.id == target.scheduleId }?.title ?? ""
+        if let day = Date.mockDateFormatter.date(from: target.date),
+           let occurrence = firestoreService.schedules(on: day).first(where: { $0.id == target.scheduleId }) {
+            return occurrence.title
+        }
+        return firestoreService.schedules.first { $0.id == target.scheduleId }?.title ?? ""
     }
 
     func displayDate(for target: Target) -> String {
@@ -45,13 +52,14 @@ final class ExcuseViewModel: ObservableObject {
     }
 
     func selectReason(_ reason: ExcuseReason) {
+        savedPrevious = false
         selectedReason = reason
         validationErrorMessage = nil
     }
 
     @discardableResult
     func recordCurrent() -> Bool {
-        guard let target = currentTarget, let reason = selectedReason else { return false }
+        guard !isSaving, let target = currentTarget, let reason = selectedReason else { return false }
         if reason == .other && reasonNote.trimmingCharacters(in: .whitespaces).isEmpty {
             validationErrorMessage = "理由を入力してください"
             return false
@@ -62,21 +70,24 @@ final class ExcuseViewModel: ObservableObject {
             return false
         }
         // 保存直後にアプリがバックグラウンドに回っても中断されず完了するよう保護する
-        // （2026-07-24のHomeViewModel.startRecord等と同種の対策。fire-and-forgetのため
-        // Viewからの呼び出し自体は同期のままにできる）
         let noteToSave = reason == .other ? reasonNote : nil
-        BackgroundTaskRunner.run(name: "setExcuse") { [firestoreService] in
-            try? await firestoreService.setExcuse(
-                scheduleId: target.scheduleId,
-                date: target.date,
-                reason: reason,
-                reasonNote: noteToSave
-            )
+        let owner = firestoreService.privateEventOwnerID
+        isSaving = true
+        saveFailed = false
+        BackgroundTaskRunner.run(name: "setExcuse", enabled: !firestoreService.isMemoryOnly) { [self] in
+            defer { isSaving = false }
+            do {
+                try await firestoreService.setExcuse(scheduleId: target.scheduleId, date: target.date,
+                                                     reason: reason, reasonNote: noteToSave)
+                guard owner == firestoreService.privateEventOwnerID else { return }
+                pendingTargets.removeAll { $0.id == target.id }
+                selectedReason = nil
+                reasonNote = ""
+                validationErrorMessage = nil
+                if pendingTargets.isEmpty { OperationBanner.success("未達成の理由を記録しました") }
+                else { savedPrevious = true }
+            } catch { saveFailed = owner == firestoreService.privateEventOwnerID }
         }
-        pendingTargets.removeFirst()
-        selectedReason = nil
-        reasonNote = ""
-        validationErrorMessage = nil
         return true
     }
 }

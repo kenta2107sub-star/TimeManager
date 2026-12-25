@@ -13,6 +13,8 @@ final class PrivateEventFormViewModel: ObservableObject {
     @Published var memo: String
     @Published var frequency: PrivateEventRule.Frequency
     @Published var repeatWeekdays: [Int]
+    @Published private(set) var weekdayCondition: WeeklyDayCondition
+    @Published private(set) var weekdayConditionNotice: String?
     @Published var endsOnDate: Bool
     @Published var repeatUntil: String
     @Published private(set) var validationErrors: [String: String] = [:]
@@ -23,6 +25,13 @@ final class PrivateEventFormViewModel: ObservableObject {
     private let openedOwnerID: String?
     let isEditing: Bool
     private let service: FirestoreService
+    private enum Operation {
+        case save(PrivateEventEditScope)
+        case delete(PrivateEventEditScope)
+    }
+
+    private var failedOperation: Operation?
+    var canRetryOperation: Bool { failedOperation != nil }
     var isSeries: Bool { event.privateRecurrence != nil }
     var isWholeSeriesContext: Bool { openedOccurrence?.isWholeSeriesContext == true }
     var originalStartDate: String? { isWholeSeriesContext ? nil : openedOccurrence?.originalStartDate }
@@ -42,7 +51,11 @@ final class PrivateEventFormViewModel: ObservableObject {
         hasExplicitEndDate = shown.endDate != nil
         memo = shown.memo ?? ""
         frequency = rule.frequency
-        repeatWeekdays = rule.weekdays.isEmpty ? [(try? PrivateEventDay(shown.date).weekday) ?? 2] : rule.weekdays
+        let days = rule.weekdays.isEmpty ? [(try? PrivateEventDay(shown.date).weekday) ?? 2] : rule.weekdays
+        let condition = rule.frequency == .weekly ? (rule.weekdayCondition ?? .includeHolidays) : .includeHolidays
+        weekdayCondition = condition
+        weekdayConditionNotice = condition.legacyDaysNotice(for: days.compactMap(Weekday.init(calendarWeekday:)))
+        repeatWeekdays = Self.selectableDays(days, condition: condition)
         endsOnDate = rule.until != nil
         repeatUntil = rule.until?.raw ?? shown.date
         self.service = service
@@ -53,12 +66,52 @@ final class PrivateEventFormViewModel: ObservableObject {
         endDate = value
     }
 
+    func setWeekdayCondition(_ value: WeeklyDayCondition) {
+        guard value != weekdayCondition else { return }
+        weekdayConditionNotice = value.removedDaysNotice(for: repeatWeekdays.compactMap(Weekday.init(calendarWeekday:)))
+        repeatWeekdays = Self.selectableDays(repeatWeekdays, condition: value)
+        weekdayCondition = value
+        validationErrors.removeValue(forKey: "repeat")
+    }
+
+    func toggleWeekday(_ day: Int) {
+        guard let weekday = Weekday(calendarWeekday: day), weekdayCondition.allowsSelection(of: weekday) else { return }
+        if repeatWeekdays.contains(day) { repeatWeekdays.removeAll { $0 == day } }
+        else { repeatWeekdays.append(day) }
+        validationErrors.removeValue(forKey: "repeat")
+    }
+
+    private static func selectableDays(_ days: [Int], condition: WeeklyDayCondition) -> [Int] {
+        days.filter { day in
+            // Keep invalid numbers in the draft so the existing validation can reject them.
+            Weekday(calendarWeekday: day).map(condition.allowsSelection(of:)) ?? true
+        }
+    }
+
+    var businessDaysError: String? {
+        guard frequency == .weekly, weekdayCondition == .businessDaysOnly,
+              !repeatWeekdays.compactMap(Weekday.init(calendarWeekday:)).contains(where: \.isBusinessWeekday) else { return nil }
+        return WeeklyDayCondition.invalidBusinessDaysMessage
+    }
+
     var dateRangeText: String { date == endDate ? date : "\(date)〜\(endDate)" }
 
-    func clearError() { errorMessage = nil }
+    func clearError() {
+        failedOperation = nil
+        errorMessage = nil
+    }
+
+    func retryFailedOperation() async -> Bool {
+        switch failedOperation {
+        case .save(let scope): return await save(scope: scope)
+        case .delete(let scope): return await delete(scope: scope)
+        case nil: return false
+        }
+    }
 
     func save(scope: PrivateEventEditScope = .all) async -> Bool {
         guard !isSaving else { return false }
+        clearError()
         var errors: [String: String] = [:]
         let cleanTitle = title.trimmingCharacters(in: .whitespacesAndNewlines)
         if cleanTitle.isEmpty { errors["title"] = "予定名を入力してください" }
@@ -68,7 +121,14 @@ final class PrivateEventFormViewModel: ObservableObject {
         else if endDate < date { errors["endDate"] = "終了日は開始日以降に設定してください" }
         if !PrivateEvent.isValidColorHex(colorHex) { errors["colorHex"] = "不透明な6桁のRGB色を選択してください" }
         if memo.count > 1000 { errors["memo"] = "メモは1000文字以内で入力してください" }
-        if frequency == .weekly && (repeatWeekdays.isEmpty || !repeatWeekdays.allSatisfy({ (1...7).contains($0) })) { errors["repeat"] = "曜日を1つ以上選択してください" }
+        if frequency == .weekly {
+            let weekdays = repeatWeekdays.compactMap(Weekday.init(calendarWeekday:))
+            if let businessDaysError {
+                errors["repeat"] = businessDaysError
+            } else if weekdays.isEmpty || weekdays.count != repeatWeekdays.count {
+                errors["repeat"] = "曜日を1つ以上選択してください"
+            }
+        }
         if endsOnDate && (try? PrivateEventDay(repeatUntil)) == nil { errors["repeatUntil"] = "繰返し終了日を選択してください" }
         validationErrors = errors
         guard errors.isEmpty else { return false }
@@ -79,12 +139,22 @@ final class PrivateEventFormViewModel: ObservableObject {
         saved.colorHex = colorHex.uppercased()
         let cleanMemo = memo.trimmingCharacters(in: .whitespacesAndNewlines)
         saved.memo = cleanMemo.isEmpty ? nil : cleanMemo
-        return await perform {
+        return await perform(.save(scope), successMessage: "「\(cleanTitle)」を保存しました。") {
             let owner = try service.requirePrivateEventOwner(openedOwnerID)
             let start = try PrivateEventDay(date), end = try PrivateEventDay(endDate)
             let oldRule = openedOccurrence?.content.rule ?? event.privateRecurrence?.rule ?? .init()
-            let rule = PrivateEventRule(frequency: frequency, weekdays: frequency == .weekly ? repeatWeekdays : oldRule.weekdays,
-                until: endsOnDate ? try PrivateEventDay(repeatUntil) : nil)
+            let oldCondition = oldRule.frequency == .weekly ? oldRule.weekdayCondition : nil
+            let selectedCondition: WeeklyDayCondition? = weekdayCondition == (oldCondition ?? .includeHolidays)
+                ? oldCondition : weekdayCondition
+            var selectedDays = Self.selectableDays(repeatWeekdays, condition: weekdayCondition)
+            // Keep the stored rule when the editable weekday selection was left as it was.
+            if oldRule.frequency == .weekly, selectedCondition == oldCondition,
+               Set(selectedDays) == Set(Self.selectableDays(oldRule.weekdays, condition: weekdayCondition)) {
+                selectedDays = oldRule.weekdays
+            }
+            let rule = PrivateEventRule(frequency: frequency, weekdays: frequency == .weekly ? selectedDays : oldRule.weekdays,
+                until: endsOnDate ? try PrivateEventDay(repeatUntil) : nil,
+                weekdayCondition: frequency == .weekly ? selectedCondition : nil)
             if isSeries {
                 guard let openedOccurrence else { throw PrivateEventRecurrenceError.invalidData }
                 let opened = openedOccurrence.content
@@ -119,7 +189,8 @@ final class PrivateEventFormViewModel: ObservableObject {
 
     func delete(scope: PrivateEventEditScope = .all) async -> Bool {
         guard isEditing, !isSaving else { return false }
-        return await perform {
+        let title = openedOccurrence?.event.title ?? event.title
+        return await perform(.delete(scope), successMessage: "「\(title)」を削除しました。") {
             let owner = try service.requirePrivateEventOwner(openedOwnerID)
             if isSeries {
                 guard let openedOccurrence else { throw PrivateEventRecurrenceError.invalidData }
@@ -130,17 +201,18 @@ final class PrivateEventFormViewModel: ObservableObject {
         }
     }
 
-    private func perform(_ operation: () async throws -> Void) async -> Bool {
+    private func perform(_ operation: Operation, successMessage: String, write: () async throws -> Void) async -> Bool {
         isSaving = true
-        errorMessage = nil
+        clearError()
         defer { isSaving = false }
         do {
-            try await operation()
+            try await write()
             _ = try service.requirePrivateEventOwner(openedOwnerID)
+            OperationBanner.success(successMessage)
             return true
         } catch PrivateEventRecurrenceError.invalidScope {
             errorMessage = isWholeSeriesContext ? "この画面ではシリーズ全体を変更できます。入力は残っています。"
-                : "周期の変更は「以降すべて」または「すべて」を選んでください。入力は残っています。"
+                : "繰返し設定の変更は「以降すべて」または「すべて」を選んでください。入力は残っています。"
         } catch PrivateEventRecurrenceError.noOccurrences {
             let message = "この設定では表示される回がありません。開始日・曜日・繰返し終了日を確認してください。"
             if frequency != .once && endsOnDate { validationErrors["repeatUntil"] = message }
@@ -152,7 +224,11 @@ final class PrivateEventFormViewModel: ObservableObject {
         } catch FirestoreServiceError.unauthenticated {
             errorMessage = "サインインしてからもう一度お試しください"
         } catch {
-            errorMessage = "保存に失敗しました。入力は残っています。もう一度お試しください。"
+            failedOperation = operation
+            switch operation {
+            case .save: errorMessage = "保存に失敗しました。入力は残っています。もう一度お試しください。"
+            case .delete: errorMessage = "削除に失敗しました。もう一度お試しください。"
+            }
         }
         return false
     }

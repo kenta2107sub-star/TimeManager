@@ -1,0 +1,1394 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src data:; form-action 'none'">
+<meta name="color-scheme" content="light dark">
+<link rel="icon" href="data:,">
+<title>TimeManager｜保存スケジュールの操作プレビュー</title>
+<style>
+:root {
+  color-scheme:light dark;
+  --paper:#edf3ea; --card:#fff; --ink:#1f2a22; --muted:#55655a; --line:#cbd9c9;
+  --leaf:#206045; --wash:#dcecdf; --button:#206045; --button-ink:#fff;
+  --red:#a6402f; --error-wash:#f8e9e3; --purple:#694669; --purple-wash:#f2e9f3;
+  --dawn:#a64515; --dawn-wash:#fff0dc; --day:#205f85; --day-wash:#e4f1f7;
+  --dusk:#943b2d; --dusk-wash:#f9e8e0; --night:#47517e; --night-wash:#edf0fb; --tape:#e6c27c; --surround:#dbe5db;
+  font:16px/1.5 -apple-system,BlinkMacSystemFont,"Hiragino Sans",system-ui,sans-serif;
+}
+@media (prefers-color-scheme:dark) {
+  :root {
+    --paper:#121a15; --card:#1e2a22; --ink:#e6efe5; --muted:#a3b5a6; --line:#33453a;
+    --leaf:#82d4a1; --wash:#264434; --button:#82d4a1; --button-ink:#12271a;
+    --red:#ff9685; --error-wash:#3d2a23; --purple:#e0b7e1; --purple-wash:#422f46;
+    --dawn:#f0a05a; --dawn-wash:#3c2d21; --day:#84c6ef; --day-wash:#213846;
+    --dusk:#ffab91; --dusk-wash:#422d28; --night:#b2bbef; --night-wash:#2b304b; --tape:#af924e; --surround:#0c110e;
+  }
+}
+* {box-sizing:border-box}
+[hidden] {display:none!important}
+body {margin:0; color:var(--ink); background:var(--surround)}
+h1,h2,h3,p,fieldset,figure,dl,dd {margin:0}
+h1 {font-size:1.25rem}
+h2 {font-size:1.06rem}
+h3 {font-size:1rem}
+small,.small {font-size:.82rem; color:var(--muted)}
+button,input,select {font:inherit; color:inherit}
+button,summary {cursor:pointer}
+button {
+  min-width:44px; min-height:44px; border:0; border-radius:9px; padding:6px 10px;
+  background:transparent; transition:background-color .18s,transform .18s;
+}
+button:active:not(:disabled) {transform:scale(.97)}
+button:disabled {cursor:default; color:var(--muted)}
+:focus-visible {outline:2px solid var(--leaf); outline-offset:2px}
+@media (hover:hover) {button:hover:not(:disabled) {background:var(--wash)}}
+.icon {width:19px; height:19px; flex:none; vertical-align:middle}
+.icon-button {display:grid; place-items:center; color:var(--leaf); padding:0}
+.action {display:inline-flex; align-items:center; justify-content:center; gap:6px; color:var(--leaf); font-weight:700}
+button.primary {background:var(--button); color:var(--button-ink); padding-inline:17px; font-weight:750}
+@media (hover:hover) {button.primary:hover:not(:disabled) {background:var(--button); box-shadow:0 0 0 2px var(--leaf)}}
+button.primary:disabled {background:var(--wash); color:var(--muted)}
+.layout {display:grid; grid-template-columns:minmax(0,1fr); max-width:464px; margin:auto}
+.phone {
+  display:grid; grid-template-rows:minmax(0,1fr) auto; position:relative; min-width:0;
+  height:calc(100dvh - 48px); background:var(--paper);
+}
+.viewport {overflow:auto; overscroll-behavior:contain; padding:14px 16px 24px; scrollbar-width:thin}
+.viewport:has(#calendar[hidden]) {padding-top:20px}
+.lab {grid-row:1; border-bottom:1px solid var(--line); background:var(--paper); min-width:0}
+.lab summary {min-height:48px; display:flex; align-items:center; justify-content:space-between; gap:8px; list-style:none; padding:8px 16px; color:var(--leaf); font-weight:700; font-size:.84rem}
+.lab summary::-webkit-details-marker {display:none}
+.lab summary .icon {transition:transform .18s}
+.lab[open] summary .icon {transform:rotate(180deg)}
+.lab-body {padding:0 16px 12px; display:grid; gap:10px}
+.lab-buttons {display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:4px}
+.lab-buttons button {border:1px solid var(--line); text-align:left; font-size:.78rem; line-height:1.4}
+.lab-buttons button[aria-pressed="true"] {background:var(--wash); border-color:var(--leaf); color:var(--leaf); font-weight:700}
+@media (min-width:790px) {
+  .layout {grid-template-columns:minmax(0,440px) minmax(0,280px); max-width:764px; gap:32px; padding:18px 16px; align-items:start}
+  .phone {height:min(880px,calc(100dvh - 36px)); grid-row:1; grid-column:1; border:1px solid var(--line); border-radius:25px; overflow:hidden; box-shadow:0 16px 50px #192e2326}
+  .lab {grid-column:2; border:1px solid var(--line); border-radius:13px; background:var(--card)}
+  .viewport {padding-inline:19px}
+}
+@media (max-height:480px) {.phone {height:max(320px,calc(100dvh - 48px))}}
+.tabbar {padding:2px 6px max(3px,env(safe-area-inset-bottom)); display:grid; grid-template-columns:repeat(5,minmax(0,1fr)); border-top:1px solid var(--line); background:var(--card)}
+.tabbar > * {display:grid; justify-items:center; align-content:center; gap:2px; min-height:51px; padding:2px 0; font-size:.66rem; font-weight:650; color:var(--muted)}
+.tabbar .icon {width:21px; height:21px}
+.tabbar [aria-current="page"] {color:var(--leaf); background:var(--wash)}
+.picture {height:108px; isolation:isolate; position:relative; display:grid; grid-template-columns:44px minmax(0,1fr) 44px; align-items:center; margin:2px 0 12px}
+.landscape {position:absolute; z-index:-2; width:100%; height:100%; border-radius:9px; box-shadow:0 3px 6px #122d262a; transform:rotate(-.7deg); overflow:hidden}
+.picture::before {content:""; position:absolute; z-index:-1; left:12px; top:-4px; width:60px; height:15px; transform:rotate(-11deg); background:var(--tape); opacity:.92; clip-path:polygon(2% 0,100% 0,96% 24%,100% 45%,97% 67%,100% 100%,0 100%,4% 68%,0 43%,4% 22%)}
+.picture button {color:#fff; background:#213f4a}
+@media (hover:hover) {.picture button:hover:not(:disabled) {background:#2a4d58}}
+.picture .date-stamp {justify-self:center; display:flex; align-items:center; gap:10px; padding:4px 12px; border-radius:10px; background:#274652; color:#fff; min-height:54px}
+.date-stamp b {font-size:2.07rem; font-weight:850; line-height:1; color:#b4dfec; font-variant-numeric:tabular-nums}
+.date-stamp span {border-left:1px solid #cadfe5; padding-left:10px; font-size:.85rem; line-height:1.3}
+.ink-rule {height:2px; border:0; margin:0 2px 11px; background:var(--line); clip-path:polygon(0 53%,22% 10%,57% 23%,90% 6%,100% 52%,89% 85%,54% 88%,21% 100%)}
+.card {background:var(--card); border:1px solid var(--line); border-radius:13px; padding:10px 12px 12px; margin-bottom:13px}
+.card-header,.month-header,.day-caption,.form-bar {display:flex; justify-content:space-between; align-items:center; gap:6px}
+.card-header h2 {display:flex; gap:6px; align-items:center; overflow-wrap:anywhere}
+.card-header h2 .icon {color:var(--leaf)}
+.card-header.private h2 .icon {color:var(--purple)}
+.card-tools {display:flex; gap:1px; flex:none; align-items:center}
+.card-tools .action {font-size:.9rem; background:var(--paper)}
+.card-tools .action .icon {width:16px; height:16px}
+.holiday {color:var(--red); font-weight:700}
+.tabbar [aria-current="page"] {color:var(--leaf); background:var(--wash)}
+#home-holiday {text-align:center; margin:-4px 0 9px; font-size:.88rem}
+.month-header {margin-bottom:3px}
+.month-controls {display:flex}
+.month-grid {display:grid; grid-template-columns:repeat(7,minmax(0,1fr)); gap:1px; margin:0 -3px 8px}
+.month-grid > span {text-align:center; font-size:.75rem; color:var(--muted); padding:2px 0}
+.month-grid button {position:relative; padding:1px 0 5px; font-size:.86rem; border-radius:8px}
+.month-grid button[aria-pressed="true"] {background:var(--wash); box-shadow:inset 0 0 0 1.5px var(--leaf); font-weight:780}
+.month-grid .sunday {color:var(--red)}
+.month-grid .saturday {color:var(--day)}
+.month-grid .has-event::after {content:""; position:absolute; bottom:5px; left:calc(50% - 2px); border-radius:50%; width:4px; height:4px; background:var(--leaf)}
+.day-caption {justify-content:flex-start; gap:9px; padding:0 3px 9px; flex-wrap:wrap}
+.day-caption time {font-size:1.03rem; font-weight:780}
+.day-caption span {font-size:.84rem}
+.private-list {display:grid; gap:4px}
+.private-row {text-align:left; background:var(--purple-wash); border-left:3px solid var(--purple); color:var(--purple); font-weight:700; padding-left:10px}
+.empty {color:var(--muted); font-size:.875rem; padding:8px 0 1px}
+.empty-sheet {text-align:center; padding:15px 4px 19px}
+.empty-sheet .icon {width:40px; height:40px; color:var(--leaf); margin:0 auto 8px}
+.timeline {border-top:1px solid var(--line); margin-top:5px; padding-top:6px; display:grid; gap:5px}
+.timeline-row {display:grid; grid-template-columns:43px minmax(0,1fr); gap:8px; align-items:center}
+.timeline-row time {font-size:.79rem; color:var(--muted); font-variant-numeric:tabular-nums}
+.timeline-row .item {text-align:left; display:grid; gap:1px; border-radius:5px 9px 9px 5px; border-left:3px solid var(--band-ink); color:var(--band-ink); background:var(--band-wash); padding:5px 9px; overflow-wrap:anywhere}
+.timeline-row .item strong {font-size:.91rem}
+.timeline-row .item span {font-size:.77rem}
+.dawn {--band-ink:var(--dawn); --band-wash:var(--dawn-wash)}
+.day {--band-ink:var(--day); --band-wash:var(--day-wash)}
+.dusk {--band-ink:var(--dusk); --band-wash:var(--dusk-wash)}
+.night {--band-ink:var(--night); --band-wash:var(--night-wash)}
+button.item:hover:not(:disabled) {background:var(--band-wash); box-shadow:inset 0 0 0 1px var(--band-ink)}
+.notice,.error {color:var(--red); font-size:.86rem; overflow-wrap:anywhere}
+.notice {background:var(--error-wash); border-left:3px solid var(--red); padding:8px 10px; border-radius:4px; margin:5px 0 8px}
+.error:empty {display:none}
+.toast {color:var(--leaf); font-weight:700; font-size:.87rem; padding:9px 11px; margin-bottom:12px; border-radius:9px; background:var(--wash); animation:settle .23s ease-out}
+dialog {
+  position:fixed; inset:auto 0 0; margin:0 auto; width:min(100%,464px); max-width:100%;
+  max-height:min(92dvh,calc(100dvh - 12px)); padding:0; border:1px solid var(--line); border-radius:17px 17px 0 0;
+  background:var(--paper); color:var(--ink); overscroll-behavior:contain; outline:none;
+}
+dialog[open] {animation:settle .22s ease-out}
+dialog::backdrop {background:#0c1912a6}
+@media (min-width:600px) {dialog {inset:0; margin:auto; border-radius:17px; box-shadow:0 20px 64px #0b171449}}
+@media (min-width:790px) {
+  dialog {left:max(16px,calc((100vw - 764px)/2 + 16px)); right:auto; width:440px; margin:auto 0}
+  #scope {margin-inline:32px; width:375px}
+}
+.form-bar {position:sticky; z-index:1; top:0; padding:4px 11px; min-height:56px; border-bottom:1px solid var(--line); background:var(--card)}
+.form-bar h2 {text-align:center; flex:1}
+.form-bar .action {font-size:.85rem; min-width:72px; white-space:nowrap}
+@media (max-width:390px) {
+  .form-bar #sheet-submit {min-width:44px}
+}
+.sheet-body {padding:13px 16px max(16px,env(safe-area-inset-bottom)); display:grid; gap:12px}
+.sheet-body > .form-section {display:grid; gap:7px; min-width:0}
+.sheet-body > .form-section + .form-section {padding-top:10px; border-top:1px solid var(--line)}
+.switch-row input[type="date"] {width:auto; max-width:70%; height:auto; min-height:44px}
+.form-section h3,.field-label,.weekly legend {font-size:.91rem; font-weight:750}
+.field-label {display:grid; gap:5px}
+input[type="text"],input[type="time"],input[type="date"],select {
+  display:block; min-width:0; width:100%; min-height:44px; padding:6px 9px;
+  border:1px solid var(--line); border-radius:8px; background:var(--card); font-weight:500;
+}
+[aria-invalid="true"] {border-color:var(--red)!important}
+.menu-item {text-align:left; display:flex; align-items:center; gap:9px; background:var(--card); color:var(--leaf); font-weight:700; padding-inline:12px}
+.menu-item:disabled {background:var(--card); color:var(--muted)}
+.preview-list {list-style:none; margin:0; padding:0 8px; border:1px solid var(--line); border-radius:8px; background:var(--card)}
+.preview-list li {display:flex; gap:10px; align-items:baseline; padding:5px 1px; font-size:.84rem}
+.preview-list li + li {border-top:1px solid var(--line)}
+.preview-list time {color:var(--muted); font-size:.78rem; font-variant-numeric:tabular-nums; white-space:nowrap}
+.weekly,.conditions {border:0; padding:0; min-width:0}
+.weekly legend,.conditions legend {padding:0; margin-bottom:5px}
+.weekdays,.conditions > div,.segments {display:grid; gap:2px}
+.weekdays {grid-template-columns:repeat(7,minmax(44px,1fr))}
+.conditions > div,.segments {grid-template-columns:repeat(2,minmax(0,1fr))}
+.weekdays button,.segments button {border:1px solid transparent; padding:4px 1px; font-size:.9rem}
+.weekdays button[aria-pressed="true"],.segments button[aria-pressed="true"] {
+  background:var(--wash); color:var(--leaf); border-color:var(--leaf); font-weight:800;
+}
+.conditions {margin-top:9px}
+.conditions label {
+  display:flex; align-items:center; gap:6px; min-height:44px; padding:3px 7px; border:1px solid var(--line);
+  border-radius:8px; background:var(--card); font-size:.835rem; cursor:pointer;
+}
+.conditions label:has(:checked) {border-color:var(--leaf); color:var(--leaf); background:var(--wash); font-weight:750}
+.conditions input {margin:0; flex:none; accent-color:var(--leaf)}
+.condition-help {margin-top:4px}
+.switch-row {display:flex; justify-content:space-between; align-items:center; min-height:44px; cursor:pointer; font-weight:650}
+.switch-row input {width:23px; height:23px; accent-color:var(--leaf)}
+.times {display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:10px}
+.failure {display:grid; gap:6px; justify-items:start; padding:9px 10px; border-radius:8px; background:var(--error-wash)}
+.result {background:var(--wash); border:1px solid var(--line); color:var(--leaf); border-radius:10px; padding:11px; animation:settle .24s ease-out}
+.result > strong {display:flex; gap:8px; align-items:center}
+.result-counts {display:flex; gap:8px; margin:8px 0 1px}
+.result-counts div {flex:1; border-top:1px solid var(--leaf); padding-top:4px}
+.result-counts dt {font-size:.83rem}
+.result-counts dd {font-weight:800; font-size:1.18rem}
+.result-counts small {color:inherit}
+@media (max-width:365px) {.weekdays {grid-template-columns:repeat(4,minmax(44px,1fr))}}
+@keyframes settle {from {opacity:.55; transform:translateY(7px)} to {opacity:1; transform:translateY(0)}}
+@media (prefers-reduced-motion:reduce) {*,*::before,*::after {transition:none!important; animation:none!important}}
+#open-apply {width:100%; margin-top:14px; min-height:56px}
+#timetable,#template-items {display:grid; gap:9px}
+.candidate,.copy-row {background:var(--card); border:1px solid var(--line); border-radius:10px; min-width:0; padding:10px 12px; display:grid; gap:5px; overflow-wrap:anywhere}
+.candidate {text-align:left; color:var(--ink)}
+.candidate strong {color:var(--leaf)}
+.candidate-line {display:flex; align-items:baseline; gap:10px; font-size:.87rem; padding-left:8px; border-left:3px solid var(--band-ink)}
+.candidate-line .range {color:var(--muted); font-variant-numeric:tabular-nums; flex:none}
+.copy-row {border-left:3px solid var(--band-ink); gap:9px; animation:settle .18s ease-out}
+.copy-row input,.copy-row select {font-size:1rem; scroll-margin-top:70px}
+.copy-head {display:flex; gap:8px; align-items:end; justify-content:space-between}
+.copy-head label {flex:1; min-width:0}
+.copy-head button {flex:none}
+#selected-name,#result-name,#save-items {overflow-wrap:anywhere}
+#selected-template > .copy-head {align-items:center}
+.remove-row {color:var(--red); font-size:.82rem}
+#add-row {border:1px dashed var(--leaf)}
+#confirm-removal {background:var(--error-wash); color:var(--red)}
+#removal-list {overflow-wrap:anywhere}
+.result-counts {flex-wrap:wrap}
+.result-counts div {min-width:3.2em}
+#sheet-submit:disabled {color:var(--muted)}
+
+
+</style>
+</head>
+<body>
+<svg xmlns="http://www.w3.org/2000/svg" width="0" height="0" style="position:absolute" aria-hidden="true">
+<defs>
+  <symbol id="i-left" viewBox="0 0 24 24"><path d="m15 5-7 7 7 7"/></symbol>
+  <symbol id="i-right" viewBox="0 0 24 24"><path d="m9 5 7 7-7 7"/></symbol>
+  <symbol id="i-down" viewBox="0 0 24 24"><path d="m5 9 7 7 7-7"/></symbol>
+  <symbol id="i-home" viewBox="0 0 24 24"><path d="m3 10 9-7 9 7m-2-1v11H5V9m5 11v-6h4v6"/></symbol>
+  <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M12 7v5l3 2"/></symbol>
+  <symbol id="i-calendar" viewBox="0 0 24 24"><rect x="3.5" y="5.5" width="17" height="15" rx="2.5"/><path d="M7.5 3.5v4m9-4v4m-13 2.5h17m-12 4h.1m3.9 0h.1m3.9 0h.1m-8 3h.1m3.9 0h.1"/></symbol>
+  <symbol id="i-table" viewBox="0 0 24 24"><rect x="4" y="4.5" width="16" height="15" rx="2"/><path d="M4 9h16M10 9v10.5M10 14h10"/></symbol>
+  <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+  <symbol id="i-bookmark" viewBox="0 0 24 24"><path d="M6 4h12v16l-6-4-6 4z"/></symbol>
+  <symbol id="i-private" viewBox="0 0 24 24"><path d="M20.5 10a4.5 4.5 0 0 0-8.5-2 4.5 4.5 0 0 0-8.5 2c0 4 8.5 9.5 8.5 9.5S20.5 14 20.5 10Z"/></symbol>
+  <symbol id="i-check" viewBox="0 0 24 24"><path d="m5 12 4.5 4.5L19 7"/></symbol>
+  <symbol id="i-chart" viewBox="0 0 24 24"><path d="M4 19h16M7 16v-5m5 5V5m5 11V8"/></symbol>
+  <symbol id="i-lock" viewBox="0 0 24 24"><rect x="5.5" y="10" width="13" height="10" rx="2"/><path d="M8 10V7a4 4 0 1 1 8 0v3"/></symbol>
+  <symbol id="i-settings" viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h16"/><circle cx="8" cy="7" r="2" fill="var(--card)"/><circle cx="15" cy="12" r="2" fill="var(--card)"/><circle cx="10" cy="17" r="2" fill="var(--card)"/></symbol>
+</defs>
+</svg>
+<div class="layout">
+  <div class="phone">
+    <main id="viewport" class="viewport" aria-label="TimeManager">
+      <section id="home" aria-label="ホーム">
+        <div class="picture">
+          <svg class="landscape" viewBox="0 0 400 108" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
+            <defs><linearGradient id="sky" x2="0" y2="1"><stop stop-color="#6d9cae"/><stop offset="1" stop-color="#bbbfa1"/></linearGradient></defs>
+            <rect width="400" height="108" fill="url(#sky)"/>
+            <circle cx="301" cy="28" r="13" fill="#f7d291"/>
+            <path d="M49 29c9-9 23-8 31 0 12-3 22 0 27 4H41zM261 56c10-9 19-8 28 0 8-2 17 1 23 4h-58z" fill="#e6e8cd" opacity=".78"/>
+            <path d="M0 78c38 1 66-13 91-30 47-28 78 12 112 23 48 10 80-17 118-12 29 5 51 13 79 8v41H0z" fill="#557967"/>
+            <path d="M0 95c54 12 102-21 143-7 68 17 87-9 132-14 65-8 86 22 125 14v20H0z" fill="#355a4c"/>
+            <path d="M5 101q70-13 126-5m175-13q43-9 74 4m-80 3q54-9 80 6" stroke="#9eaa80" opacity=".43" stroke-linecap="round" fill="none"/>
+          </svg>
+          <button type="button" class="icon-button" id="prev-day" aria-label="前日"></button>
+          <time id="home-date" class="date-stamp" aria-live="polite"></time>
+          <button type="button" class="icon-button" id="next-day" aria-label="翌日"></button>
+        </div>
+        <p id="home-holiday" class="holiday" hidden></p>
+        <hr class="ink-rule">
+      </section>
+      <section id="calendar" aria-labelledby="month-title" hidden>
+        <div class="month-header">
+          <h1 id="month-title"></h1>
+          <div class="month-controls">
+            <button type="button" class="icon-button" id="prev-month" aria-label="前月"></button>
+            <button type="button" class="icon-button" id="next-month" aria-label="翌月"></button>
+          </div>
+        </div>
+        <div id="month-grid" class="month-grid" aria-label="月間カレンダー"></div>
+        <div class="day-caption" aria-live="polite"><time id="calendar-date"></time><span id="calendar-holiday" class="holiday"></span></div>
+      </section>
+      <p id="toast" class="toast" role="status" hidden></p>
+      <section id="settings" aria-labelledby="settings-title" hidden>
+        <h1 id="settings-title">設定</h1>
+        <button type="button" id="open-apply" class="menu-item" data-icon="bookmark" aria-haspopup="dialog">保存スケジュールを適用</button>
+      </section>
+      <div id="daily-content">
+      <p id="day-notice" class="notice" role="status" hidden></p>
+      <section class="card" aria-labelledby="private-heading">
+        <div class="card-header private">
+          <h2 id="private-heading" data-icon="private">プライベートの予定</h2>
+          <button type="button" class="icon-button" id="add-private" aria-label="プライベートの予定を追加"></button>
+        </div>
+        <div id="private-items" class="private-list"></div>
+      </section>
+      <section class="card" aria-labelledby="schedule-heading">
+        <div class="card-header">
+          <h2 id="schedule-heading" data-icon="clock">時間の予定</h2>
+          <div class="card-tools">
+            <button type="button" class="icon-button" id="open-save" data-icon="bookmark" aria-haspopup="dialog" aria-label="この日の予定を保存" title="この日の予定を保存"></button>
+            <button type="button" class="icon-button" id="add-schedule" aria-label="時間の予定を追加"></button>
+          </div>
+        </div>
+        <div id="time-items" class="timeline" aria-label="この日の時間の予定"></div>
+      </section>
+      </div>
+    </main>
+    <nav class="tabbar" aria-label="メインメニュー">
+      <button type="button" id="tab-home" data-icon="home" aria-current="page">ホーム</button>
+      <button type="button" id="tab-calendar" data-icon="calendar">カレンダー</button>
+      <span data-icon="chart" aria-hidden="true">振り返り</span>
+      <span data-icon="lock" aria-hidden="true">アプリロック</span>
+      <button type="button" id="tab-settings" data-icon="settings">設定</button>
+    </nav>
+  </div>
+  <details class="lab" id="lab">
+    <summary>プレビュー用データ <span id="lab-arrow"></span></summary>
+    <div class="lab-body">
+      <p class="small">プレビュー内の今日は<span id="mock-today">12月2日</span>。日付や失敗を切り替えて、手順を確認できます。再読み込みで初期状態に戻ります。</p>
+      <div class="lab-buttons">
+        <button type="button" data-day="2026-12-01">12/1 火　保存元</button>
+        <button type="button" data-day="2026-11-03">11/3 火　文化の日</button>
+        <button type="button" data-day="2027-02-23">2/23 火　天皇誕生日</button>
+        <button type="button" data-day="2026-12-02">12/2 水　空の日</button>
+        <button type="button" data-day="2026-12-03">12/3 木　通常の平日</button>
+        <button type="button" data-day="2027-03-22">3/22 月　振替休日</button>
+        <button type="button" data-day="2027-03-27">3/27 土　週末</button>
+        <button type="button" data-day="2026-12-08">12/8 火　通常の平日</button>
+        <button type="button" data-day="2026-12-04">12/4 金　既存予定</button>
+        <button type="button" data-day="2028-01-04">2028/1/4 火　判定対象外</button>
+      </div>
+      <button type="button" class="action" id="advance-today">今日を1週間進める</button>
+      <button type="button" class="action" id="set-today">表示日まで今日を進める</button>
+      <div class="lab-buttons" aria-label="失敗の再現">
+        <button type="button" data-failure="save" aria-pressed="false">次の保存を失敗させる</button>
+        <button type="button" data-failure="apply" aria-pressed="false">次の適用を失敗させる</button>
+        <button type="button" data-failure="holidays" aria-pressed="false">祝日データの読込失敗</button>
+      </div>
+    </div>
+  </details>
+</div>
+<dialog id="sheet" aria-labelledby="sheet-title">
+  <form id="sheet-form" novalidate>
+    <header class="form-bar">
+      <button type="button" class="action" data-close="sheet" id="sheet-close">キャンセル</button>
+      <h2 id="sheet-title" tabindex="-1"></h2>
+      <button type="submit" class="action" id="sheet-submit">保存</button>
+    </header>
+    <div class="sheet-body" id="sheet-body"></div>
+  </form>
+</dialog>
+<template id="weekly-fields">
+  <section class="form-section" data-weekly>
+    <fieldset class="weekly" aria-describedby="weekday-error">
+      <legend>曜日</legend>
+      <div class="weekdays">
+        <button type="button" data-weekday="1" aria-label="月曜日" aria-pressed="false">月</button>
+        <button type="button" data-weekday="2" aria-label="火曜日" aria-pressed="false">火</button>
+        <button type="button" data-weekday="3" aria-label="水曜日" aria-pressed="false">水</button>
+        <button type="button" data-weekday="4" aria-label="木曜日" aria-pressed="false">木</button>
+        <button type="button" data-weekday="5" aria-label="金曜日" aria-pressed="false">金</button>
+        <button type="button" data-weekday="6" aria-label="土曜日" aria-pressed="false">土</button>
+        <button type="button" data-weekday="0" aria-label="日曜日" aria-pressed="false">日</button>
+      </div>
+      <p id="weekday-error" class="error" role="alert"></p>
+      <fieldset class="conditions" aria-describedby="condition-help">
+        <legend>曜日条件</legend>
+        <div>
+          <label><input type="radio" name="condition" value="all" checked>祝日も含める</label>
+          <label><input type="radio" name="condition" value="business">平日のみ</label>
+        </div>
+        <p class="small condition-help" id="condition-help"></p>
+      </fieldset>
+    </fieldset>
+  </section>
+</template>
+<script>
+'use strict';
+const $ = id => document.getElementById(id);
+let TODAY = '2026-12-02';
+const SOURCE = '2026-12-01';
+const DAYS = ['日','月','火','水','木','金','土'];
+const copy = {
+  emptySave: 'この日に開始する時間の予定がありません',
+  emptyApply: '保存スケジュールがありません',
+  name: '保存スケジュール名を入力してください',
+  noWeekday: '曜日を1つ以上選択してください',
+  weekend: '「平日のみ」では月曜〜金曜から1日以上選択してください',
+  saveFail: 'スケジュールを保存できませんでした。もう一度お試しください',
+  applyFail: '保存スケジュールを適用できませんでした。もう一度お試しください',
+  unknownHoliday: '祝日を判定できないため、「平日のみ」の対象予定を表示できません'
+};
+const holidays = new Map(`
+2026-01-01,元日
+2026-01-12,成人の日
+2026-02-11,建国記念の日
+2026-02-23,天皇誕生日
+2026-03-20,春分の日
+2026-04-29,昭和の日
+2026-05-03,憲法記念日
+2026-05-04,みどりの日
+2026-05-05,こどもの日
+2026-05-06,休日
+2026-07-20,海の日
+2026-08-11,山の日
+2026-09-21,敬老の日
+2026-09-22,休日
+2026-09-23,秋分の日
+2026-10-12,スポーツの日
+2026-11-03,文化の日
+2026-11-23,勤労感謝の日
+2027-01-01,元日
+2027-01-11,成人の日
+2027-02-11,建国記念の日
+2027-02-23,天皇誕生日
+2027-03-21,春分の日
+2027-03-22,休日
+2027-04-29,昭和の日
+2027-05-03,憲法記念日
+2027-05-04,みどりの日
+2027-05-05,こどもの日
+2027-07-19,海の日
+2027-08-11,山の日
+2027-09-20,敬老の日
+2027-09-23,秋分の日
+2027-10-11,スポーツの日
+2027-11-03,文化の日
+2027-11-23,勤労感謝の日
+`.trim().split('\n').map(row => row.split(',')));
+
+const schedule = (id, title, start, end, from, fields = {}) => ({
+  id, title, start, end, from, type:'once', days:[], category:'生活',
+  protected:false, before:[], after:[], ...fields
+});
+let schedules = [
+  schedule('english', '英会話', '08:00', '08:30', SOURCE, {
+    category:'学習', protected:true, before:[15], type:'weekly', days:[2], until:SOURCE
+  }),
+  schedule('reading', '読書', '18:00', '18:30', SOURCE),
+  schedule('overnight', '夜の予定', '23:30', '00:30', '2026-11-30'),
+  schedule('existing-reading', '読書', '18:00', '18:30', TODAY, {type:'weekly', days:[4], condition:'business'}),
+  schedule('overlap', '散歩', '18:00', '18:20', '2026-12-03'),
+  schedule('legacy-time', 'ストレッチ', '07:00', '07:15', '2026-11-01', {type:'weekly', days:[5]})
+];
+const privateEvents = [{
+  id:'library', title:'図書館', from:'2026-11-01', length:0, type:'weekly', days:[2,4]
+}];
+schedules.push(schedule('removed', '課題', '10:00', '10:30', SOURCE));
+const timeExceptions = new Map([
+  [`english|${SOURCE}`,{title:'英語'}],
+  [`removed|${SOURCE}`,{deleted:true}]
+]);
+const movedPrivate = new Map();
+const detachedDates = new Set();
+const templates = [];
+const failures = {save:false, apply:false, holidays:false};
+const dates = {home:SOURCE, calendar:SOURCE};
+const scrolls = {home:0, calendar:0, settings:0};
+let page = 'home';
+let nextId = 1;
+let sheet = null;
+let sheetOpener = null;
+
+function icon(name) {
+  return `<svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><use href="#i-${name}"></use></svg>`;
+}
+function node(tag, className, content) {
+  const element = document.createElement(tag);
+  if (className) element.className = className;
+  if (content !== undefined) element.textContent = content;
+  return element;
+}
+const date = key => new Date(key + 'T12:00:00');
+const pad = value => String(value).padStart(2,'0');
+const iso = value => `${value.getFullYear()}-${pad(value.getMonth()+1)}-${pad(value.getDate())}`;
+const weekday = key => date(key).getDay();
+function step(key, delta) {
+  const value = date(key);
+  value.setDate(value.getDate() + delta);
+  return iso(value);
+}
+function stepMonth(key, delta) {
+  const value = date(key);
+  value.setDate(1);
+  value.setMonth(value.getMonth() + delta);
+  return iso(value);
+}
+function dateLabel(key, year = false) {
+  const value = date(key);
+  return `${year ? value.getFullYear() + '年' : ''}${value.getMonth()+1}月${value.getDate()}日（${DAYS[value.getDay()]}）`;
+}
+const displayDate = () => dates[page];
+const isKnown = day => !failures.holidays && day >= '2026-01-01' && day <= '2027-12-31';
+const isWorkday = day => day > 0 && day < 6;
+const conditionOf = item => item.condition ?? 'all';
+const conditionLabel = value => value === 'business' ? '平日のみ' : '祝日も含める';
+const exceptionKey = (item, day) => `${item.id}|${day}`;
+function recurrence(item, day) {
+  if (day < item.from || (item.until && day > item.until)) return 'no';
+  if (item.type === 'once') return day === item.from ? 'yes' : 'no';
+  if (item.type === 'daily') return 'yes';
+  if (item.type === 'monthly') return day.slice(-2) === item.from.slice(-2) ? 'yes' : 'no';
+  if (item.type === 'yearly') return day.slice(5) === item.from.slice(5) ? 'yes' : 'no';
+  const dow = weekday(day);
+  if (!item.days.includes(dow)) return 'no';
+  if (conditionOf(item) === 'all') return 'yes';
+  if (!isWorkday(dow)) return 'no';
+  if (!isKnown(day)) return 'unknown';
+  return holidays.has(day) ? 'no' : 'yes';
+}
+function timeOn(day) {
+  const items = [];
+  let unknown = false;
+  for (const item of schedules) {
+    for (const startDay of [day,step(day,-1)]) {
+      if (item.templateId && detachedDates.has(item.templateId + '|' + item.rowId + '|' + startDay)) continue;
+      const patch = timeExceptions.get(exceptionKey(item,startDay));
+      if (patch?.deleted) continue;
+      const row = {...item,...patch};
+      const continued = startDay !== day;
+      if (continued && (row.end >= row.start || row.end === '00:00')) continue;
+      const status = recurrence(item,startDay);
+      if (status === 'unknown') unknown = true;
+      if (status === 'yes') items.push({item,row,startDay,continued});
+    }
+  }
+  items.sort((a,b) => (a.continued ? '' : a.row.start).localeCompare(b.continued ? '' : b.row.start));
+  return {items,unknown};
+}
+function privateOn(day) {
+  const items = [];
+  let unknown = false;
+  for (const item of privateEvents) {
+    for (let offset = 0; offset <= item.length; offset++) {
+      const original = step(day,-offset);
+      if (movedPrivate.has(exceptionKey(item,original))) continue;
+      const status = recurrence(item,original);
+      if (status === 'unknown') unknown = true;
+      if (status === 'yes') items.push({item, row:item, original, startDay:original});
+    }
+    for (const moved of movedPrivate.values()) {
+      if (moved.id !== item.id) continue;
+      const row = {...item,...moved};
+      const startDay = moved.from ?? moved.original;
+      if (startDay <= day && day <= step(startDay,row.length)) {
+        items.push({item,row,original:moved.original,startDay});
+      }
+    }
+  }
+  return {items,unknown};
+}
+function snapshot(row) {
+  const {title,start,end,category,protected:protectedTime,before,after} = row;
+  return {title,start,end,category,protected:protectedTime,before:[...before],after:[...after]};
+}
+function phase(hour) {
+  if (hour >= '05:00' && hour < '10:00') return 'dawn';
+  if (hour >= '10:00' && hour < '16:00') return 'day';
+  if (hour >= '16:00' && hour < '19:00') return 'dusk';
+  return 'night';
+}
+function renderDay() {
+  $('set-today').disabled = page === 'settings' || displayDate() <= TODAY;
+  $('settings').hidden = page !== 'settings';
+  $('daily-content').hidden = page === 'settings';
+  $('home').hidden = page !== 'home';
+  $('calendar').hidden = page !== 'calendar';
+  for (const tab of ['home','calendar','settings']) {
+    $('tab-' + tab).setAttribute('aria-current',page === tab ? 'page' : 'false');
+  }
+  if (page === 'settings') return;
+  const day = displayDate();
+  const current = date(day);
+  const holiday = isKnown(day) ? holidays.get(day) : null;
+  $('home-date').dateTime = day;
+  $('home-date').innerHTML = `<b>${current.getDate()}</b><span>${current.getMonth()+1}月<br>${DAYS[current.getDay()]}曜日</span>`;
+  $('home-holiday').textContent = holiday ?? '';
+  $('home-holiday').hidden = !holiday;
+  $('calendar-date').dateTime = day;
+  $('calendar-date').textContent = dateLabel(day);
+  $('calendar-holiday').textContent = holiday ?? '';
+  if (page === 'calendar') renderMonth(day);
+  const time = timeOn(day);
+  const personal = privateOn(day);
+  $('day-notice').textContent = time.unknown || personal.unknown ? copy.unknownHoliday : '';
+  $('day-notice').hidden = !time.unknown && !personal.unknown;
+
+  const timeList = $('time-items');
+  timeList.replaceChildren();
+  for (const occurrence of time.items) {
+    const {row,continued} = occurrence;
+    const container = node('div','timeline-row');
+    const start = node('time','',continued ? '00:00' : row.start);
+    start.dateTime = continued ? '00:00' : row.start;
+    const button = node('button',`item ${phase(row.start)}`);
+    button.type = 'button';
+    const summary = continued ? `前日から継続 · ${row.end}まで` :
+      `${row.start}〜${row.end <= row.start ? '翌' : ''}${row.end} · ${row.category}${row.protected ? ' · 約束の時間' : ''}`;
+    button.append(node('strong','',row.title),node('span','',summary));
+    button.addEventListener('click', () => openEditor('time',occurrence,button));
+    container.append(start,button);
+    timeList.append(container);
+  }
+  if (!time.items.length) timeList.append(node('p','empty','時間の予定はありません'));
+
+  const privateList = $('private-items');
+  privateList.replaceChildren();
+  for (const occurrence of personal.items) {
+    const button = node('button','private-row',occurrence.row.title);
+    button.type = 'button';
+    button.addEventListener('click', () => openEditor('private',occurrence,button));
+    privateList.append(button);
+  }
+  if (!personal.items.length) privateList.append(node('p','empty','プライベートの予定はありません'));
+}
+function renderMonth(day) {
+  const current = date(day);
+  const month = current.getMonth();
+  $('month-title').textContent = `${current.getFullYear()}年 ${month+1}月`;
+  const grid = $('month-grid');
+  grid.replaceChildren();
+  for (const label of DAYS) grid.append(node('span','',label));
+  const first = day.slice(0,8) + '01';
+  for (let offset = 0; offset < weekday(first); offset++) grid.append(node('span'));
+  for (let key = first; date(key).getMonth() === month; key = step(key,1)) {
+    const holiday = isKnown(key) && holidays.get(key);
+    const dow = weekday(key);
+    const className = [
+      holiday || dow === 0 ? 'sunday' : dow === 6 ? 'saturday' : '',
+      timeOn(key).items.length || privateOn(key).items.length ? 'has-event' : ''
+    ].join(' ');
+    const button = node('button',className,date(key).getDate());
+    button.type = 'button';
+    button.dataset.calendarDay = key;
+    button.setAttribute('aria-label',dateLabel(key) + (holiday ? ' ' + holiday : ''));
+    button.setAttribute('aria-pressed',String(key === day));
+    if (key === TODAY) button.setAttribute('aria-current','date');
+    grid.append(button);
+  }
+}
+function clearToast() {
+  $('toast').hidden = true;
+  $('toast').textContent = '';
+}
+function toast(message) {
+  $('toast').textContent = message;
+  $('toast').hidden = false;
+  $('toast').scrollIntoView({block:'nearest'});
+}
+function selectDay(day) {
+  dates[page] = day;
+  clearToast();
+  renderDay();
+}
+
+for (const element of document.querySelectorAll('[data-icon]')) {
+  element.insertAdjacentHTML('afterbegin',icon(element.dataset.icon));
+}
+for (const [id,name] of Object.entries({
+  'prev-day':'left','next-day':'right','prev-month':'left','next-month':'right',
+  'add-private':'plus','add-schedule':'plus','lab-arrow':'down'
+})) $(id).innerHTML = icon(name);
+
+if (matchMedia('(min-width:790px)').matches) $('lab').open = true;
+$('prev-day').onclick = () => selectDay(step(dates.home,-1));
+$('next-day').onclick = () => selectDay(step(dates.home,1));
+$('prev-month').onclick = () => selectDay(stepMonth(dates.calendar,-1));
+$('next-month').onclick = () => selectDay(stepMonth(dates.calendar,1));
+$('month-grid').onclick = event => {
+  const button = event.target.closest('[data-calendar-day]');
+  if (!button) return;
+  selectDay(button.dataset.calendarDay);
+  $('month-grid').querySelector('[aria-pressed="true"]').focus({preventScroll:true});
+};
+for (const tab of ['home','calendar','settings']) {
+  $('tab-' + tab).onclick = () => {
+    if (page === tab) {
+      if ($('viewport').scrollTop > 0) $('viewport').scrollTop = 0;
+      else if (tab === 'home') selectDay(TODAY);
+      return;
+    }
+    scrolls[page] = $('viewport').scrollTop;
+    page = tab;
+    clearToast();
+    renderDay();
+    $('viewport').scrollTop = scrolls[page];
+  };
+}
+for (const button of document.querySelectorAll('[data-day]')) {
+  button.onclick = () => {
+    if (page === 'settings') $('tab-home').click();
+    selectDay(button.dataset.day);
+    $('viewport').scrollTop = 0;
+    if (matchMedia('(max-width:789px)').matches) {
+      $('lab').open = false;
+      $('lab').querySelector('summary').focus({preventScroll:true});
+    }
+  };
+}
+for (const button of document.querySelectorAll('[data-failure]')) {
+  button.onclick = () => {
+    const key = button.dataset.failure;
+    failures[key] = !failures[key];
+    button.setAttribute('aria-pressed',String(failures[key]));
+    if (key === 'holidays') renderDay();
+    if (matchMedia('(max-width:789px)').matches) {
+      $('lab').open = false;
+      $('lab').querySelector('summary').focus({preventScroll:true});
+    }
+  };
+}
+$('advance-today').onclick = () => {
+  TODAY = step(TODAY,7);
+  $('mock-today').textContent = dateLabel(TODAY,true);
+  renderDay();
+};
+$('set-today').onclick = () => {
+  if (page === 'settings' || displayDate() <= TODAY) return;
+  TODAY = displayDate();
+  $('mock-today').textContent = dateLabel(TODAY,true);
+  renderDay();
+};
+function takeFailure(key) {
+  const armed = failures[key];
+  failures[key] = false;
+  document.querySelector(`[data-failure="${key}"]`).setAttribute('aria-pressed','false');
+  return armed;
+}
+
+const form = $('sheet-form');
+const body = $('sheet-body');
+const submit = $('sheet-submit');
+const scopeDialog = node('dialog');
+scopeDialog.id = 'scope';
+scopeDialog.setAttribute('aria-labelledby','scope-title');
+document.body.append(scopeDialog);
+function openSheet(title, action, opener, state, html) {
+  sheet = state;
+  sheetOpener = opener;
+  $('sheet-title').textContent = title;
+  $('sheet-close').textContent = 'キャンセル';
+  submit.textContent = action;
+  submit.disabled = false;
+  submit.hidden = false;
+  body.innerHTML = html;
+  $('sheet').showModal();
+  $('sheet').scrollTop = 0;
+  $('sheet-title').focus({preventScroll:true});
+}
+function restoreOpener(opener) {
+  if (!document.querySelector('dialog[open]')) {
+    (opener?.isConnected ? opener : $('open-save')).focus({preventScroll:true});
+  }
+}
+$('sheet').addEventListener('close', () => {
+  if ($('sheet').open) return;
+  restoreOpener(sheetOpener);
+  sheet = null;
+});
+for (const button of document.querySelectorAll('[data-close]')) {
+  button.onclick = () => $(button.dataset.close).close();
+}
+function listItems(list, items) {
+  list.replaceChildren();
+  for (const item of items) {
+    const li = node('li');
+    const overnight = item.end < item.start ? '翌日 ' : '';
+    li.append(node('time','',`${item.start}〜${overnight}${item.end}`),node('strong','',item.title));
+    list.append(li);
+  }
+}
+function failureArea() {
+  return `<div class="failure" id="failure" hidden>
+    <p class="error" id="failure-message" role="alert"></p>
+    <button class="action" id="retry" type="button">再試行</button>
+  </div>`;
+}
+function showFailure(message) {
+  $('failure').hidden = false;
+  $('failure-message').textContent = message;
+  $('retry').onclick = () => form.requestSubmit();
+  $('failure').scrollIntoView({block:'nearest'});
+  $('retry').focus({preventScroll:true});
+}
+function fieldError(field, error, text) {
+  $(error).textContent = text;
+  if (text) $(field).setAttribute('aria-invalid','true');
+  else $(field).removeAttribute('aria-invalid');
+}
+$('open-save').onclick = () => {
+  const day = displayDate();
+  const items = timeOn(day).items.filter(item => !item.continued).map(item => snapshot(item.row));
+  openSheet('この日の予定を保存','保存',$('open-save'),{kind:'save',day,items},`
+    <section class="form-section">
+      <label class="field-label">保存スケジュール名
+        <input id="timetable-name" type="text" placeholder="例：通学日" aria-describedby="name-error" ${items.length ? '' : 'disabled'}>
+      </label>
+      <p id="name-error" class="error" role="alert"></p>
+    </section>
+    <section class="form-section">
+      <h3>保存対象 ${items.length}件</h3>
+      ${items.length ? '<ul class="preview-list" id="save-items"></ul>' :
+        `<p class="notice">${copy.emptySave}</p>`}
+    </section>
+    ${failureArea()}`);
+  if (items.length) {
+    listItems($('save-items'),items);
+    $('timetable-name').addEventListener('input', () => fieldError('timetable-name','name-error',''));
+  } else submit.disabled = true;
+};
+function showSaved() {
+  const title = $('timetable-name').value.trim();
+  if (!title) {
+    fieldError('timetable-name','name-error',copy.name);
+    $('timetable-name').focus();
+    return;
+  }
+  if (takeFailure('save')) {
+    showFailure(copy.saveFail);
+    return;
+  }
+  templates.push({id:nextId++,title,items:sheet.items.map(item => ({...item,rowId:'row-' + nextId++}))});
+  $('sheet').close();
+  toast(`「${title}」を保存しました`);
+}
+
+function addWeekly(container, days, condition) {
+  container.append($('weekly-fields').content.cloneNode(true));
+  for (const button of container.querySelectorAll('[data-weekday]')) {
+    button.setAttribute('aria-pressed',String(days.includes(Number(button.dataset.weekday))));
+    button.onclick = () => {
+      button.setAttribute('aria-pressed',String(button.getAttribute('aria-pressed') !== 'true'));
+      $('weekday-error').textContent = '';
+    };
+  }
+  form.elements.condition.value = condition;
+  const showHelp = () => {
+    $('weekday-error').textContent = '';
+    $('condition-help').textContent = form.elements.condition.value === 'business' ?
+      '選んだ月曜〜金曜のうち、日本の祝日・休日を除きます。' :
+      '土日・祝日も、選んだ曜日なら毎週発生します。';
+  };
+  for (const radio of form.elements.condition) radio.onchange = showHelp;
+  showHelp();
+}
+function readWeekly() {
+  const days = [...form.querySelectorAll('[data-weekday][aria-pressed="true"]')]
+    .map(button => Number(button.dataset.weekday));
+  return {days,condition:form.elements.condition.value};
+}
+function validateWeekly({days,condition}) {
+  const error = !days.length ? copy.noWeekday :
+    condition === 'business' && !days.some(isWorkday) ? copy.weekend : '';
+  $('weekday-error').textContent = error;
+  if (error) form.querySelector('[data-weekday]').focus();
+  return !error;
+}
+$('open-apply').onclick = () => {
+  openSheet('保存スケジュールを適用','確定',$('open-apply'),{kind:'apply'},`
+    <section id="template-picker" class="form-section">
+      <h3>保存スケジュールを選択</h3>
+      <div id="timetable"></div>
+    </section>
+    <section id="selected-template" class="form-section" hidden>
+      <div class="copy-head"><h3 id="selected-name"></h3><button type="button" class="action" id="reselect">選び直す</button></div>
+      <p class="small">今回の適用内容を編集できます。保存した内容はそのままです。</p>
+      <div id="template-items"></div>
+      <button type="button" class="action" id="add-row">${icon('plus')}予定を追加</button>
+      <div id="apply-week"></div>
+      <p class="small">今日から、選んだ曜日と条件に合う日に適用します。</p>
+      <div id="removal-preview" class="notice" hidden></div>
+      <p id="empty-draft" class="small" role="status" hidden></p>
+    </section>
+    ${failureArea()}`);
+  submit.disabled = true;
+  if (!templates.length) {
+    $('timetable').append(node('p','empty',copy.emptyApply));
+    return;
+  }
+  for (const template of templates) {
+    const candidate = node('button','candidate');
+    candidate.type = 'button';
+    candidate.dataset.templateId = template.id;
+    candidate.append(node('strong','',template.title));
+    for (const item of template.items) {
+      const line = node('span','candidate-line ' + phase(item.start));
+      line.append(node('span','range',rangeText(item)),node('span','',item.title));
+      candidate.append(line);
+    }
+    if (templates.filter(saved => saved.title === template.title).length > 1) {
+      candidate.prepend(node('small','', '保存順 ' + (templates.indexOf(template)+1)));
+    }
+    candidate.onclick = () => {
+      sheet.template = template;
+      sheet.rows = template.items.map(item => ({...snapshot(item),rowId:item.rowId}));
+      $('template-picker').hidden = true;
+      $('selected-template').hidden = false;
+      $('selected-name').textContent = template.title;
+      $('template-items').replaceChildren();
+      sheet.rows.forEach(appendDraftRow);
+      updateRemovalPreview();
+      $('selected-name').tabIndex = -1;
+      $('selected-name').focus();
+    };
+    $('timetable').append(candidate);
+  }
+  addWeekly($('apply-week'),[],'all');
+  $('apply-week').addEventListener('click',updateRemovalPreview);
+  $('apply-week').addEventListener('change',updateRemovalPreview);
+  $('reselect').onclick = () => {
+    const id = sheet.template.id;
+    sheet.template = null;
+    sheet.rows = [];
+    $('template-picker').hidden = false;
+    $('selected-template').hidden = true;
+    $('failure').hidden = true;
+    submit.disabled = true;
+    submit.textContent = '確定';
+    $('timetable').querySelector('[data-template-id="' + id + '"]').focus();
+  };
+  $('add-row').onclick = () => {
+    const row = {rowId:'extra-' + nextId++, extra:true, title:'', category:'', start:'07:00',end:'07:30',protected:false,before:[],after:[]};
+    sheet.rows.push(row);
+    const editor = appendDraftRow(row);
+    updateRemovalPreview();
+    editor.querySelector('select').focus();
+  };
+};
+function rangeText(row) {
+  return row.start + '〜' + (row.end < row.start ? '翌日 ' : '') + row.end;
+}
+function appendDraftRow(row) {
+  const card = node('fieldset','copy-row ' + phase(row.start));
+  card.dataset.rowId = row.rowId;
+  const errorId = 'error-' + row.rowId;
+  card.innerHTML = `
+    <div class="copy-head">
+      <label class="field-label">予定名<input type="text" data-field="title"></label>
+      <button type="button" class="remove-row" data-remove-row>取り除く</button>
+    </div>
+    <div class="times">
+      <label class="field-label">開始時刻<input type="time" data-field="start"></label>
+      <label class="field-label">終了時刻<input type="time" data-field="end"></label>
+    </div>
+    <p data-overnight class="small" hidden></p>
+    <p id="${errorId}" class="error" role="alert"></p>`;
+  if (row.extra) {
+    const field = node('label','field-label','カテゴリ');
+    field.innerHTML += '<select data-field="category"><option value="">選択してください</option><option>生活</option><option>学習</option><option>運動</option></select>';
+    card.prepend(field);
+  }
+  const remove = card.querySelector('[data-remove-row]');
+  const info = card.querySelector('[data-overnight]');
+  const field = key => card.querySelector('[data-field="' + key + '"]');
+  function annotate() {
+    info.hidden = !(row.start && row.end && row.end < row.start);
+    info.textContent = info.hidden ? '' : '翌日 ' + row.end + ' に終了';
+    card.setAttribute('aria-label',row.title || '追加する予定');
+    remove.setAttribute('aria-label',(row.title || '追加した予定') + 'を取り除く');
+  }
+  for (const input of card.querySelectorAll('[data-field]')) {
+    const key = input.dataset.field;
+    input.value = row[key];
+    input.setAttribute('aria-describedby',errorId);
+    const update = () => {
+      if (input.value === row[key]) return;
+      if (key === 'category' && (!row.title || row.title === row.category)) {
+        row.title = field('title').value = input.value;
+      }
+      row[key] = input.value;
+      if (key === 'start' && row.extra && row.start) {
+        const [h,m] = row.start.split(':').map(Number);
+        const end = (h * 60 + m + 30) % 1440;
+        row.end = field('end').value = pad(Math.floor(end/60)) + ':' + pad(end%60);
+      }
+      for (const invalid of card.querySelectorAll('[aria-invalid]')) invalid.removeAttribute('aria-invalid');
+      $(errorId).textContent = '';
+      annotate();
+    };
+    input.oninput = update;
+    input.onchange = update;
+  }
+  remove.onclick = () => {
+    sheet.rows.splice(sheet.rows.indexOf(row),1);
+    const target = card.nextElementSibling || card.previousElementSibling;
+    card.remove();
+    updateRemovalPreview();
+    (target?.querySelector('input') || $('add-row')).focus();
+  };
+  annotate();
+  $('template-items').append(card);
+  return card;
+}
+function validateRows() {
+  for (const row of sheet.rows) {
+    let error;
+    if (!row.category) error = ['category','カテゴリを選択してください'];
+    else if (!row.title.trim()) error = ['title','スケジュール名を入力してください'];
+    else if (Array.from(new Intl.Segmenter('ja',{granularity:'grapheme'}).segment(row.title.trim())).length > 50) error = ['title','スケジュール名は50文字以内で入力してください'];
+    else if (!row.start) error = ['start','開始時刻を入力してください'];
+    else if (!row.end) error = ['end','終了時刻を入力してください'];
+    else if (row.start === row.end) error = ['end','開始時刻と終了時刻は別の時刻にしてください'];
+    if (error) {
+      const marker = $('error-' + row.rowId);
+      marker.textContent = error[1];
+      const input = marker.closest('fieldset').querySelector('[data-field="' + error[0] + '"]');
+      input.setAttribute('aria-invalid','true');
+      input.focus();
+      return false;
+    }
+  }
+  return true;
+}
+function sameContents(existing,row,condition) {
+  return conditionOf(existing) === condition && JSON.stringify(snapshot(existing)) === JSON.stringify(snapshot(row));
+}
+// Each owned version describes one weekday of one stable source row, within [from, until].
+function planApplication() {
+  const {days,condition} = readWeekly();
+  const templateId = sheet.template.id;
+  const retired = new Set();
+  const replacements = [];
+  const removals = [];
+  const counts = {added:0,updated:0,removed:0,unchanged:0,skipped:0};
+  for (const dow of days) {
+    const first = step(TODAY,(dow-weekday(TODAY)+7)%7);
+    const current = new Map();
+    const manual = [];
+    for (const item of schedules) {
+      if (item.type !== 'weekly' || !item.days.includes(dow) || item.until && item.until < first) continue;
+      if (item.templateId === templateId) current.set(item.rowId,item);
+      else if (!item.templateId && !item.until && item.from <= first) manual.push(item);
+    }
+    const eligible = condition === 'business' && !isWorkday(dow) ? [] : sheet.rows;
+    for (const draft of eligible) {
+      const row = {...snapshot(draft), title:draft.title.trim()};
+      const previous = current.get(draft.rowId);
+      current.delete(draft.rowId);
+      if (previous && !previous.until && sameContents(previous,row,condition)) {
+        counts.unchanged++;
+        continue;
+      }
+      if (previous) {
+        retired.add(previous);
+        counts.updated++;
+      } else {
+        const match = manual.findIndex(item => sameContents(item,row,condition));
+        if (match !== -1) {
+          manual.splice(match,1);
+          counts.skipped++;
+          continue;
+        }
+        counts.added++;
+      }
+      replacements.push({...row,templateId,rowId:draft.rowId,type:'weekly',days:[dow],from:TODAY,condition});
+    }
+    for (const item of current.values()) {
+      retired.add(item);
+      removals.push(item);
+      counts.removed++;
+    }
+  }
+  return {retired,replacements,removals,counts};
+}
+function updateRemovalPreview() {
+  if (!sheet.template) return;
+  const {removals} = planApplication();
+  const notice = $('removal-preview');
+  notice.hidden = !removals.length;
+  notice.replaceChildren();
+  if (removals.length) {
+    notice.append(node('strong','', '今日以降に取り除く予定 ' + removals.length + '件'));
+    for (const item of removals) notice.append(node('p','',DAYS[item.days[0]] + '曜　' + rangeText(item) + ' ' + item.title));
+  }
+  const empty = !sheet.rows.length && !removals.length;
+  $('empty-draft').hidden = !empty;
+  $('empty-draft').textContent = '適用する予定がありません';
+  submit.disabled = empty;
+  submit.textContent = !sheet.rows.length && removals.length ? '取り除く' : '確定';
+}
+function showApplied() {
+  const inputs = readWeekly();
+  if (!sheet.template || !validateRows() || !validateWeekly(inputs)) return;
+  const {retired,replacements,removals,counts} = planApplication();
+  if (!sheet.rows.length && !removals.length) return;
+  if (!sheet.rows.length) {
+    scopeDialog.innerHTML = '<div class="sheet-body"><h2 id="scope-title">予定を取り除きますか？</h2><div id="removal-list"></div><button type="button" id="cancel-removal">キャンセル</button><button type="button" class="primary" id="confirm-removal">取り除く</button></div>';
+    $('removal-list').append(node('strong','',sheet.template.title));
+    for (const child of $('removal-preview').children) $('removal-list').append(child.cloneNode(true));
+    $('cancel-removal').onclick = () => scopeDialog.close();
+    $('confirm-removal').onclick = () => {scopeDialog.close(); commit()};
+    scopeDialog.showModal();
+    return;
+  }
+  commit();
+  function commit() {
+    if (sheet.kind !== 'apply') return;
+    const next = [];
+    for (const item of schedules) {
+      if (!retired.has(item)) next.push(item);
+      else if (item.from < TODAY) next.push({...item,until:step(TODAY,-1)});
+    }
+    for (const row of replacements) next.push({...row,id:'time-' + nextId++});
+    if (takeFailure('apply')) {
+      showFailure(copy.applyFail);
+      return;
+    }
+    schedules = next;
+    sheet.kind = 'result';
+    $('sheet-close').textContent = '閉じる';
+    submit.hidden = true;
+    body.innerHTML = `<div class="result" id="apply-result" role="status" tabindex="-1">
+      <strong>${icon('check')}適用結果</strong>
+      <p id="result-name"></p><dl class="result-counts"></dl></div>
+      <p class="small">${inputs.days.map(day => DAYS[day]).join('・')}曜日 ／ ${conditionLabel(inputs.condition)}</p>`;
+    $('result-name').textContent = sheet.template.title;
+    const labels = {added:'追加',updated:'更新',removed:'取り除き',unchanged:'変更なし',skipped:'重複省略'};
+    const result = body.querySelector('.result-counts');
+    const messages = [];
+    for (const [key,label] of Object.entries(labels)) {
+      const group = node('div');
+      group.dataset.count = key;
+      group.append(node('dt','',label),node('dd','',counts[key] + '件'));
+      result.append(group);
+      messages.push(label + ' ' + counts[key] + '件');
+    }
+    result.setAttribute('aria-label',messages.join('／'));
+    $('sheet').scrollTop = 0;
+    $('apply-result').focus({preventScroll:true});
+    toast(messages.join('／'));
+  }
+}
+
+
+const editorTitle = {
+  time:['スケジュール登録','スケジュール編集'],
+  private:['プライベートの予定を追加','プライベートの予定を編集']
+};
+function openEditor(kind, occurrence, opener) {
+  const day = displayDate();
+  const row = occurrence?.row;
+  const source = occurrence?.startDay ?? day;
+  const options = [['once','繰返しなし'],['daily','毎日'],['weekly','毎週'],['monthly','毎月'],['yearly','毎年']];
+  openSheet(editorTitle[kind][row ? 1 : 0],'保存',opener,{kind,day,occurrence},`
+    ${kind === 'time' ? `<section class="form-section">
+      <label class="field-label">カテゴリ<select id="edit-category">
+        <option>生活</option><option>学習</option><option>運動</option>
+      </select></label>
+      <label class="field-label">タイトル<input type="text" id="edit-name" aria-describedby="edit-name-error"></label>
+      <p id="edit-name-error" class="error" role="alert"></p>
+      <div class="times">
+        <label class="field-label">開始時刻<input type="time" id="edit-start"></label>
+        <label class="field-label">終了時刻<input type="time" id="edit-end"></label>
+      </div>
+      <p class="small" id="time-range"></p>
+      <p id="edit-time-error" class="error" role="alert"></p>
+      ${row?.protected ? `<p class="small">約束の時間${row.before.length ? ' ／ 事前通知 ' + row.before.map(minutes => minutes + '分前').join('・') : ''}</p>` : ''}
+    </section>
+    <section class="form-section">
+      <div class="switch-row">
+        <label for="time-date">日付</label>
+        <input type="date" id="time-date" required>
+      </div>
+      <label class="switch-row">繰り返す<input type="checkbox" id="repeats" role="switch"></label>
+      <div class="segments" id="repeat-mode" role="group" aria-label="繰り返し種別" hidden>
+        <button type="button" data-frequency="daily" aria-pressed="true">毎日</button>
+        <button type="button" data-frequency="weekly" aria-pressed="false">曜日指定</button>
+      </div>
+      <div id="editor-week"></div>
+    </section>` :
+    `<section class="form-section">
+      <label class="field-label">予定名<input type="text" id="edit-name" maxlength="100" placeholder="例：買い物" aria-describedby="edit-name-error"></label>
+      <p id="edit-name-error" class="error" role="alert"></p>
+    </section>
+    <section class="form-section">
+      <h3>期間</h3>
+      <div class="times">
+        <label class="field-label">開始日<input type="date" id="private-start" required></label>
+        <label class="field-label">終了日<input type="date" id="private-end" required></label>
+      </div>
+      <p class="small" id="private-original" hidden></p>
+      <p id="edit-date-error" class="error" role="alert"></p>
+    </section>
+    <section class="form-section">
+      <h3>繰返し</h3>
+      <label class="field-label">周期<select id="private-mode">
+        ${options.map(([key,label]) => `<option value="${key}">${label}</option>`).join('')}
+      </select></label>
+      <div id="editor-week"></div>
+      <div id="private-limit" hidden>
+        <label class="field-label">繰返し終了<select id="private-limit-mode"><option value="">終了なし</option><option value="date">指定日まで</option></select></label>
+        <label class="field-label" id="private-until-row" hidden>回の開始日がこの日まで<input id="private-until" type="date"></label>
+        <p id="edit-limit-error" class="error" role="alert"></p>
+      </div>
+    </section>`}
+    <p id="edit-scope-error" class="error" role="alert"></p>`);
+
+  $('edit-name').value = row?.title ?? '';
+  $('edit-name').addEventListener('input', () => fieldError('edit-name','edit-name-error',''));
+  addWeekly($('editor-week'),row?.days ?? [],row ? conditionOf(row) : 'all');
+  if (kind === 'time') {
+    $('edit-category').value = row?.category ?? '生活';
+    $('edit-start').value = row?.start ?? '08:00';
+    $('edit-end').value = row?.end ?? '08:30';
+    $('time-date').value = source;
+    const showRange = () => {
+      const start = $('edit-start').value;
+      const end = $('edit-end').value;
+      const anchor = $('time-date').value || source;
+      $('time-range').textContent = start && end && end < start ?
+        `終了は ${dateLabel(step(anchor,1),true)} ${end}です。` : '';
+    };
+    for (const id of ['edit-start','edit-end','time-date']) $(id).addEventListener('input',showRange);
+    showRange();
+    $('repeats').checked = !!row && row.type !== 'once';
+    const setMode = mode => {
+      for (const button of form.querySelectorAll('[data-frequency]')) {
+        button.setAttribute('aria-pressed',String(button.dataset.frequency === mode));
+      }
+      updateEditorWeek();
+    };
+    for (const button of form.querySelectorAll('[data-frequency]')) {
+      button.onclick = () => setMode(button.dataset.frequency);
+    }
+    $('repeats').onchange = updateEditorWeek;
+    setMode(row?.type === 'weekly' ? 'weekly' : 'daily');
+  } else {
+    $('private-start').value = source;
+    $('private-end').value = step(source,row?.length ?? 0);
+    let explicitEnd = !!row?.length;
+    $('private-start').onchange = () => {
+      if (!explicitEnd) $('private-end').value = $('private-start').value;
+    };
+    $('private-end').onchange = () => {explicitEnd = true};
+    $('private-mode').value = row?.type ?? 'once';
+    $('private-mode').onchange = updateEditorWeek;
+    $('private-limit-mode').value = row?.until ? 'date' : '';
+    $('private-until').value = row?.until ?? source;
+    $('private-limit-mode').onchange = updateEditorWeek;
+    if (row && row.type !== 'once') {
+      $('private-original').hidden = false;
+      $('private-original').textContent = `元の回：${dateLabel(occurrence.original,true)}`;
+    }
+    updateEditorWeek();
+  }
+}
+function editorMode() {
+  if (sheet.kind === 'private') return $('private-mode').value;
+  return $('repeats').checked ? form.querySelector('[data-frequency][aria-pressed="true"]').dataset.frequency : 'once';
+}
+function updateEditorWeek() {
+  const mode = editorMode();
+  $('editor-week').hidden = mode !== 'weekly';
+  if (sheet.kind === 'time') {
+    $('repeat-mode').hidden = mode === 'once';
+    $('time-date').parentElement.hidden = mode !== 'once';
+  } else {
+    $('private-limit').hidden = mode === 'once';
+    $('private-until-row').hidden = $('private-limit-mode').value !== 'date';
+  }
+}
+$('add-schedule').onclick = () => openEditor('time',null,$('add-schedule'));
+$('add-private').onclick = () => openEditor('private',null,$('add-private'));
+
+function saveEditor() {
+  const {kind,occurrence,day} = sheet;
+  const title = $('edit-name').value.trim();
+  if (!title) {
+    fieldError('edit-name','edit-name-error',kind === 'time' ? 'タイトルを入力してください' : '予定名を入力してください');
+    $('edit-name').focus();
+    return;
+  }
+  const type = editorMode();
+  const weekly = type === 'weekly' ? readWeekly() : {days:[],condition:undefined};
+  if (type === 'weekly' && !validateWeekly(weekly)) return;
+  const row = occurrence?.row;
+  let desired;
+  if (kind === 'time') {
+    const start = $('edit-start').value;
+    const end = $('edit-end').value;
+    const from = type === 'once' ? $('time-date').value : occurrence?.startDay ?? day;
+    if (!start || !end || !from || start === end) {
+      $('edit-time-error').textContent = '日付と、異なる開始・終了時刻を入力してください';
+      return;
+    }
+    $('edit-time-error').textContent = '';
+    desired = schedule(row?.id,title,start,end,from,{
+      type,...weekly,category:$('edit-category').value,protected:row?.protected ?? false,
+      before:row?.before ?? [],after:row?.after ?? [],until:type === 'once' ? undefined : row?.until
+    });
+  } else {
+    const from = $('private-start').value;
+    const end = $('private-end').value;
+    if (!from || !end || end < from) {
+      $('edit-date-error').textContent = !from || !end ? '日付を選択してください' : '終了日は開始日以降にしてください';
+      return;
+    }
+    $('edit-date-error').textContent = '';
+    const length = Math.round((Date.parse(end) - Date.parse(from)) / 86400000);
+    const until = type !== 'once' && $('private-limit-mode').value ? $('private-until').value : undefined;
+    if (until !== undefined && until < from) {
+      $('edit-limit-error').textContent = '繰返し終了日は開始日以降にしてください';
+      return;
+    }
+    $('edit-limit-error').textContent = '';
+    desired = {id:row?.id,title,from,length,type,until,...weekly};
+  }
+  if (!row || row.type === 'once') {
+    commitEditor(desired);
+    return;
+  }
+  openScope(desired);
+}
+function openScope(desired) {
+  const personal = sheet.kind === 'private';
+  const choices = personal ? [['single','今回だけ'],['future','以降すべて'],['all','すべて']] :
+    [['single','この回のみ'],['future','今後すべて']];
+  scopeDialog.innerHTML = `
+    <header class="form-bar"><h2 id="scope-title" tabindex="-1">編集の範囲を選択してください</h2></header>
+    <div class="sheet-body">
+      ${choices.map(([key,label]) => `<button type="button" class="menu-item" data-scope="${key}">${label}</button>`).join('')}
+      <button type="button" class="action" id="close-scope">キャンセル</button>
+    </div>`;
+  $('close-scope').onclick = () => scopeDialog.close();
+  for (const button of scopeDialog.querySelectorAll('[data-scope]')) {
+    button.onclick = () => {
+      scopeDialog.close();
+      commitEditor(desired,button.dataset.scope);
+    };
+  }
+  scopeDialog.showModal();
+  $('scope-title').focus();
+}
+function repeatChanged(desired, previous) {
+  return desired.type !== previous.type || desired.until !== previous.until ||
+    conditionOf(desired) !== conditionOf(previous) ||
+    [...desired.days].sort().join() !== [...previous.days].sort().join();
+}
+function commitEditor(desired, scope) {
+  const {kind,occurrence} = sheet;
+  const personal = kind === 'private';
+  const store = personal ? privateEvents : schedules;
+  const previous = occurrence?.item;
+  const original = occurrence?.original ?? occurrence?.startDay;
+  if (!previous) {
+    store.push({...desired,id:kind + '-' + nextId++});
+  } else if (scope === 'single') {
+    if (repeatChanged(desired,previous)) {
+      $('edit-scope-error').textContent = '繰り返しの変更は、以降の予定またはシリーズ全体に保存してください。';
+      $('edit-scope-error').scrollIntoView({block:'nearest'});
+      return;
+    }
+    const key = exceptionKey(previous,original);
+    if (personal) {
+      const patch = {id:previous.id,original};
+      if (desired.title !== previous.title) patch.title = desired.title;
+      if (desired.length !== previous.length) patch.length = desired.length;
+      if (desired.from !== original) patch.from = desired.from;
+      if (Object.keys(patch).length > 2) movedPrivate.set(key,patch);
+      else movedPrivate.delete(key);
+    } else if (previous.templateId) {
+      detachedDates.add(previous.templateId + '|' + previous.rowId + '|' + original);
+      store.push(schedule('manual-' + nextId++,desired.title,desired.start,desired.end,original,snapshot(desired)));
+    } else {
+      timeExceptions.set(key,snapshot(desired));
+    }
+  } else if (scope === 'future' && original > previous.from) {
+    const id = kind + '-' + nextId++;
+    const exceptions = personal ? movedPrivate : timeExceptions;
+    for (const [key,patch] of [...exceptions]) {
+      if (key.startsWith(previous.id + '|') && key.split('|')[1] >= original) {
+        exceptions.delete(key);
+        exceptions.set(key.replace(previous.id + '|',id + '|'),personal ? {...patch,id} : patch);
+      }
+    }
+    previous.until = step(original,-1);
+    store.push({...desired,id});
+  } else {
+    const movedBy = personal && scope === 'all' ?
+      Math.round((Date.parse(desired.from) - Date.parse(occurrence.startDay)) / 86400000) : 0;
+    const from = personal && scope === 'all' && desired.type !== 'once' ? step(previous.from,movedBy) : desired.from;
+    store[store.indexOf(previous)] = {...desired,from};
+  }
+  $('sheet').close();
+  renderDay();
+  toast('予定を保存しました');
+}
+form.addEventListener('submit',event => {
+  event.preventDefault();
+  if (submit.disabled) return;
+  switch (sheet?.kind) {
+    case 'save': showSaved(); break;
+    case 'apply': showApplied(); break;
+    case 'time':
+    case 'private': saveEditor(); break;
+  }
+});
+
+renderDay();
+</script>
+</body>
+</html>

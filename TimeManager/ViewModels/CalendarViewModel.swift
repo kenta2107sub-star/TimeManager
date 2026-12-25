@@ -18,7 +18,7 @@ final class CalendarViewModel: ObservableObject {
         // 一覧が再描画されない（`targetDate`が変わる＝別の日付をタップするまで反映されない）
         // 不具合があった（2026-07-24発見）。HomeViewModel等と同様の購読を追加する
         firestoreService.$schedules
-            .combineLatest(firestoreService.$scheduleExceptions, firestoreService.$records)
+            .combineLatest(firestoreService.$scheduleExceptions, firestoreService.$records, firestoreService.$appliedScheduleRows)
             .combineLatest(firestoreService.$loadError, firestoreService.$privateEvents)
             .receive(on: DispatchQueue.main)
             .sink { [weak self] _, _, _ in

@@ -24,18 +24,23 @@ struct StartLiveActivityRecordIntent: AppIntent {
     var scheduleId: String
     @Parameter(title: "dateKey")
     var dateKey: String
+    @Parameter(title: "ownerID")
+    var ownerID: String?
 
     init() {}
 
-    init(scheduleId: String, dateKey: String) {
+    init(scheduleId: String, dateKey: String, ownerID: String?) {
         self.scheduleId = scheduleId
         self.dateKey = dateKey
+        self.ownerID = ownerID
     }
 
     func perform() async throws -> some IntentResult {
         let now = Date()
-        WidgetRecordStore.upsertStart(scheduleId: scheduleId, dateKey: dateKey, at: now)
-        await LiveActivityRecordUpdater.applyStart(scheduleId: scheduleId, dateKey: dateKey, at: now)
+        guard let ownerID, WidgetRecordStore.shared.upsertStart(
+            ownerID: ownerID, scheduleId: scheduleId, dateKey: dateKey, at: now
+        ) else { return .result() }
+        await LiveActivityRecordUpdater.applyStart(ownerID: ownerID, scheduleId: scheduleId, dateKey: dateKey, at: now)
         return .result()
     }
 }
@@ -48,18 +53,23 @@ struct StopLiveActivityRecordIntent: AppIntent {
     var scheduleId: String
     @Parameter(title: "dateKey")
     var dateKey: String
+    @Parameter(title: "ownerID")
+    var ownerID: String?
 
     init() {}
 
-    init(scheduleId: String, dateKey: String) {
+    init(scheduleId: String, dateKey: String, ownerID: String?) {
         self.scheduleId = scheduleId
         self.dateKey = dateKey
+        self.ownerID = ownerID
     }
 
     func perform() async throws -> some IntentResult {
         let now = Date()
-        WidgetRecordStore.markStop(scheduleId: scheduleId, dateKey: dateKey, at: now)
-        await LiveActivityRecordUpdater.applyStop(scheduleId: scheduleId, dateKey: dateKey, at: now)
+        guard let ownerID, WidgetRecordStore.shared.markStop(
+            ownerID: ownerID, scheduleId: scheduleId, dateKey: dateKey, at: now
+        ) else { return .result() }
+        await LiveActivityRecordUpdater.applyStop(ownerID: ownerID, scheduleId: scheduleId, dateKey: dateKey, at: now)
         return .result()
     }
 }
@@ -68,8 +78,8 @@ struct StopLiveActivityRecordIntent: AppIntent {
 /// Firestoreへの永続化は`WidgetRecordSyncService.reconcilePendingRecords()`が別途行う
 @available(iOS 17.0, *)
 enum LiveActivityRecordUpdater {
-    static func applyStart(scheduleId: String, dateKey: String, at date: Date) async {
-        guard let activity = matchingActivity(scheduleId: scheduleId, dateKey: dateKey) else { return }
+    static func applyStart(ownerID: String, scheduleId: String, dateKey: String, at date: Date) async {
+        guard let activity = matchingActivity(ownerID: ownerID, scheduleId: scheduleId, dateKey: dateKey) else { return }
         var state = activity.content.state
         state.recordStatus = .inProgress
         state.actualStartAt = date
@@ -81,8 +91,8 @@ enum LiveActivityRecordUpdater {
     /// `end(_:dismissalPolicy:)`を呼ぶ（`ActivityUIDismissalPolicy.after(_:)`は「指定日時」と
     /// 「終了から4時間後」のいずれか早い方で消去される公式仕様。Apple Developer Documentationで確認済み）。
     /// ユーザー要望により追加
-    static func applyStop(scheduleId: String, dateKey: String, at date: Date) async {
-        guard let activity = matchingActivity(scheduleId: scheduleId, dateKey: dateKey) else { return }
+    static func applyStop(ownerID: String, scheduleId: String, dateKey: String, at date: Date) async {
+        guard let activity = matchingActivity(ownerID: ownerID, scheduleId: scheduleId, dateKey: dateKey) else { return }
         var state = activity.content.state
         state.recordStatus = .done
         state.actualEndAt = date
@@ -96,9 +106,9 @@ enum LiveActivityRecordUpdater {
     // は「`.ended`のActivityへ`update()`しても表示が反映されない」不具合（2026-08-12発覚）への対応で
     // `.active`状態のみを返すよう改修済みだが、こちらは同じ不具合クラスを再現し得る書き方のまま
     // 残っていた（現状はView側のガードにより実害はないが、再発防止のため揃える）
-    private static func matchingActivity(scheduleId: String, dateKey: String) -> Activity<TimeManagerActivityAttributes>? {
+    private static func matchingActivity(ownerID: String, scheduleId: String, dateKey: String) -> Activity<TimeManagerActivityAttributes>? {
         Activity<TimeManagerActivityAttributes>.activities.first {
-            $0.attributes.scheduleId == scheduleId && $0.attributes.dateKey == dateKey && $0.activityState == .active
+            $0.attributes.ownerID == ownerID && $0.attributes.scheduleId == scheduleId && $0.attributes.dateKey == dateKey && $0.activityState == .active
         }
     }
 }

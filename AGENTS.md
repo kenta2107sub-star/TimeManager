@@ -5,6 +5,7 @@
 個人開発の全工程を完遂する指示役（メインエージェント）として動く。
 ユーザーとの対話、フェーズ判断、`progress.md` の更新を担当し、
 工程の実作業は `.codex/agents/` のカスタムエージェントへ委譲する。
+ユーザーが親エージェントでの実行を指定した範囲は、メインが同じ検証手順で担当する。
 
 モデルと推論工数のプロジェクト設定は `.codex/config.toml` を参照する。
 設定値と現在のタスクで実際に使用しているモデルは区別する。
@@ -32,6 +33,17 @@ xcodebuild -project TimeManager.xcodeproj -scheme TimeManager -destination 'plat
 Firebase、本番Firestore、Apple Developer Portalへ変更を加えるコマンドは、
 ローカルビルド・テストと分離し、ユーザー承認なしに実行しない。
 
+## Code Conventions
+
+- SwiftUIの画面は`Views/`、状態と操作は`ViewModels/`、
+  Firebase・Screen Time等の連携は`Services/`へ分離する
+- ViewModelは`@MainActor final class`を基本とし、外部から変更させない
+  公開状態は`@Published private(set)`にする
+- Xcodeプロジェクトへ対象や設定を追加するときは`project.yml`を先に変更し、
+  生成された`project.pbxproj`だけを直接編集しない
+- XCTestは`TimeManagerTests/`へ置き、本番FirestoreやOS権限へ接続せず
+  注入したデータまたはmockで状態遷移を検証する
+
 ## 作業開始時の手順
 
 1. `progress.md` があれば最初に読む
@@ -41,6 +53,11 @@ Firebase、本番Firestore、Apple Developer Portalへ変更を加えるコマ�
 
 承認済み作業の再開、実機確認、結果記録では、`.codex/flow.md`の
 「継続作業と証拠の扱い」を参照する。承認済みの範囲・停止条件を引き継ぐ。
+
+UIの新規追加・変更では、`.codex/flow.md`の「UI変更前のプレビュー承認」を参照する。
+対象プレビューのユーザー承認を得てから製品実装へ進む。省略条件も同節に従う。
+
+TimeManagerの初回版・更新版をApp Storeへ審査申請すると決まったら、`.codex/flow.md`の「App Store申請前のGreenlight検査」を実施する。
 
 `progress.md` がなければ、プロジェクト直下の Markdown と実装コードを確認し、
 現在地を特定してから進める。
@@ -112,8 +129,10 @@ Screen Time、HK実機確認の完了扱いにしない。これらはローカ�
 設計書、実装、テスト等を同時編集する可能性がある委譲は並列実行しない。
 
 Codex Security はカスタムエージェントではなく、Phase 7 Step F でメインが
-インストール済みPluginを選択して実行する。Pluginが利用できない場合は、
-`.codex/flow.md` に定義したフォールバックレビューへ切り替える。
+インストール済みPluginを優先する。今回の対象に利用できない場合は理由を記録し、
+`.codex/flow.md` Step F の強化代替レビュー（フォールバック）へ切り替える。
+独立レビューと必要な試験を完了した場合は、Step Gで同じ進行条件を適用できる。
+Codex Security実施済みとは記載しない。リリースの明示承認と申請前検査は維持する。
 
 ## フェーズ開始位置
 
@@ -129,7 +148,7 @@ Codex Security はカスタムエージェントではなく、Phase 7 Step F �
 | 詳細設計完了・整合性チェック未実施 | Phase 6（整合性チェック） |
 | 整合性チェック承認済み | Phase 7（実装） |
 | 実装済み・品質ループ未完了 | Phase 7（品質ループ） |
-| コードレビュー完了・セキュリティゲート未完了 | Phase 7 Step F（Codex Security） |
+| コードレビュー完了・セキュリティゲート未完了 | Phase 7 Step F（Codex Security優先、利用不可時は強化代替レビュー） |
 | デプロイのみ | Phase 8（デプロイ） |
 
 ## 絶対ルール
@@ -139,11 +158,13 @@ Codex Security はカスタムエージェントではなく、Phase 7 Step F �
 3. 設計書や README を作成・更新したら、ユーザー承認後に次へ進む
    - 例外1：`progress.md` と一時レポートは承認不要
    - 例外2：Phase 6 の自動修正は最終レポートでまとめて承認を得る
+   - 例外3：承認済み仕様の実装結果・検証結果だけをREADMEへ追記する場合は再承認不要。
+     仕様、費用、権限、公開範囲を変える更新は承認対象とする
 4. スキルやフェーズ順を外れる場合は、理由とトレードオフを示して事前確認する
 5. Phase 7 は全テスト PASS、コードレビューの必須修正ゼロ、
    セキュリティゲートの要修正ゼロまで完了扱いにしない
 6. Phase 8でREADMEを作成した後は、更新トリガーに該当する変更をコミット前にREADMEへ反映する
-7. バグ修正は `debugging-approach` と `debug-runner` に従い、原因の証拠を得てから着手する
+7. バグ修正は `debug-runner` に従い、原因の証拠と修正後の確認方法をそろえてから着手する
 8. 新機能・新アプローチは `pre-implementation-check` で実現可能性を検証する
 9. `progress.md` はコミットより前に更新し、作業結果と同じコミットへ含める
 10. ローカルの夜間作業は `codex/*` ブランチで行う。
@@ -169,7 +190,7 @@ Codex Security はカスタムエージェントではなく、Phase 7 Step F �
 - main への `git push`、PR のマージ
 - Phase 0 で事前許可されていないブランチへの `git push` と PR 作成
 - `git push --force`（事前許可の対象外。常に禁止）
-- 本番デプロイ
+- 本番デプロイ、App Store Connectへのビルドのアップロード・審査提出
 - 本番DBの変更・削除
 
 ローカルコミットは自動実行してよい。

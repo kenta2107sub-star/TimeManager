@@ -1,0 +1,141 @@
+{
+  "format": 1,
+  "abseil_upstream_files": 544,
+  "sources": {
+    "GoogleUtilities": {
+      "repo": "google/GoogleUtilities",
+      "version": "8.1.2",
+      "commit": "9f183ae842be978784f2963a343682e0c46d8fb3",
+      "bytes": 121266,
+      "sha256": "f1236d36975e4a92d7ce08eb89e6cdb031769d0a96858a94c24e468059f663fc"
+    },
+    "abseil-cpp": {
+      "repo": "abseil/abseil-cpp",
+      "version": "20240722.2",
+      "commit": "216a6bed75c9ec254ae0e5af537e5b9635b45191",
+      "bytes": 2244281,
+      "sha256": "03b61eed3d14ae86062cc264d2634e0a7a56bacc8842c652a740af5ef5ba8836"
+    },
+    "abseil-cpp-SwiftPM": {
+      "repo": "firebase/abseil-cpp-SwiftPM",
+      "version": "0.20240722.2",
+      "commit": "24832c3bb8d03f0bd8c35e52069ecb8d2166dfe9",
+      "bytes": 1285521,
+      "sha256": "8414456645bf3f3232a27e5b9fedbfdc0f2d2c54fc32a118c373770aa5d0ab1a"
+    },
+    "boringssl-SwiftPM": {
+      "repo": "firebase/boringSSL-SwiftPM",
+      "version": "0.32.1",
+      "commit": "38b03401110f03bde32bc7e86ff4f815238ed2d3",
+      "bytes": 41134323,
+      "sha256": "8ae7fdec1c27deb6407e8cd9d3851364edd3eb8d5f03b6347c3d47f3e1ad0bc3"
+    },
+    "firebase-ios-sdk": {
+      "repo": "firebase/firebase-ios-sdk",
+      "version": "11.9.0",
+      "commit": "eb523407e4293568ed55590728205c359cbecc5b",
+      "bytes": 14655169,
+      "sha256": "c7456722b3568596a6990c73a7a55a7fdbc0cbc4b76af3437e043132b287b839"
+    },
+    "firebase-ios-sdk-12.19.3": {
+      "repo": "firebase/firebase-ios-sdk",
+      "version": "12.19.3",
+      "commit": "42cf1417c51c5e3bfbae5d3ab89b778f8fdc4bb8",
+      "bytes": 15759594,
+      "sha256": "869425446960d13221b0b181f97d4708bf6a0b423ce5ab056753a4aac004f75b"
+    },
+    "grpc-ios": {
+      "repo": "grpc/grpc-ios",
+      "version": "v1.69.0",
+      "commit": "93a0694c01ff51d7a897492aec9dc58f486e7cfd",
+      "bytes": 4054077,
+      "sha256": "070ea0c8e8e870bc8f7d5f53fab202a3e701787923aa94dcdd100a24326d1209"
+    },
+    "gtm-session-fetcher": {
+      "repo": "google/gtm-session-fetcher",
+      "version": "4.5.0",
+      "commit": "c756a29784521063b6a1202907e2cc47f41b667c",
+      "bytes": 235447,
+      "sha256": "e1051554bcab1e6dc1fcbc3b42c37f4ed151cd451440c794099493046b507c45"
+    },
+    "interop-ios-for-google-sdks": {
+      "repo": "google/interop-ios-for-google-sdks",
+      "version": "101.0.0",
+      "commit": "040d087ac2267d2ddd4cca36c757d1c6a05fdbfe",
+      "bytes": 11021,
+      "sha256": "573ec4921da6ff07de7b283930ed9270f75589e6aac17a3592c35df3bbf325a8"
+    },
+    "leveldb": {
+      "repo": "firebase/leveldb",
+      "version": "1.22.5",
+      "commit": "a0bc79961d7be727d258d33d5a6b2f1023270ba1",
+      "bytes": 242908,
+      "sha256": "3fb04926e4e42146d6c7e283f28116b6916df5523e4f67a4a25b7fc9477012e9"
+    },
+    "nanopb": {
+      "repo": "firebase/nanopb",
+      "version": "2.30910.1",
+      "commit": "3851d94a41890dea16dc3db34caf60e585cb4163",
+      "bytes": 277137,
+      "sha256": "fafb2be57e949b79470b03344f016af41b94030d50f06c48cffb3a13a9eff051"
+    }
+  },
+  "root_certificates": {
+    "source": "firebase-ios-sdk-12.19.3",
+    "path": "Firestore/core/src/remote/grpc_root_certificates_generated.cc",
+    "count": 98,
+    "removed_sha256": [
+      "40f6af0346a99aa1cd1d555a4e9cce62c7f9634603ee406615833dc8c8d00367"
+    ],
+    "denied_sha256": [
+      "86a1ecba089c4a8d3bbe2734c612ba341d813e043cf9e8a862cd5c57a36bbe6b",
+      "40f6af0346a99aa1cd1d555a4e9cce62c7f9634603ee406615833dc8c8d00367",
+      "125609aa301da0a249b97a8239cb6a34216f44dcac9f3954b14292f2e8c8608f",
+      "bc4d809b15189d78db3e1d8cf4f9726a795da1643ca5f1358e1ddb0edc0d7eb3",
+      "d7a7a0fb5d7e2731d771e9484ebcdef71d5f0c3e0a2948782bc83ee0ea699ef4"
+    ]
+  },
+  "packages": {
+    "GoogleUtilities": {
+      "manifest_sha256": "b304830361a59d8e79e3f89370fe6c614940e0c4def2715267c6ea918c0432e1",
+      "tree_sha256": "678aabbe1560e06c7900f79d0e17eea77abb8574a5f9bd231c652b63ebaadd8c"
+    },
+    "abseil-cpp-SwiftPM": {
+      "manifest_sha256": "e8fe91f08f63d50af0f34b7924ba2c982fb6c9f2ea4e46f2e9cab047a1e54d9a",
+      "tree_sha256": "70533d25433146f2055b34a20ba5bc3db594c493c3d8d52aa80d224b80e4bfe2"
+    },
+    "boringssl-SwiftPM": {
+      "manifest_sha256": "d3489e5119a1cc191245c2a3f5b0c72532c8b2831e361bb986d7965b594a6707",
+      "tree_sha256": "59a06da99401edc29f36a8efb194a7af3b115fca2afa6581c66b0c4c1cb233f7"
+    },
+    "firebase-ios-sdk": {
+      "manifest_sha256": "0950d7e48aec1376b0a3bc41dcdc0d4c234bbc27388f414b2943d31b5a2ad884",
+      "tree_sha256": "17c807a47a196e6b280406d00770cda11c558dee2dff13ebb228e4af0b19ca8d"
+    },
+    "grpc-ios": {
+      "manifest_sha256": "e6f194fee7b1a0107d152d99fb6f576fc0549b7d358c06605b4531b2ca70538d",
+      "tree_sha256": "f5ac76dbb624cd8c7849be9d8b18ff97c6b88cbb2ed682917d907f321d32f25e"
+    },
+    "gtm-session-fetcher": {
+      "manifest_sha256": "be60b8a2503740520a4801ae5f7618f2c85fde9957b36730b15846009c833d3f",
+      "tree_sha256": "9512970a7ac8afdec76e82539fce5acaee35dda58083441a7b184f850760c87d"
+    },
+    "interop-ios-for-google-sdks": {
+      "manifest_sha256": "790a9e0e123c57024b8c6bb8de7c5e4168aefa3a81645d8a485b3c2f7026671b",
+      "tree_sha256": "672f3b5d9906df813a2c573cb793bb4988f5125bf4db1193b2da3da2f46e57ae"
+    },
+    "leveldb": {
+      "manifest_sha256": "3c22ee90f77d0e44e1e1615f28c41228498b178d31b614b6d4b0df60f64d2cdc",
+      "tree_sha256": "5624d2f69b7c8d50c42b3b1cb4f76ddb0a585d0cf6dba704a5d01f6e9d9615eb"
+    },
+    "nanopb": {
+      "manifest_sha256": "3f5beb148ce565e6e354a3389eabad3306d41f339b545332bd22e3f410bb7241",
+      "tree_sha256": "0899397c815b0c2109cf9404ee80a05b88f8688f531f2a0f23014035443b8748"
+    }
+  },
+  "manifest_overlays": {
+    "GoogleUtilities": "\npackage.targets = package.targets.filter { $0.type != .test }\n\npackage.dependencies = []\n",
+    "firebase-ios-sdk": "\npackage.products = package.products.filter { [\"FirebaseAuth\",\"FirebaseCore\",\"FirebaseFirestore\"].contains($0.name) }\npackage.targets = package.targets.filter { [\"Firebase\", \"FirebaseAppCheckInterop\", \"FirebaseAuth\", \"FirebaseAuthInternal\", \"FirebaseAuthInterop\", \"FirebaseCore\", \"FirebaseCoreExtension\", \"FirebaseCoreInternal\", \"FirebaseFirestore\", \"FirebaseFirestoreInternalWrapper\", \"FirebaseFirestoreTarget\", \"FirebaseSharedSwift\"].contains($0.name) }\n\npackage.dependencies = [.package(path: \"../GoogleUtilities\"), .package(path: \"../leveldb\"), .package(path: \"../nanopb\"), .package(path: \"../gtm-session-fetcher\"), .package(path: \"../interop-ios-for-google-sdks\"), .package(path: \"../grpc-ios\"), .package(path: \"../abseil-cpp-SwiftPM\")]\n",
+    "grpc-ios": "\npackage.dependencies = [.package(path: \"../abseil-cpp-SwiftPM\"), .package(path: \"../boringssl-SwiftPM\")]\n"
+  }
+}

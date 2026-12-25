@@ -42,7 +42,7 @@
 |---|---|---|
 | C-1 | Xcodeで新規プロジェクトを作成済み（iOS App・SwiftUI・Minimum Deployments: iOS 16.2。2026-07-30：FR-13の`Activity.update`/`end(dismissalPolicy:)`がiOS 16.2以降限定と判明し16.1から引き上げ） | [x] |
 | C-2 | Widget Extensionターゲットを追加済み（「Include Live Activity」にチェック） | [x] |
-| C-3 | Swift Package Managerで `firebase-ios-sdk`（Dependency Rule: Exact Version、`11.9.0`固定）を追加し、`FirebaseCore`・`FirebaseAuth`・`FirebaseFirestore` を選択済み（`FirebaseAI`・`FirebaseAppCheck`はFR-12/16/17/18再開時まで保留） | [x] |
+| C-3 | 4節の手順でFirebase iOS SDK `11.9.0`のソース版と依存を準備し、`project.yml` の `LocalPackages/firebase-ios-sdk` 参照でXcodeプロジェクトを生成する。`FirebaseCore`・`FirebaseAuth`・`FirebaseFirestore` は本体に含める（`FirebaseAI`・`FirebaseAppCheck`はFR-12/16/17/18再開時まで保留） | [ ] |
 | C-4 | `GoogleService-Info.plist` をXcodeプロジェクトの`Resources/`に追加済み（Copy items if neededあり） | [x] |
 | C-5 | Signing & Capabilities で Sign in with Apple・Time Sensitive Notifications の2つを追加済み。加えてInfo.plistに `NSSupportsLiveActivities = YES` を追加済み（Live Activitiesは「+ Capability」の対象ではない） | [x] |
 | C-6 | `.gitignore` に `GoogleService-Info.plist` を追加済み | [x] |
@@ -63,7 +63,7 @@
 | D-3 | `firebase login` でログイン済み | [x] |
 | D-4 | `firestore.rules` を `firebase deploy --only firestore:rules` でデプロイ済み | [x] |
 | D-5 | 🚧保留中：App Check Debug ProviderのトークンをFirebase Consoleに登録済み（シミュレータ・実機での開発用） | [-] |
-| D-6 | シミュレータまたは実機でビルド・起動できることを確認済み（`⌘+R`） | [x] |
+| D-6 | シミュレータまたは実機でビルド・起動できることを確認済み（`⌘+R` の前に4節の依存照合を実行） | [x] |
 
 > ⚠️ **D-5が未完了だと、開発中のGemini API呼び出し（FR-12/FR-16/FR-17/FR-18）がApp Check検証エラーで全て失敗する。** 本番のApp Attestとは別に、開発用のDebug Providerトークンの登録が必要。ただしFR-12/16/17/18自体が保留中のため、再開時まで対応不要。
 
@@ -106,10 +106,8 @@
    - Interface: **SwiftUI**、Minimum Deployments: **iOS 16.2**（2026-07-30：16.1から引き上げ）を指定する
 2. File → New → Target → **Widget Extension** を選択する
    - 「Include Live Activity」にチェックを入れる
-3. File → Add Package Dependencies で `https://github.com/firebase/firebase-ios-sdk` を追加する
-   - Dependency Ruleは「Exact Version」を選択し、`11.9.0` を指定する
-   ⚠️ **既定（Up to Next Major Version等の範囲指定）のまま追加すると、最新版（12.x系、`swift-tools-version:6.0`以降）や11.x系の最新版（11.10.0以降）が解決され、Xcode 15.2（Swift 5.9ツールチェーン）ではビルドできない。** `FirebaseFirestore`が常に依存する`FirebaseSharedSwift`が11.10.0以降でSwift 5.10限定構文（`nonisolated(unsafe)`）を使うため、11.9.0への完全固定が必要（Xcode 16以降への移行時に12.x系へ更新すること）
-   - `FirebaseCore`・`FirebaseAuth`・`FirebaseFirestore` の3つのプロダクトを選択する
+3. Firebase依存は `project.yml` から設定する。4節の手順で `LocalPackages/firebase-ios-sdk` を準備してからXcodeプロジェクトを生成する。
+   - `project.yml` の `TimeManager` ターゲットは `FirebaseCore`・`FirebaseAuth`・`FirebaseFirestore` を参照する。バージョンの固定理由は [アーキテクチャ設計書の4.2節](TimeManager_architecture.md#42-firebaseパッケージswift-package-manager) を参照。
    ⚠️ **`FirebaseAI`・`FirebaseAppCheck`（Gemini関連、FR-12/16/17/18用）は今は追加しない。** `FirebaseAI`は`FirebaseSharedSwift`（Swift 5.10限定構文`nonisolated(unsafe)`を含む）に依存しており、Xcode 15.2では実際にビルドが失敗することを確認済み。またユーザーが保有するGemini APIの課金アカウントはGoogle AI Studio発行のものであり、このMacでビルド可能な旧SDK（Vertex AI専用）では利用できないことも確認済み。環境（macOS/Xcode、またはVertex AI用GCPプロジェクト）が整うまでFR-12/16/17/18ごと保留する（ユーザー承認済み。2026-07-21、詳細はprogress.md参照）
 4. 手順2-2でダウンロードした `GoogleService-Info.plist` をプロジェクトの `Resources/` にドラッグ＆ドロップする（「Copy items if needed」にチェック）
 5. プロジェクト設定（TimeManagerターゲット） → Signing & Capabilities → 「+ Capability」で以下を追加する
@@ -131,23 +129,78 @@
 
 ## 4. ローカル開発・動作確認手順
 
-```bash
+初回はプロジェクトルートで次の順に実行する。依存の準備にはPython 3.9以降と、固定した公開アーカイブを取得するための `codeload.github.com` へのHTTPS接続が必要。
+
+```sh
+python3 Tools/prepare_firebase.py &&
+python3 Tools/prepare_firebase.py --verify-only &&
+xcodegen generate
+```
+
+準備スクリプトは `Tools/firebase-source-lock.json` に従って公開アーカイブ11件を照合し、Firestoreの証明書一覧を公式の修正版に差し替えたうえで、9パッケージを `LocalPackages/`（Git管理対象外）へ生成する。生成済みの内容が固定情報と一致すれば再利用する。照合に失敗すると終了コード1で止まり、既存パッケージの上書きや旧バイナリ版への自動復帰は行わない。旧 `Package.resolved` は新しい依存の固定に使わない。
+
+公開アーカイブを手元に保管する場合は、初回準備時に `--cache-dir` で `LocalPackages/` の外にある保管先を指定できる。`--verify-only` に同じ保管先を指定すると、展開済みの9パッケージに加えて保管済みアーカイブ11件も照合する。
+
+```sh
 # 1. Firebase CLIのインストール（Node.jsが必要）
-npm install -g firebase-tools
+npm install -g firebase-tools &&
 
 # 2. Firebaseへログイン
-firebase login
+firebase login &&
 
 # 3. プロジェクトルートでFirebaseを初期化（Firestoreルールのデプロイ用）
-firebase init firestore
 # → 「Use an existing project」を選択し、手順2で作成したプロジェクトを選ぶ
+firebase init firestore &&
 
 # 4. Firestoreセキュリティルールをデプロイ
 firebase deploy --only firestore:rules
-
-# 5. Xcodeでシミュレータまたは実機を選択してビルド・起動
-# ⌘+R
 ```
+
+### ビルド前にFirebase依存を照合する
+
+既存の `LocalPackages/` を使う場合も、毎回ビルドの直前にプロジェクトルートで照合する。展開済みの9パッケージが固定情報と一致すると `PASS` を表示し、終了コード0を返す。照合時の通信やファイルの書き換えは発生しない。失敗したら、その回のビルドは中止してエラーを確認する。
+
+```sh
+python3 Tools/prepare_firebase.py --verify-only
+```
+
+Xcodeの画面からビルド・実行（`⌘+R`）・テスト・Archiveを行うときも、操作の直前にターミナルで同じ照合を実行し、成功した場合だけ続ける。CLIでは照合と `xcodebuild` を `&&` でつなぐ。シミュレータ向けビルドは次のとおり。
+
+```sh
+python3 Tools/prepare_firebase.py --verify-only &&
+xcodebuild -project TimeManager.xcodeproj -scheme TimeManager \
+  -destination 'platform=iOS Simulator,name=iPhone 15,OS=17.2' \
+  -derivedDataPath /tmp/TimeManagerDerivedData build CODE_SIGNING_ALLOWED=NO
+```
+
+### Firebase依存の準備が中断したとき
+
+初回準備の強制終了などで `LocalPackages/` に途中まで配置されたパッケージや作業用ディレクトリが残ったら、対象の作業ツリーを使うXcode、ビルド、テスト、依存の準備・照合をすべて停止する。照合エラーと残った内容を確認し、原因が分からない差分は先に調べる。
+
+初回準備の中断で残ったと確認できた場合は、プロジェクトルートで次を実行する。`LocalPackages/` がシンボリックリンクではない実体ディレクトリであることを確かめ、Git管理対象外の `DerivedData/` に `mktemp -d` で一意の空ディレクトリを作る。途中のパッケージや隠しファイルも含めて `LocalPackages/` ごと移し、既存物を保管する。削除や上書きは行わない。
+
+```sh
+(
+  if [ ! -d LocalPackages ] || [ -L LocalPackages ]; then
+    printf '%s\n' 'LocalPackages が実体ディレクトリとして確認できません。' >&2
+    exit 1
+  fi
+  if [ -L DerivedData ]; then
+    printf '%s\n' 'DerivedData がシンボリックリンクのため中止します。' >&2
+    exit 1
+  fi
+  mkdir -p DerivedData || exit 1
+  recovery_dir=$(mktemp -d DerivedData/firebase-prepare-interrupted.XXXXXXXX) || exit 1
+  mv LocalPackages "$recovery_dir/" || exit 1
+  printf '保管先は %s/LocalPackages です。\n' "$recovery_dir" || exit 1
+  python3 Tools/prepare_firebase.py &&
+  python3 Tools/prepare_firebase.py --verify-only
+)
+```
+
+途中で失敗したら後続のコマンドは実行されない。最後の照合が成功したら、ビルド前の手順に戻る。
+
+固定情報（`Tools/firebase-source-lock.json`）が更新され、以前に生成した `LocalPackages/` が照合に失敗する場合も、同じ手順で保管して作り直す。
 
 ⚠️ App Check Debug Providerのトークンは、Xcode実行時のコンソールログに `Firebase App Check debug token: ...` の形式で出力される。このトークンをコピーし、Firebase Console → App Check → 対象アプリの「⋮」メニュー → 「デバッグトークンを管理」から登録すること。未登録のままだとGemini API呼び出し（FR-12/FR-16/FR-17/FR-18）がすべてApp Check検証エラーで失敗する。
 

@@ -82,6 +82,45 @@ final class ScheduledLockSettingsTests: XCTestCase {
         XCTAssertFalse(intervalState(for: frame, now: date(2026, 8, 31, 10, 0), calendar: calendar).isWithinInterval)
     }
 
+    func testDatedIntervalAcrossMidnightUsesAbsoluteTimeAndHalfOpenEndpoints() throws {
+        var frame = makeFrame(start: "09:00", end: "10:00", weekdays: [])
+        let range = ScheduledLockDateRange(
+            start: date(2026, 8, 31, 23, 55),
+            end: date(2026, 9, 1, 0, 10)
+        )
+        frame.dateRange = range
+        var localCalendar = calendar
+        localCalendar.timeZone = try XCTUnwrap(TimeZone(identifier: "Asia/Tokyo"))
+
+        XCTAssertTrue(range.hasValidDuration)
+        XCTAssertFalse(shouldShield(frame: frame, now: range.start.addingTimeInterval(-1), calendar: localCalendar))
+        XCTAssertTrue(shouldShield(frame: frame, now: range.start, calendar: localCalendar))
+        XCTAssertTrue(shouldShield(frame: frame, now: range.end.addingTimeInterval(-1), calendar: localCalendar))
+        XCTAssertFalse(shouldShield(frame: frame, now: range.end, calendar: localCalendar))
+
+        for (duration, valid) in [(0.0, false), (899, false), (900, true), (604_800, true), (604_801, false)] {
+            XCTAssertEqual(
+                ScheduledLockDateRange(start: range.start, end: range.start.addingTimeInterval(duration))
+                    .hasValidDuration,
+                valid
+            )
+        }
+    }
+
+    func testLegacyFrameDecodesWithoutDateRangeAndDatedFrameRoundTrips() throws {
+        var frame = makeFrame(start: "22:00", end: "07:00", weekdays: [.mon])
+        let legacy = try JSONEncoder().encode(frame)
+        let fields = try XCTUnwrap(JSONSerialization.jsonObject(with: legacy) as? [String: Any])
+        XCTAssertEqual(Set(fields.keys), ["id", "restrictedSelection", "startTime", "endTime", "activeWeekdays"])
+        let decoded = try JSONDecoder().decode(ScheduledLockFrame.self, from: legacy)
+        XCTAssertNil(decoded.dateRange)
+        XCTAssertEqual(decoded, frame)
+
+        let start = date(2026, 8, 31, 23, 55)
+        frame.dateRange = ScheduledLockDateRange(start: start, end: start.addingTimeInterval(900))
+        XCTAssertEqual(try JSONDecoder().decode(ScheduledLockFrame.self, from: JSONEncoder().encode(frame)), frame)
+    }
+
     func testOvernightIntervalUsesLogicalStartWeekday() {
         let frame = makeFrame(start: "22:00", end: "07:00", weekdays: [.mon])
         let mondayNight = intervalState(

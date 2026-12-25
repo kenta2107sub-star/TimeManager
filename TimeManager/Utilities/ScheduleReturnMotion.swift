@@ -37,6 +37,21 @@ struct HomeDaySlideFlow {
     }
 }
 
+enum HomeDayReturnAction: Equatable {
+    case scrollToTop
+    case showToday(direction: Int)
+    case none
+
+    init(atTop: Bool, displayedDate: Date, today: Date, calendar: Calendar = .current) {
+        guard atTop else { self = .scrollToTop; return }
+        switch calendar.compare(displayedDate, to: today, toGranularity: .day) {
+        case .orderedAscending: self = .showToday(direction: 1)
+        case .orderedDescending: self = .showToday(direction: -1)
+        case .orderedSame: self = .none
+        }
+    }
+}
+
 struct NativeTabReturnGate {
     struct Ticket { let serial: Int; let programRevision: Int; let index: Int }
     private var serial = 0
@@ -84,6 +99,10 @@ struct CalendarReturnFlow {
 }
 
 enum ScheduleReturnGeometry {
+    static func hasReachedTop(currentOffset: CGFloat, destinationOffset: CGFloat) -> Bool {
+        currentOffset <= destinationOffset + 1
+    }
+
     static func offset(target: CGRect, boundsHeight: CGFloat, contentHeight: CGFloat,
                        topInset: CGFloat, bottomInset: CGFloat, centered: Bool) -> CGFloat {
         let visibleHeight = max(0, boundsHeight - topInset - bottomInset)

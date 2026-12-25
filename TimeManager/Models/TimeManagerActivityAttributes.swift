@@ -31,4 +31,5 @@ struct TimeManagerActivityAttributes: ActivityAttributes {
     var scheduleId: String
     /// `Record.date`と同じ形式（YYYY-MM-DD）
     var dateKey: String
+    var ownerID: String?
 }

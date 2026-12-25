@@ -27,6 +27,11 @@ final class AppLockViewModel: ObservableObject {
         case scheduledLock
     }
 
+    enum ScheduledLockRepeat: String, CaseIterable {
+        case date = "日時指定"
+        case weekdays = "曜日繰り返し"
+    }
+
     private let screenTimeService: ScreenTimeService
     private let scheduledLockService: ScheduledLockService
 
@@ -49,6 +54,7 @@ final class AppLockViewModel: ObservableObject {
     /// SCR-12の各枠カードが表示する前日の遅れ内訳（2026-08-05：単一配列から辞書に変更）
     @Published private(set) var yesterdayDelayBreakdownByFrameId: [UUID: [DelayBreakdownItem]] = [:]
     @Published var selectedTab: LockTab = .usageLimit
+    @Published private(set) var scheduledLockRepeat: ScheduledLockRepeat = .weekdays
     @Published private(set) var scheduledLockSettings: ScheduledLockSettings = .default
     @Published var scheduledLockEditingFrame: ScheduledLockFrame?
     @Published var isScheduledLockEditorPresented = false
@@ -75,12 +81,19 @@ final class AppLockViewModel: ObservableObject {
     var canAddFrame: Bool { settings.draft.count < 10 }
     var scheduledLockActiveFrames: [ScheduledLockFrame] { scheduledLockSettings.active }
     var scheduledLockDraftFrames: [ScheduledLockFrame] { scheduledLockSettings.draft }
+    var visibleScheduledLockFrames: [ScheduledLockFrame] {
+        scheduledLockActiveFrames.filter { ($0.dateRange != nil) == (scheduledLockRepeat == .date) }
+    }
+    var nextScheduledLockReservationEnd: Date? {
+        (scheduledLockActiveFrames + scheduledLockDraftFrames).compactMap { $0.dateRange?.end }.min()
+    }
     var canAddScheduledLockFrame: Bool {
         scheduledLockSettings.active.count < ScheduledLockFrame.maximumCount
             && scheduledLockSettings.draft.count < ScheduledLockFrame.maximumCount
     }
     var canConfirmScheduledLockFrame: Bool {
-        scheduledLockEditingFrame?.validationError == nil
+        guard let frame = scheduledLockEditingFrame else { return false }
+        return frame.dateRange != nil || frame.validationError == nil
     }
 
     /// この枠カードに翌日反映待ちの変更があるかどうか（2026-08-07新設）。draft側の同idの枠と
@@ -191,6 +204,7 @@ final class AppLockViewModel: ObservableObject {
             screenTimeService.upsertDraftFrame(frame)
         }
         closeEditSheet()
+        OperationBanner.success("アプリの利用制限を保存しました")
     }
 
     /// モーダルの「削除」タップ時（2026-08-05新設）
@@ -198,6 +212,7 @@ final class AppLockViewModel: ObservableObject {
         guard let frame = editingFrame else { return }
         screenTimeService.deleteDraftFrame(id: frame.id)
         closeEditSheet()
+        OperationBanner.success("利用制限枠の削除を保存しました")
     }
 
     /// モーダルの「キャンセル」タップ時、および確定・削除後のクローズ処理
@@ -214,12 +229,25 @@ final class AppLockViewModel: ObservableObject {
         return draftFrame == activeFrame ? nil : .edited
     }
 
+    func selectScheduledLockRepeat(_ value: ScheduledLockRepeat) {
+        scheduledLockRepeat = value
+    }
+
     func beginAddingScheduledLockFrame() {
-        scheduledLockEditingFrame = .makeNew()
+        guard canAddScheduledLockFrame else { return }
+        scheduledLockService.clearErrors()
+        var frame = ScheduledLockFrame.makeNew()
+        if scheduledLockRepeat == .date {
+            let start = startOfMinute(Date()).addingTimeInterval(120)
+            frame.dateRange = ScheduledLockDateRange(start: start, end: start.addingTimeInterval(1_800))
+        }
+        scheduledLockEditingFrame = frame
         isScheduledLockEditorPresented = true
     }
 
     func beginEditingScheduledLockFrame(_ activeFrame: ScheduledLockFrame) {
+        guard activeFrame.dateRange == nil else { return }
+        scheduledLockService.clearErrors()
         scheduledLockEditingFrame = scheduledLockDraftFrames.first(where: { $0.id == activeFrame.id })
             ?? activeFrame
         isScheduledLockEditorPresented = true
@@ -237,6 +265,14 @@ final class AppLockViewModel: ObservableObject {
         scheduledLockEditingFrame?.endTime = value
     }
 
+    func changeScheduledLockDate(_ date: Date, at endpoint: WritableKeyPath<ScheduledLockDateRange, Date>) {
+        scheduledLockEditingFrame?.dateRange?[keyPath: endpoint] = startOfMinute(date)
+    }
+
+    private func startOfMinute(_ date: Date) -> Date {
+        Date(timeIntervalSince1970: floor(date.timeIntervalSince1970 / 60) * 60)
+    }
+
     func changeScheduledLockWeekdays(_ weekdays: Set<Weekday>) {
         scheduledLockEditingFrame?.activeWeekdays = weekdays
     }
@@ -245,6 +281,7 @@ final class AppLockViewModel: ObservableObject {
         guard canConfirmScheduledLockFrame, let frame = scheduledLockEditingFrame else { return }
         let isNew = !scheduledLockSettings.active.contains(where: { $0.id == frame.id })
             && !scheduledLockSettings.draft.contains(where: { $0.id == frame.id })
+        guard isNew || frame.dateRange == nil else { return }
         if isNew {
             guard await scheduledLockService.add(frame) else { return }
         } else {
@@ -255,6 +292,7 @@ final class AppLockViewModel: ObservableObject {
             }
         }
         closeScheduledLockEditor()
+        OperationBanner.success("時間帯ロックを保存しました")
     }
 
     func deleteScheduledLockEditingFrame() {
@@ -262,9 +300,22 @@ final class AppLockViewModel: ObservableObject {
         do {
             try scheduledLockService.deleteDraft(id: frame.id)
             closeScheduledLockEditor()
+            OperationBanner.success("時間帯ロックの削除を保存しました")
         } catch {
             return
         }
+    }
+
+    func cancelScheduledLockReservation(_ frame: ScheduledLockFrame) {
+        guard scheduledLockService.settings.active.contains(where: { $0.id == frame.id }) else { return }
+        scheduledLockService.cancelReservation(id: frame.id)
+        if !scheduledLockService.settings.active.contains(where: { $0.id == frame.id }) {
+            OperationBanner.success("時間帯ロックの予約を取り消しました")
+        }
+    }
+
+    func reconcileWhenScheduledLockReservationEnds(at end: Date) async {
+        await scheduledLockService.reconcileWhenReservationEnds(at: end)
     }
 
     func closeScheduledLockEditor() {
@@ -274,6 +325,6 @@ final class AppLockViewModel: ObservableObject {
     }
 
     func clearScheduledLockRegistrationError() {
-        scheduledLockService.clearRegistrationError()
+        scheduledLockService.clearErrors()
     }
 }

@@ -5,6 +5,26 @@ import CoreGraphics
 #endif
 
 final class ScheduleReturnMotionTests: XCTestCase {
+    func testHomeRetapUsesOuterScrollBeforeChangingDate() throws {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = try XCTUnwrap(TimeZone(identifier: "Asia/Tokyo"))
+        let today = try XCTUnwrap(calendar.date(from: DateComponents(year: 2026, month: 11, day: 15, hour: 8)))
+        let previous = today.addingTimeInterval(-3 * 86_400)
+        let future = today.addingTimeInterval(2 * 86_400)
+        let destination = ScheduleReturnGeometry.offset(target: CGRect(x: 0, y: 0, width: 390, height: 800),
+            boundsHeight: 400, contentHeight: 800, topInset: 10, bottomInset: 20, centered: false)
+        let below = ScheduleReturnGeometry.hasReachedTop(currentOffset: 20, destinationOffset: destination)
+        let top = ScheduleReturnGeometry.hasReachedTop(currentOffset: -9.5, destinationOffset: destination)
+
+        XCTAssertFalse(below)
+        XCTAssertTrue(top)
+        XCTAssertTrue(ScheduleReturnGeometry.hasReachedTop(currentOffset: -14, destinationOffset: destination))
+        XCTAssertEqual(HomeDayReturnAction(atTop: below, displayedDate: previous, today: today, calendar: calendar), .scrollToTop)
+        XCTAssertEqual(HomeDayReturnAction(atTop: top, displayedDate: previous, today: today, calendar: calendar), .showToday(direction: 1))
+        XCTAssertEqual(HomeDayReturnAction(atTop: top, displayedDate: future, today: today, calendar: calendar), .showToday(direction: -1))
+        XCTAssertEqual(HomeDayReturnAction(atTop: top, displayedDate: today.addingTimeInterval(3600), today: today, calendar: calendar), .none)
+    }
+
     func testHomeSlideUsesActualWidthAndMatchingNewLayoutOnce() throws {
         for direction in [1, -1] {
             var flow = HomeDaySlideFlow()

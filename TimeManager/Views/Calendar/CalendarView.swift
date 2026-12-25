@@ -24,6 +24,8 @@ struct CalendarView: View {
     @Environment(\.scheduleReturnContext) private var returnContext
     /// 日表示見出しの「＋」からのスケジュール新規登録（2026-08-04追加）
     @State private var showScheduleForm = false
+    @State private var savedScheduleSnapshot: SavedScheduleSnapshot?
+    @State private var savedScheduleApply: SavedScheduleApplyViewModel?
     @State private var privateEditor: PrivateEventEditor?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -65,8 +67,9 @@ struct CalendarView: View {
                 monthPages
 
                 DayListView(viewModel: viewModel, onAddTapped: { cancelCalendarReturn(); if allowsScheduleEditing { showScheduleForm = true } },
+                    allowsSaving: allowsScheduleEditing, onSaveTapped: openSavedSchedule, onApplyTapped: openApplySchedule,
                     onPrivateAdd: {
-                        guard privateEditor == nil && !showScheduleForm else { return }
+                        guard privateEditor == nil && !showScheduleForm && savedScheduleSnapshot == nil else { return }
                         cancelCalendarReturn()
                         privateEditor = PrivateEventEditor(date: viewModel.targetDate)
                     },
@@ -92,11 +95,31 @@ struct CalendarView: View {
         .sheet(item: $privateEditor) { editor in
             PrivateEventFormSheet(event: editor.event, occurrence: editor.occurrence, initialDate: editor.date, service: viewModel.firestoreService)
         }
+        .sheet(item: $savedScheduleSnapshot) { snapshot in
+            SaveScheduleSheet(service: viewModel.firestoreService, snapshot: snapshot, onSuccess: OperationBanner.success)
+        }
+        .sheet(item: $savedScheduleApply) { model in
+            ApplySavedScheduleSheet(service: viewModel.firestoreService, model: model, onSuccess: OperationBanner.success)
+        }
         .sheet(isPresented: $showScheduleForm) {
             ScheduleNewDestination(initialDate: viewModel.targetDate, service: viewModel.firestoreService) {
                 showScheduleForm = false
             }
         }
+    }
+
+    private func openSavedSchedule() {
+        let service = viewModel.firestoreService
+        guard let ownerID = service.privateEventOwnerID, privateEditor == nil, !showScheduleForm else { return }
+        cancelCalendarReturn()
+        savedScheduleSnapshot = SavedScheduleSnapshot(ownerID: ownerID, rows: service.savedScheduleRows(on: viewModel.targetDate, calendar: .current), date: viewModel.targetDate)
+    }
+
+    private func openApplySchedule() {
+        let service = viewModel.firestoreService
+        guard let ownerID = service.privateEventOwnerID, privateEditor == nil, !showScheduleForm else { return }
+        cancelCalendarReturn()
+        savedScheduleApply = SavedScheduleApplyViewModel(service: service, ownerID: ownerID, fixedDate: viewModel.targetDate)
     }
 
     private var returnLayoutKey: String { viewModel.targetDate.dateKey + (oldMonthDate == nil ? "-settled" : "-sliding-\(monthWidth)") }
@@ -393,6 +416,11 @@ private struct MonthGridView: View {
                     .padding(.horizontal, 8)
                     .padding(.top, 8)
             }
+            if displays.contains(where: \.hasUnresolvedHoliday) {
+                Text(WeeklyDayCondition.unavailableHolidayMessage)
+                    .font(.footnote).foregroundStyle(Color.appInkMuted)
+                    .padding(.horizontal, 8).padding(.top, 8)
+            }
         }.padding(.vertical, 10).padding(.horizontal, 2).softCard().padding(.horizontal, 2)
     }
 
@@ -587,24 +615,37 @@ private final class CalendarWeekHoldView: UIView, UIGestureRecognizerDelegate {
 private struct DayListView: View {
     @ObservedObject var viewModel: CalendarViewModel
     let onAddTapped: () -> Void
+    let allowsSaving: Bool
+    let onSaveTapped: () -> Void
+    let onApplyTapped: () -> Void
     let onPrivateAdd: () -> Void
     let onPrivateEdit: (PrivateEventOccurrence) -> Void
     var body: some View {
         let service = viewModel.firestoreService
         let date = viewModel.targetDate
+        let privateDisplay = service.privateOccurrenceDisplay(from: date, through: date)
         VStack(alignment: .leading, spacing: 16) {
             Text(viewModel.targetDate.formatted(.dateTime.month().day().weekday(.wide).locale(Locale(identifier: "ja_JP")))).font(.title3.bold())
             if let holiday = JapaneseHolidayProvider.shared.holidayName(on: viewModel.targetDate) { Text(holiday).foregroundStyle(Color.appSeal) }
-            PrivateEventCard(display: service.privateOccurrenceDisplay(from: date, through: date),
+            if privateDisplay.hasUnresolvedHoliday || service.scheduleHolidayStatusUnresolved(on: date) {
+                Text(WeeklyDayCondition.unavailableHolidayMessage)
+                    .font(.footnote).foregroundStyle(Color.appInkMuted)
+            }
+            PrivateEventCard(display: privateDisplay,
                              hasSeries: service.privateEvents.contains { $0.privateRecurrence != nil },
                              series: { service.privateSeriesForEditing() }, onAdd: onPrivateAdd, onEdit: onPrivateEdit)
             VStack(alignment: .leading) {
                 HStack {
                     Label("時間の予定", systemImage: "clock").font(.appFont(.headline, weight: .bold)).foregroundStyle(Color.appInk)
                     Spacer()
+                    if allowsSaving {
+                        SavedScheduleMenu(date: date, save: onSaveTapped, apply: onApplyTapped)
+                            .disabled(service.privateEventOwnerID == nil)
+                    }
                     Button(action: onAddTapped) { Image(systemName: "plus").frame(width: 44, height: 44) }.tint(Color.appLeafText).accessibilityLabel("時間の予定を追加")
                 }
-                ScheduleTimelineView(segments: viewModel.daySegments, category: viewModel.category, editDestination: { occurrence in
+                ScheduleTimelineView(displayDate: date, segments: viewModel.daySegments,
+                                     category: viewModel.category, editDestination: { occurrence in
                     AnyView(ScheduleEditDestination(occurrence: occurrence, service: viewModel.firestoreService))
                 })
             }.padding(16).softCard()

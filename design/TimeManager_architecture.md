@@ -20,10 +20,10 @@
 | 言語 | Swift（Xcode最新安定版に対応するバージョン） | iOSネイティブ開発の標準言語 |
 | 認証 | Sign in with Apple（`AuthenticationServices`）→ Firebase Authentication（`OAuthProvider`経由でリンク） | requirements.md NF-02で確定。個人開発でパスワード管理を持たずに済む |
 | BaaS / DB | Firebase（Cloud Firestore + Authentication） | requirements.mdで確定。無料枠が大きく、iOS SDKがオフラインキャッシュ・自動同期を標準サポートするため個人開発に適する |
-| 依存関係管理 | Swift Package Manager（Xcode標準機能） | CocoaPodsより追加ツール不要でメンテナンスが容易。Firebase公式が新規プロジェクトに推奨する方式 |
+| 依存関係管理 | Swift Package Manager（Firebase iOS SDK `11.9.0`をローカル参照） | Firestoreをソースからビルドし、修正版Abseilを組み込む。9パッケージの固定方法は4.2節を参照 |
 | ローカル通知 | `UserNotifications`フレームワーク（`UNUserNotificationCenter`） | FR-06〜FR-08のリマインド・事前・フォローアップ通知はすべて端末内スケジューリングで完結し、サーバー・FCMは不要 |
 | ロック画面常時表示 | `ActivityKit` + `WidgetKit`（Widget Extension） | FR-13のLive Activity実装に必須。Widget Extensionターゲットの追加が必要 |
-| アプリ利用制限（2026-07-28追加、2026-08-24時間帯ロック設計追加） | Apple標準フレームワーク `FamilyControls`（権限リクエスト・`FamilyActivityPicker`）／`ManagedSettings`（`ManagedSettingsStore`でのシールド適用）／`DeviceActivity`（FR-22の`DeviceActivityEvent`しきい値監視、およびFR-25の`DeviceActivitySchedule`開始・終了監視。既存`DeviceActivityMonitor`拡張を使用） | requirements.md FR-22・FR-25・NF-07で定義。時間帯ロックは1枠1件の毎日反復監視と拡張側の開始曜日判定で、曜日数にかかわらず最大10監視に保つ。2026-08-26の最小実機スパイクでは15分区間、即時追加、重複Store、20監視と復元を確認した。日跨ぎはMonitorコールバックを実測し、目視はユーザー判断で問題なし扱い（未実測）。SPMパッケージではなくXcode SDK同梱のシステムフレームワークである。iOS Simulatorでは動作せず実機確認が必須で、Xcode 15.2とiOS 26.6は公式対応外のため判定は`LIMITED`とする |
+| アプリ利用制限（FR-22・FR-25・NF-07） | Apple標準フレームワーク `FamilyControls`（権限リクエスト・`FamilyActivityPicker`）／`ManagedSettings`（`ManagedSettingsStore`でのシールド適用）／`DeviceActivity`（FR-22の`DeviceActivityEvent`しきい値監視、FR-25の`DeviceActivitySchedule`開始・終了監視。既存`DeviceActivityMonitor`拡張を使用） | 時間帯ロックは曜日繰り返し・日時指定ともに1枠1監視で合計最大10件。Xcode SDK同梱のシステムフレームワークで、監視・シールドは実機で確認する。曜日枠の実機スパイクと日時指定の検証範囲は2.3を参照 |
 | AI連携 | Gemini API（Firebase AI Logic経由） | requirements.md NF-06で確定。FR-12（自然言語スケジュール登録）・FR-16（言い訳フィードバック）・FR-17（弱点分析レポート）・FR-18（誓いカード）で使用。Firebase AI Logicのプロキシ機能を使うことで、Gemini APIキーをアプリ内に埋め込まずに済む |
 | APIキー保護 | Firebase App Check（App Attestプロバイダ） | Gemini APIへのリクエストが正規のアプリインストールからのものであることを検証する。2026年7月からApp Checkの強制適用がFirebase側で標準化されている |
 | 最小対応OSバージョン | iOS 16.2以上（2026-07-30：16.1から引き上げ） | Live Activity（ActivityKit）の`Activity.request`自体はiOS 16.1以降で使えるが、FR-13実装時に`Activity.update(_:)`・`Activity.end(_:dismissalPolicy:)`が実機Xcodeのコンパイルエラーで**iOS 16.2以降限定**と判明したため、これが実質的な最小バージョンを決定する（Firebase iOS SDKの要求はiOS 15以上、Sign in with Appleはより古いバージョンから対応しており、いずれもボトルネックにならない） |
@@ -86,7 +86,7 @@ TimeManagerはサーバーを持たず、iOSアプリからFirebaseへ直接ア�
 | 自分への誓いカード（FR-18） | `PledgeService.generatePledge(motivationText:)` → `GeminiClient` → 結果を`FirestoreService`で`schedules`ドキュメントに保存 | Firebase App Check + Firestoreセキュリティルール |
 | 通知再スケジューリング（FR-19共通ルール#7） | `NotificationService.rescheduleNotifications(for:)`（FR-03/FR-04保存後、およびアプリのフォアグラウンド復帰時に呼び出す） | 端末内処理 |
 | アプリ利用制限（FR-22。2026-07-28追加。2026-08-05：複数「枠」対応） | `ScreenTimeService.requestAuthorizationIfNeeded()` → `AuthorizationCenter.requestAuthorization(for: .individual)`。`ScreenTimeService.recalculateAndReschedule()` → 枠（`AppLockFrame`）ごとに`DeviceActivityCenter.startMonitoring(_:during:events:)`（アプリのフォアグラウンド復帰時に呼び出す。下記2.1参照） | Family Controls entitlement（Development） |
-| 時間帯アプリロック（FR-25。2026-08-26スパイク反映・製品実装前） | `ScheduledLockService.reconcileOnForeground()` → `ScheduledLockSettings`のdraft→active昇格、タイムゾーン・監視差分・現在状態の照合、`DeviceActivityCenter.startMonitoring(_:during:events: [:])`。`TimeManagerScreenTimeMonitor.intervalDidStart(for:)`で開始曜日を判定してシールドし、`intervalDidEnd(for:)`で該当Storeだけを解除する | Family Controls entitlement（Development） |
+| 時間帯アプリロック（FR-25） | `ScheduledLockService`が同じApp Group設定を使い、曜日枠のdraft→active昇格と日時指定の登録・取消・終了済み照合を扱う。既存の`TimeManagerScreenTimeMonitor`が枠ごとのStoreを適用・解除する（2.3参照） | Family Controls entitlement（Development） |
 
 ### 2.1 Screen Time連携の処理フロー（FR-22。2026-07-28追加。2026-08-05：複数「枠」対応で全面改訂）
 
@@ -169,6 +169,10 @@ Firebase非依存（`TimeManagerWidget`と同じ制約）のためFirestoreへ�
 > 手段はない（既知の制約として受け入れる）。
 
 ### 2.3 時間帯指定ロックの処理フロー（FR-25。2026-08-24追加、2026-08-26スパイク反映。製品実装前）
+
+**2026-11-15承認仕様（日時指定）**　以下の毎日反復、開始曜日判定、翌日昇格は曜日繰り返しに適用する。日時指定には本段落を優先し、同じApp GroupとMonitor拡張で指定した`Date`区間を扱う。UTCの年月日・時分秒を使った`repeats: false`の1枠1監視とし、未来区間を`nextInterval`で照合する。現在状態は保存した`Date`区間で判定し、監視が欠落して解除を保証できない場合はシールドを追加しない。取消は即時、終了済みは照合で整理し、停止・解除の対象を当該枠に限定する。空の`stopMonitoring`は全監視を止めるため呼ばない。FR-22との分離と合計20監視の上限は維持する。
+
+Mac Catalystでは将来の日またぎ区間を計算でき、進行中の年月日付き区間で`nextInterval`が`nil`になることを実測した。iPhoneでの日時指定の監視登録・適用・解除は未確認。 [Appleの `nextInterval` 仕様](https://developer.apple.com/documentation/deviceactivity/deviceactivityschedule/nextinterval)・[Appleの `stopMonitoring` 仕様](https://developer.apple.com/documentation/deviceactivity/deviceactivitycenter/stopmonitoring(_:))
 
 FR-25はFR-22の利用上限枠とデータ、監視名、名前付きStoreを共有しない。`ScheduledLockSettings`を
 App Groupの`scheduledLockSettings`キーへ保存し、既存`ScreenTimeSettings`を変更しない。
@@ -413,6 +417,10 @@ TimeManager-worktree/                       # プロジェクトルート
 │   ├── TimeManagerActivityReport.entitlements  # Family Controls・App Groupsエンティトルメント
 │   └── Info.plist                          # NSExtensionPointIdentifier: com.apple.deviceactivityui.report-extension
 │                                              #   （2026-07-30訂正。deviceactivity.ではなくdeviceactivityui.が正しい）
+├── Tools/
+│   ├── prepare_firebase.py                   # 固定したFirebaseソース依存の生成・照合
+│   └── firebase-source-lock.json              # 取得元とSHA-256、生成内容の固定情報
+├── LocalPackages/                            # 生成した9パッケージ（Git管理対象外）
 ├── firestore.rules                          # Firestoreセキュリティルール（NF-02。Firebase CLIでデプロイ）
 ├── .gitignore
 └── README.md                                # デプロイ前（Phase 8）にreadme-writerスキルで作成予定。現時点では未作成
@@ -443,6 +451,7 @@ TimeManager-worktree/                       # プロジェクトルート
 | `TimeManagerScreenTimeMonitor/DeviceActivityMonitorExtension.swift`（2026-07-28追加、FR-25拡張予定） | `DeviceActivityMonitor`のサブクラス。FR-22では`eventDidReachThreshold`で利用上限シールドを適用する。FR-25では`intervalDidStart`で開始日曜日が対象の時間帯枠だけをシールドし、`intervalDidEnd`で同じ`scheduledLockFrame_<UUID>` Storeだけを解除する。Firebase非依存であり、App Groupの設定だけを読む |
 | `TimeManagerActivityReport/RemainingScreenTimeReport.swift`（2026-07-29追加） | `DeviceActivityReportScene`準拠。`makeConfiguration(representing:)`でApp Groupから`ScreenTimeSettings.todayAllowanceMinutes`を読み込み、渡された`DeviceActivityResults`から本日の対象アプリ・カテゴリの実使用時間を集計、`残り時間 = max(0, todayAllowanceMinutes − 実使用時間)`を算出して円形ゲージのSwiftUI Viewとして返す。計算結果の数値はこのプロセスの外へは一切持ち出さない（Firebase非依存。2.2節参照） |
 | `Models/*.swift` | 各Firestoreコレクションのドキュメント構造をCodableで表現する。`Record.swift`は`delayMinutes`算出の共通関数を持つ。`ScreenTimeSettings.swift`はFR-22専用、`ScheduledLockSettings.swift`はFR-25専用のApp Group共有UserDefaults値型であり、両者は保存キー・モデル・監視名前空間を共有しない |
+| `Tools/prepare_firebase.py`・`Tools/firebase-source-lock.json` | 固定した公開アーカイブを照合し、通常版が参照する9パッケージを`LocalPackages/`に生成・照合する |
 | `firestore.rules` | `users/{uid}`配下の全ドキュメントについて、リクエスト元の`uid`と一致する場合のみ読み書きを許可するルールを定義する（NF-02） |
 
 ---
@@ -473,19 +482,18 @@ TimeManager-worktree/                       # プロジェクトルート
 
 ### 4.2 Firebaseパッケージ（Swift Package Manager）
 
-```
-リポジトリURL：https://github.com/firebase/firebase-ios-sdk
-Dependency Rule：Exact Version、11.9.0固定
-追加するプロダクト（現時点）：
-- FirebaseCore（`FirebaseApp.configure()`をアプリ起動時（`TimeManagerApp.init()`）に呼び出すために必要）
-- FirebaseAuth
-- FirebaseFirestore（Codableサポートを含む。FirebaseFirestoreSwiftは統合済みのため追加不要）
-```
+通常版の `project.yml` は `LocalPackages/firebase-ios-sdk` をSwift Package Managerのローカルパッケージとして参照する。Firebase iOS SDK `11.9.0` のFirestoreをソースからビルドする。Abseilは上流の修正版 `20240722.2` のソースとSwiftPM用の互換ヘッダーを組み合わせる。gRPC iOS `1.69.0`、BoringSSL SwiftPM `0.32.1` なども固定する。Firestoreのソース切り替えは `LocalPackages/` の生成時に `Package.swift` へ反映する。[Firebase 11.9.0のパッケージ定義](https://github.com/firebase/firebase-ios-sdk/blob/11.9.0/Package.swift#L1320-L1412)・[Abseil 20240722.2](https://github.com/abseil/abseil-cpp/releases/tag/20240722.2)
 
-> ⚠️ **バージョンは`11.9.0`に完全固定する（範囲指定ではなくExact Version）。** 理由は2つあり、いずれも実ビルドで確認済み：
-> 1. firebase-ios-sdk 12.0.0以降は`swift-tools-version:6.0`以降を要求し、このプロジェクトの開発環境（Xcode 15.2／macOS 13.7.8）のSwift 5.9ツールチェーンでは解決できない（Xcode 16以降が必要だがmacOS 14.5以降必須のため今は導入不可）。
-> 2. **`FirebaseFirestore`は常に`FirebaseSharedSwift`（third_party/FirebaseDataEncoder.swift）に依存しており**、11.10.0以降は同ファイルがSwift 5.10限定構文`nonisolated(unsafe)`を使用するためXcode 15.2ではビルド不可。11.9.0以前は同構文を含まないため唯一ビルドできる。したがって「Up to Next Major Version」等の範囲指定では常に最新の11.x（＝ビルド不可なバージョン）が解決されてしまうため、Exact Versionでの固定が必須。
->
+Firestoreが接続先の確認に使うルート証明書の一覧だけは、公式の修正版 `12.19.3` のファイルに差し替える。`11.9.0` の一覧は、2026年10月に鍵の漏えいが公表されたeMudhraの中間認証局につながるためである。`12.19.3` に残る `emSign Root CA - G1` も除き、98件とする。SDK全体の更新はXcode 15.2ではできない。ビルドしたアプリは `.codex/eval/check_root_certificates.py` で検査し、除いた証明書が残っていれば不合格にする。[Firebaseの公式案内](https://firebase.google.com/support/guides/compromised-emudhra-intermediate-ca)
+
+`Tools/firebase-source-lock.json` は公開アーカイブ11件のコミット、サイズ、SHA-256と、生成する9パッケージの `Package.swift` およびディレクトリ全体のSHA-256、証明書一覧の件数と除く証明書を固定する。`Tools/prepare_firebase.py` は照合に合格したパッケージを `LocalPackages/` に配置し、生成済みの内容も照合できる。照合に失敗したら停止し、旧バイナリ版への自動復帰は行わない。旧 `Package.resolved` は新しい依存の固定に使わない。コマンドは [セットアップガイドの4節](TimeManager_setup.md#4-ローカル開発動作確認手順) を参照。
+
+アプリ本体がリンクするプロダクトは `FirebaseCore`（`TimeManagerApp.init()` の `FirebaseApp.configure()` で使用）、`FirebaseAuth`、`FirebaseFirestore`（Codableサポートを含む）。Widget・利用制限監視・利用状況レポートの各拡張はFirebaseに依存しない。
+
+`11.9.0` の採用根拠は旧構成での実ビルド結果にある。このプロジェクトのXcode 15.2（Swift 5.9）では、`FirebaseSharedSwift` が `nonisolated(unsafe)` を使う11.10.0以降の構成と、`swift-tools-version:6.0` を要求する12.0.0の構成でビルドできなかった。
+
+2026-12-23の隔離試験では最終構成で300件が合格し、iPhone向け未署名Releaseも本体・3拡張のビルドに成功した。Swiftのデバッグ情報を省いた初回構成は不合格で、原因は未特定。通常版の署名・実機動作・本番接続は未確認（`DerivedData/FR28Abseil-1222/Product/result23-ja.md`）。
+
 > ⚠️ **`FirebaseAI`・`FirebaseAppCheck`は現時点では追加しない（FR-12/FR-16/FR-17/FR-18は保留中）。** `FirebaseAI`は`FirebaseSharedSwift`に依存しており同じ理由でビルドできない。加えて`FirebaseAI`はGemini Developer API無料枠に対応した11.13.0以降でしか提供されず、11.9.0（本プロジェクトの固定バージョン）にはそもそも存在しない。またユーザーが保有するGemini API課金アカウントはGoogle AI Studio発行のGemini Developer API用であり、このMacでビルド可能な旧SDK（`FirebaseVertexAI`、Vertex AI Gemini API専用）では利用できないことも確認済み。Gemini関連4機能（FR-12/16/17/18）は、①macOS/Xcodeアップデート、②Vertex AI用GCPプロジェクトの新規セットアップ、のいずれかの環境整備が完了してから再開する（ユーザー承認済み。2026-07-21）。詳細はprogress.mdの決定事項を参照。
 
 ### 4.3 取得場所テーブル
@@ -601,3 +609,14 @@ ScheduleTiming.interval：実開始／実終了、終了＜開始は翌日、同
 - 既存`Views/Components/RunningRecordDockView.swift`が、背景・枠を含むカード全体の左右移動、指追従、弱いドラッグの戻り、1件への吸着、端の非ループを担う。左で旧カードが左・次が右から入り、右は逆。秒数更新でページ送り部分のView識別やドラッグ・フォーカス・スクロールを失わない。通常72pt、文字拡大時の可変高、メニュー上8pt、操作44×44pt以上を維持する。
 - 共有`HomeViewModel`が既存どおりRecord・元日付キー・`selectedID`と選択規則を管理し、Viewは既存initializerとcallbackで接続する。非選択カードの操作・読み上げ除外、タップとドラッグの分離、左右キー・VoiceOver・動きを減らす設定を描画側で扱う。新しい記録store・汎用ページ送り基盤・依存・権限を追加せず、既存guard・保存・通知・OS副作用は変えない。
 - 実装方式はiOS 16.2下限の実SDKと標準ページ送りの適合を確認して最小選択する。製品と既存隔離fixtureの共通View呼出元を維持し、必要な署名build・本番非接続の実機確認へ進む。Webの24群・先行16表示条件・IAB左右／7操作PASSと、最終keyboard guard補正後のIAB再確認LIMITEDを区別する。UI承認は最終ブラウザ再実測やSwiftUI・物理タッチ・OS検証のPASSではない（詳細設計10-7）。
+
+## 8. FR-27・FR-28 保存スケジュールと繰り返しの責務（2026-12-06承認同期）
+
+基本設計第9節に加え、第10節と承認済みの `ui-preview/saved-schedule-apply` を優先する。ホーム・カレンダーの日別では「保存・適用 ⌄」から保存または表示日への適用を開く。設定では指定日と毎週を選べる。`SavedScheduleApplyViewModel` が編集用コピーと確認状態を持ち、`SavedSchedulePlanner` が適用方法と対象回を判定する。`FirestoreService` が指定日分を単発予定、毎週分を曜日別の行として保存し、既存予定のうち上書き対象の回だけを除外する。保存・適用の結果は共通バナーで知らせる。
+
+- **保存と適用**　利用者の `savedSchedules` に保存元、`appliedScheduleRows` に保存元・行・曜日で識別する有効期間を保存する。適用は `savedScheduleOperations` の操作結果および `scheduleWriteState/current` のリビジョンと一緒にトランザクションで確定する。履歴は同じ予定・元開始日で参照し、手動予定と別保存元は独立に扱う。
+- **手動予定への切替**　ホームから適用済み行の曜日集合・繰り返し種別を変更すると、`FirestoreService` が対象行の有効期間の終了・新規 `schedules` 文書の作成・リビジョンの増分を同時に確定する。旧IDは履歴用に維持し、新規文書には保存元をひも付けない。
+- **発生回と配信先**　同梱CSVを読む `JapaneseHolidayProvider` と共通の曜日判定を時間・私用予定で共有する。Home／Calendarとウィジェット、Live Activity、通知は同じ時間予定の発生回を利用する。私用の「今回だけ」の移動、同日・日またぎの計測、既存の記録と例外の参照は各元開始日のキーで扱う。
+- **認可と運用**　新規の4パスは既存のUID分離に合わせて個別に認可し、保存元・操作結果は作成後の更新を認めない。既存Firestore文書は任意キーの追加で読み続ける。隔離Firestoreでのルール・原子性、端末での通知と拡張の確認は詳細設計12-4に従う。新規パスを使う製品の公開前にルール反映が必要。
+
+データ型、競合時の処理、例外および画面への接続は [詳細設計第12節](TimeManager_detailed_design.md#12-fr-27fr-28-保存スケジュールと曜日条件2026-12-06承認同期) に定める。

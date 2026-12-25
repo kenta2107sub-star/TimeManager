@@ -16,6 +16,7 @@
 		10210159F08ECC5695706532 /* EventColorPicker.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6E5EB41A3637ECDE7F29ADDB /* EventColorPicker.swift */; };
 		11B1DC97F05DC14500B3A847 /* FirebaseAuthService.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1C6E7730489014ACD7A8B943 /* FirebaseAuthService.swift */; };
 		139727D24394D38BABF2592B /* RangeTimelineViewModelTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5948886DE8CC41B0AC460AB2 /* RangeTimelineViewModelTests.swift */; };
+		15527483DC4CEA028ABE626D /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = FA5E2BD86536DA1BE10053E9 /* PrivacyInfo.xcprivacy */; };
 		1617D59ECABEF5C22FD73143 /* PrivateEventCard.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4F04A07159E9BD778AD74684 /* PrivateEventCard.swift */; };
 		16BD592B50D410488FC26E82 /* garden_daisy.usdz in Resources */ = {isa = PBXBuildFile; fileRef = DC348E815A8C52AE05666DD2 /* garden_daisy.usdz */; };
 		186D3F3B030E6F5373C2C9D7 /* ScreenTimeSettings.swift in Sources */ = {isa = PBXBuildFile; fileRef = AC2B829CD1CA452A95EB4524 /* ScreenTimeSettings.swift */; };
@@ -24,8 +25,10 @@
 		1C7C82F19437BABBCCB5173F /* ExcuseRecordView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1FB0954C144474E23CEF2667 /* ExcuseRecordView.swift */; };
 		1D30727502C7D1BED6567411 /* View+DesignSystem.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1E50087FDB1422D6C69C0251 /* View+DesignSystem.swift */; };
 		1DDC8D79BD735D09111C6DEC /* FirestoreServiceScheduleMatchingTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 87EED73D4D7BD7756D05E87D /* FirestoreServiceScheduleMatchingTests.swift */; };
+		1E51EA9BBB5BB37390780DFD /* ScheduleNotificationTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 98E1AAA99124586428A2FAE9 /* ScheduleNotificationTests.swift */; };
 		20E134DA4EF0AD06AD5BFC87 /* ScreenTimeSettings.swift in Sources */ = {isa = PBXBuildFile; fileRef = AC2B829CD1CA452A95EB4524 /* ScreenTimeSettings.swift */; };
 		221940C02657259180D43BD1 /* RangeTimelineTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3CA95646029980D4A152EF37 /* RangeTimelineTests.swift */; };
+		22522ED373B04D0CFF101B1A /* WeeklyDayCondition.swift in Sources */ = {isa = PBXBuildFile; fileRef = B4B68D15575FD6C0630CE101 /* WeeklyDayCondition.swift */; };
 		2257AB57675249D9F59558AD /* ExcuseViewModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = D897EE99E6E50DCB8C6BD547 /* ExcuseViewModel.swift */; };
 		2391C5A0D1EFE08D7774E290 /* WidgetDataBridge.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3E666E73887059EB6D1ED4A5 /* WidgetDataBridge.swift */; };
 		2546AEFE8475EAE387C4C1BE /* ScheduleFormViewModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9E13A4B5910E8656C655B11E /* ScheduleFormViewModel.swift */; };
@@ -36,16 +39,20 @@
 		34DDD099A33C0DF51BA87EFC /* CalendarView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8E7F4E4FC61E95E76A010CEC /* CalendarView.swift */; };
 		35DFF5B47F5AC4975ECEB23A /* Weekday.swift in Sources */ = {isa = PBXBuildFile; fileRef = D9CD1FD59E45269B6FAE79E1 /* Weekday.swift */; };
 		35E24C6FBFF1C16FF32D091D /* PledgeService.swift in Sources */ = {isa = PBXBuildFile; fileRef = DA2A8129DBF104250988843F /* PledgeService.swift */; };
+		36C01F295C42192B2E4AFD30 /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = D0817CF6DA666700935A1522 /* PrivacyInfo.xcprivacy */; };
 		4004239955320CC994CF8A54 /* WidgetRecordIntents.swift in Sources */ = {isa = PBXBuildFile; fileRef = B6BD9F1D93871972E85B0A73 /* WidgetRecordIntents.swift */; };
 		44CEDAFF2EBB3B6426CB408D /* Record.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0A52E656BA60B1EB570B1CBC /* Record.swift */; };
 		485203F2E9A7E655625B05A3 /* LoginView.swift in Sources */ = {isa = PBXBuildFile; fileRef = AF74E6BB40EA28C1255577E5 /* LoginView.swift */; };
+		49BEE0D5486AE9EA6CC579D9 /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = 1EF3E9A9E80CA7A5F30DA70C /* PrivacyInfo.xcprivacy */; };
 		4B6F54BFC06E24DE072D3E55 /* LiveActivityRecordIntents.swift in Sources */ = {isa = PBXBuildFile; fileRef = 81FAF16D2B18B9DBB57CD4E8 /* LiveActivityRecordIntents.swift */; };
 		4BC0E11BF72297333702E7C5 /* JapaneseHolidayProvider.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9913B5949071A2E598D275E4 /* JapaneseHolidayProvider.swift */; };
 		4C8EBD792EBB2818DA918942 /* FirebaseFirestore in Frameworks */ = {isa = PBXBuildFile; productRef = 3A9A3E918DE4193F9564E9CC /* FirebaseFirestore */; };
 		4D61C1072CA241DB29D0E9CA /* GardenViewModelTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 801280F77A0BF64EA6EC771E /* GardenViewModelTests.swift */; };
+		4DEE233B8B78B4B0F27E26CC /* SavedScheduleMenu.swift in Sources */ = {isa = PBXBuildFile; fileRef = FE2C29CDB64EA66D9F4A8066 /* SavedScheduleMenu.swift */; };
 		4F1E61399D8C088110995ACA /* Category.swift in Sources */ = {isa = PBXBuildFile; fileRef = FE68E480FB44FB7AC26A13CA /* Category.swift */; };
 		51DAC2A5A2B129C733EE8D3C /* GoogleService-Info.plist in Resources */ = {isa = PBXBuildFile; fileRef = A6C2B6104E4E5B6E020492AF /* GoogleService-Info.plist */; };
 		529EDFD24CE1C3248AEA5942 /* DesignTokens.swift in Sources */ = {isa = PBXBuildFile; fileRef = B16D0FD8C97A9F010C404EB6 /* DesignTokens.swift */; };
+		5356C98E00D18C784EE21196 /* OperationResultBanner.swift in Sources */ = {isa = PBXBuildFile; fileRef = 04D06535EFFD62F07D4AA3AB /* OperationResultBanner.swift */; };
 		54683FBFE36CF1AC9BAEBC40 /* SettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2E047B0A955A4B445776461 /* SettingsView.swift */; };
 		55CEE7A8A1A7113FD079A497 /* AuthViewModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6E7232A7CBC8F1FD28A98EF5 /* AuthViewModel.swift */; };
 		579B4E39A7744AC016CB2C80 /* CategoryViewModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = C07A2D54CED820AC28D0A1A3 /* CategoryViewModel.swift */; };
@@ -66,10 +73,12 @@
 		740C440516090E720D1769EA /* ScheduledLockSettingsTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 83053F96156DBEEA6649AC24 /* ScheduledLockSettingsTests.swift */; };
 		7465C17F816460084061FF56 /* TodayScheduleWidget.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5992B4DF776ADD4F47816B70 /* TodayScheduleWidget.swift */; };
 		75B5CD380BB311AA56855058 /* PrivateEventFormViewModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 045646A74D0382C83113DA10 /* PrivateEventFormViewModel.swift */; };
+		77DA7142ACDC090FE091A98B /* SavedSchedulePlan.swift in Sources */ = {isa = PBXBuildFile; fileRef = 66B1AE367652775DE61A5539 /* SavedSchedulePlan.swift */; };
 		78A93C28E60622C399E93EC2 /* Color+Hex.swift in Sources */ = {isa = PBXBuildFile; fileRef = B733505922C68D493A5D04A4 /* Color+Hex.swift */; };
 		7FDC5C9D604CEC65C64FF78E /* AIFeedbackService.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1D1AD03B560DC3972EC79B62 /* AIFeedbackService.swift */; };
 		81120C41496E93E633169104 /* OnboardingView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 412EA62759558199002CEB16 /* OnboardingView.swift */; };
 		819435BFAEC028F5FA87830C /* ScheduleReturnMotion.swift in Sources */ = {isa = PBXBuildFile; fileRef = 83FA4A115EDD950DACE735E1 /* ScheduleReturnMotion.swift */; };
+		837F7A08FFDF74761335C892 /* SavedScheduleOccurrenceTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = ED92680A7C3685C6E18859B4 /* SavedScheduleOccurrenceTests.swift */; };
 		84B8E740EAAEEDF8BBC22107 /* AppLogger.swift in Sources */ = {isa = PBXBuildFile; fileRef = A31E0EFDF7BB2AC46660788E /* AppLogger.swift */; };
 		8B75E8C34077A71586B3E3BC /* Weekday.swift in Sources */ = {isa = PBXBuildFile; fileRef = D9CD1FD59E45269B6FAE79E1 /* Weekday.swift */; };
 		8E5ECCACBB278E5B7B42A8F1 /* Weekday.swift in Sources */ = {isa = PBXBuildFile; fileRef = D9CD1FD59E45269B6FAE79E1 /* Weekday.swift */; };
@@ -78,6 +87,7 @@
 		989716D4F58E30692992DBEC /* ScheduleTiming.swift in Sources */ = {isa = PBXBuildFile; fileRef = D21841C473BF8F0320C45408 /* ScheduleTiming.swift */; };
 		9B944A004E7676DD7C012B08 /* EventColorPickerTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 24B9164F0DAA979535A9F4C8 /* EventColorPickerTests.swift */; };
 		9BEC4AE8D0AE4D0312EEE9B0 /* CompactStopwatchTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7CD1A5EF8B8BF2EBA4501090 /* CompactStopwatchTests.swift */; };
+		A234F9516A05255249FE6625 /* SavedScheduleRegressionTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F486B22B39F46888EC078483 /* SavedScheduleRegressionTests.swift */; };
 		A55A0BE25E6DF7577DA29807 /* AppLockView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 000CED1C99ADB0C3C4B08CD9 /* AppLockView.swift */; };
 		A5A8D9BDCBFF5BDAB8AC4E10 /* ScheduleInteractionGateTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 66EC8F9C58E121183E6A23A8 /* ScheduleInteractionGateTests.swift */; };
 		A6EBA3309E36787DEDB7F64D /* ScreenTimeService.swift in Sources */ = {isa = PBXBuildFile; fileRef = C46E3306DFFA3E88676FCEE3 /* ScreenTimeService.swift */; };
@@ -89,10 +99,12 @@
 		B115442E3A583F0D0DA2767B /* InkComponents.swift in Sources */ = {isa = PBXBuildFile; fileRef = 59F2370FD7984DEEDF3A0860 /* InkComponents.swift */; };
 		B2064EC00F0B5164CF35FA28 /* CategoryManagementView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 541AE1C0490DEE1B8A3760A3 /* CategoryManagementView.swift */; };
 		B3325C146FA7465CA970C2FC /* LiveActivityRecordIntents.swift in Sources */ = {isa = PBXBuildFile; fileRef = 81FAF16D2B18B9DBB57CD4E8 /* LiveActivityRecordIntents.swift */; };
+		B36FC73F6950B3808488369D /* ScheduleFormOperationTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 18BE54CD1EF004393F893551 /* ScheduleFormOperationTests.swift */; };
 		B40F6FBDD635F3A3B82DC4EF /* RunningRecordDockView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A8911B840A08AB1A50B83AA /* RunningRecordDockView.swift */; };
 		B49152B489AB18E5F5F477A5 /* IllustrationBloomOverlay.swift in Sources */ = {isa = PBXBuildFile; fileRef = 688B59F62B0C2EC767867700 /* IllustrationBloomOverlay.swift */; };
 		B57B4907FF0BE9A8CD644124 /* GeminiClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = F4F29F6DFB8386F8B18D619D /* GeminiClient.swift */; };
 		B588CEDBAA951834D0C86CE8 /* MainTabView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 39546DD9B8A6D346F76C8825 /* MainTabView.swift */; };
+		B62A54A3BA1376C5517CBBBB /* SavedScheduleApplyViewModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7D14F0BB41A34EC262014090 /* SavedScheduleApplyViewModel.swift */; };
 		B7633D7DF37EACFD7E10E826 /* WidgetScheduleEntry.swift in Sources */ = {isa = PBXBuildFile; fileRef = EFF3C8A6CDE9F8A5F6F1CA99 /* WidgetScheduleEntry.swift */; };
 		B8CF5083516008EF6A02126F /* Record.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0A52E656BA60B1EB570B1CBC /* Record.swift */; };
 		BAA2DF9294202B53AF5E9AC7 /* MockData.swift in Sources */ = {isa = PBXBuildFile; fileRef = 440982D8BB47510361F202B4 /* MockData.swift */; };
@@ -104,6 +116,8 @@
 		BFA5B367F5C188F6FC662A10 /* ScheduleTimelineView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 89EDDB6D09CBFAA29D6F65DF /* ScheduleTimelineView.swift */; };
 		C0670920F64DC2668AF4FBAD /* RunningRecordState.swift in Sources */ = {isa = PBXBuildFile; fileRef = DE2E224A2A69AC19C71B851D /* RunningRecordState.swift */; };
 		C1B9EA21AA229088C2BE2EB1 /* DateTimeManagerExtensionTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 286661F94C5CFA66FEE27004 /* DateTimeManagerExtensionTests.swift */; };
+		C2D36B16A6E5032892B38EF3 /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = B84113D8EDFA23DC04621B6A /* PrivacyInfo.xcprivacy */; };
+		C46F2E0CA3DB4E338681ADF6 /* WidgetRecordSyncTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 88E3878077A7A85813106FC9 /* WidgetRecordSyncTests.swift */; };
 		C5E730DF4A43170EF297D7A4 /* HomeViewModelTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = BC80B02CB22A2BB507865D3A /* HomeViewModelTests.swift */; };
 		C98DD5400505CBE3666A1362 /* FirestoreService.swift in Sources */ = {isa = PBXBuildFile; fileRef = 982123BCD78C424A6B965090 /* FirestoreService.swift */; };
 		CA324B3550D9F20C10353DC5 /* HomeViewModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8B5C8571E949784547C6D883 /* HomeViewModel.swift */; };
@@ -112,6 +126,7 @@
 		D17A71BA85FA6F34B983B2D6 /* ScheduleTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A7CD131729A658FD5C076DE6 /* ScheduleTests.swift */; };
 		D461F857FA8589C94A2DD1C6 /* WidgetScheduleEntry.swift in Sources */ = {isa = PBXBuildFile; fileRef = EFF3C8A6CDE9F8A5F6F1CA99 /* WidgetScheduleEntry.swift */; };
 		D4B36D500C549CDBF0BBA8BB /* GardenView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 17C627558740421D34D960F9 /* GardenView.swift */; };
+		D56A6082E6DC70A2C736CF2D /* SavedScheduleForms.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2B930A3238B86F38C3121CD5 /* SavedScheduleForms.swift */; };
 		D5AFCB04EE9924FAD987511C /* ScheduleException.swift in Sources */ = {isa = PBXBuildFile; fileRef = D27F2A5A205C40815D1BF71E /* ScheduleException.swift */; };
 		D959B1BC261D3E7317BEDAAC /* InkComponents.swift in Sources */ = {isa = PBXBuildFile; fileRef = 59F2370FD7984DEEDF3A0860 /* InkComponents.swift */; };
 		DA8D0EE70062F7421B756409 /* FirebaseCore in Frameworks */ = {isa = PBXBuildFile; productRef = B8B03EA4C7ED2E9810B53071 /* FirebaseCore */; };
@@ -139,6 +154,7 @@
 		F69EB88BCD047710E640E912 /* WidgetRecordSyncService.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5766381B78CFF3D5F32AD21D /* WidgetRecordSyncService.swift */; };
 		F7469F9251A28C5733E88BF7 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 2E61F0F4DD4CEB590639ED6B /* Assets.xcassets */; };
 		F87E4387C6A082911BB2785A /* HomeView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1A3E155C42C566C8414BD670 /* HomeView.swift */; };
+		F8BC904D5CBE535D0DBEFAEE /* WeeklyDayCondition.swift in Sources */ = {isa = PBXBuildFile; fileRef = B4B68D15575FD6C0630CE101 /* WeeklyDayCondition.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -191,15 +207,18 @@
 /* Begin PBXFileReference section */
 		000CED1C99ADB0C3C4B08CD9 /* AppLockView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppLockView.swift; sourceTree = "<group>"; };
 		045646A74D0382C83113DA10 /* PrivateEventFormViewModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PrivateEventFormViewModel.swift; sourceTree = "<group>"; };
+		04D06535EFFD62F07D4AA3AB /* OperationResultBanner.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OperationResultBanner.swift; sourceTree = "<group>"; };
 		04D7180E6B8E9EC88A37529E /* ScheduledLockSettings.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScheduledLockSettings.swift; sourceTree = "<group>"; };
 		0A52E656BA60B1EB570B1CBC /* Record.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Record.swift; sourceTree = "<group>"; };
 		0BC4991CFA02170F8B4F02B7 /* LiveActivityService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LiveActivityService.swift; sourceTree = "<group>"; };
 		17C627558740421D34D960F9 /* GardenView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GardenView.swift; sourceTree = "<group>"; };
+		18BE54CD1EF004393F893551 /* ScheduleFormOperationTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScheduleFormOperationTests.swift; sourceTree = "<group>"; };
 		18EC0104AB661B277F00C32F /* CalendarViewModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CalendarViewModel.swift; sourceTree = "<group>"; };
 		1A3E155C42C566C8414BD670 /* HomeView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HomeView.swift; sourceTree = "<group>"; };
 		1C6E7730489014ACD7A8B943 /* FirebaseAuthService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FirebaseAuthService.swift; sourceTree = "<group>"; };
 		1D1AD03B560DC3972EC79B62 /* AIFeedbackService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AIFeedbackService.swift; sourceTree = "<group>"; };
 		1E50087FDB1422D6C69C0251 /* View+DesignSystem.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "View+DesignSystem.swift"; sourceTree = "<group>"; };
+		1EF3E9A9E80CA7A5F30DA70C /* PrivacyInfo.xcprivacy */ = {isa = PBXFileReference; path = PrivacyInfo.xcprivacy; sourceTree = "<group>"; };
 		1FB0954C144474E23CEF2667 /* ExcuseRecordView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ExcuseRecordView.swift; sourceTree = "<group>"; };
 		205943357DB631B831B33F7B /* TimeManagerApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TimeManagerApp.swift; sourceTree = "<group>"; };
 		205B3BC2F9035F8D3F1492EE /* PrivateEventWeekLayout.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PrivateEventWeekLayout.swift; sourceTree = "<group>"; };
@@ -208,6 +227,7 @@
 		24B9164F0DAA979535A9F4C8 /* EventColorPickerTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EventColorPickerTests.swift; sourceTree = "<group>"; };
 		268E6C9D41C45D62C29E6FA3 /* GardenViewModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GardenViewModel.swift; sourceTree = "<group>"; };
 		286661F94C5CFA66FEE27004 /* DateTimeManagerExtensionTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DateTimeManagerExtensionTests.swift; sourceTree = "<group>"; };
+		2B930A3238B86F38C3121CD5 /* SavedScheduleForms.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SavedScheduleForms.swift; sourceTree = "<group>"; };
 		2BDF563BFE257826CCBD1104 /* RootView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RootView.swift; sourceTree = "<group>"; };
 		2DF4D15223D96ED6BC5CCDD1 /* PrivateEventTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PrivateEventTests.swift; sourceTree = "<group>"; };
 		2E61F0F4DD4CEB590639ED6B /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
@@ -239,13 +259,16 @@
 		5EB5D79B7ACA8CDC415F3C34 /* ScheduleReturnMotionTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScheduleReturnMotionTests.swift; sourceTree = "<group>"; };
 		61890F1D87D6976F2A128E85 /* PrivateCalendarDemoRoot.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PrivateCalendarDemoRoot.swift; sourceTree = "<group>"; };
 		655F1019553881E54907403A /* SchedulePageNavigation.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SchedulePageNavigation.swift; sourceTree = "<group>"; };
+		66B1AE367652775DE61A5539 /* SavedSchedulePlan.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SavedSchedulePlan.swift; sourceTree = "<group>"; };
 		66EC8F9C58E121183E6A23A8 /* ScheduleInteractionGateTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScheduleInteractionGateTests.swift; sourceTree = "<group>"; };
 		688B59F62B0C2EC767867700 /* IllustrationBloomOverlay.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = IllustrationBloomOverlay.swift; sourceTree = "<group>"; };
+		6E40942BA9EF4ADE24EF8768 /* firebase-ios-sdk */ = {isa = PBXFileReference; lastKnownFileType = folder; name = "firebase-ios-sdk"; path = "LocalPackages/firebase-ios-sdk"; sourceTree = SOURCE_ROOT; };
 		6E5EB41A3637ECDE7F29ADDB /* EventColorPicker.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EventColorPicker.swift; sourceTree = "<group>"; };
 		6E7232A7CBC8F1FD28A98EF5 /* AuthViewModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AuthViewModel.swift; sourceTree = "<group>"; };
 		794B8C3398B7965D7F057150 /* PrivateEvent.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PrivateEvent.swift; sourceTree = "<group>"; };
 		7B0E7B6179BB756241644A90 /* NativeTabContainer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NativeTabContainer.swift; sourceTree = "<group>"; };
 		7CD1A5EF8B8BF2EBA4501090 /* CompactStopwatchTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CompactStopwatchTests.swift; sourceTree = "<group>"; };
+		7D14F0BB41A34EC262014090 /* SavedScheduleApplyViewModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SavedScheduleApplyViewModel.swift; sourceTree = "<group>"; };
 		801280F77A0BF64EA6EC771E /* GardenViewModelTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GardenViewModelTests.swift; sourceTree = "<group>"; };
 		81FAF16D2B18B9DBB57CD4E8 /* LiveActivityRecordIntents.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LiveActivityRecordIntents.swift; sourceTree = "<group>"; };
 		83053F96156DBEEA6649AC24 /* ScheduledLockSettingsTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScheduledLockSettingsTests.swift; sourceTree = "<group>"; };
@@ -253,6 +276,7 @@
 		844AAF4AC27081EE744B36A5 /* JournalComponents.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = JournalComponents.swift; sourceTree = "<group>"; };
 		87EED73D4D7BD7756D05E87D /* FirestoreServiceScheduleMatchingTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FirestoreServiceScheduleMatchingTests.swift; sourceTree = "<group>"; };
 		88C43F600489B673B273E6A5 /* JapaneseHolidays.csv */ = {isa = PBXFileReference; path = JapaneseHolidays.csv; sourceTree = "<group>"; };
+		88E3878077A7A85813106FC9 /* WidgetRecordSyncTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WidgetRecordSyncTests.swift; sourceTree = "<group>"; };
 		89EDDB6D09CBFAA29D6F65DF /* ScheduleTimelineView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScheduleTimelineView.swift; sourceTree = "<group>"; };
 		8A5F4D1BD7EA3D2600F58679 /* PrivateEventFormSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PrivateEventFormSheet.swift; sourceTree = "<group>"; };
 		8B5C8571E949784547C6D883 /* HomeViewModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HomeViewModel.swift; sourceTree = "<group>"; };
@@ -261,6 +285,7 @@
 		8E7F4E4FC61E95E76A010CEC /* CalendarView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CalendarView.swift; sourceTree = "<group>"; };
 		966E5EFBBCF01F7AB009CEFB /* ScheduleReturnScroll.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScheduleReturnScroll.swift; sourceTree = "<group>"; };
 		982123BCD78C424A6B965090 /* FirestoreService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FirestoreService.swift; sourceTree = "<group>"; };
+		98E1AAA99124586428A2FAE9 /* ScheduleNotificationTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScheduleNotificationTests.swift; sourceTree = "<group>"; };
 		9913B5949071A2E598D275E4 /* JapaneseHolidayProvider.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = JapaneseHolidayProvider.swift; sourceTree = "<group>"; };
 		9E13A4B5910E8656C655B11E /* ScheduleFormViewModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScheduleFormViewModel.swift; sourceTree = "<group>"; };
 		A2E047B0A955A4B445776461 /* SettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsView.swift; sourceTree = "<group>"; };
@@ -273,8 +298,10 @@
 		AF8622A4D8EA5D55953D275D /* TimeManagerActivityReport.appex */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = "wrapper.app-extension"; path = TimeManagerActivityReport.appex; sourceTree = BUILT_PRODUCTS_DIR; };
 		B030A84C213BBE23D648F850 /* TimeManagerLiveActivity.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TimeManagerLiveActivity.swift; sourceTree = "<group>"; };
 		B16D0FD8C97A9F010C404EB6 /* DesignTokens.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DesignTokens.swift; sourceTree = "<group>"; };
+		B4B68D15575FD6C0630CE101 /* WeeklyDayCondition.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WeeklyDayCondition.swift; sourceTree = "<group>"; };
 		B6BD9F1D93871972E85B0A73 /* WidgetRecordIntents.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WidgetRecordIntents.swift; sourceTree = "<group>"; };
 		B733505922C68D493A5D04A4 /* Color+Hex.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Color+Hex.swift"; sourceTree = "<group>"; };
+		B84113D8EDFA23DC04621B6A /* PrivacyInfo.xcprivacy */ = {isa = PBXFileReference; path = PrivacyInfo.xcprivacy; sourceTree = "<group>"; };
 		BC80B02CB22A2BB507865D3A /* HomeViewModelTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HomeViewModelTests.swift; sourceTree = "<group>"; };
 		BDD0266CE642BD57DB4D57CB /* TimeManager.app */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.application; path = TimeManager.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		C07A2D54CED820AC28D0A1A3 /* CategoryViewModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CategoryViewModel.swift; sourceTree = "<group>"; };
@@ -282,6 +309,7 @@
 		C46E3306DFFA3E88676FCEE3 /* ScreenTimeService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScreenTimeService.swift; sourceTree = "<group>"; };
 		C5A4C6B68F7D0456CF8636EF /* WeekdaySelector.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WeekdaySelector.swift; sourceTree = "<group>"; };
 		CF685D501E8662E7254A31AC /* EmptyScheduleIllustration.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EmptyScheduleIllustration.swift; sourceTree = "<group>"; };
+		D0817CF6DA666700935A1522 /* PrivacyInfo.xcprivacy */ = {isa = PBXFileReference; path = PrivacyInfo.xcprivacy; sourceTree = "<group>"; };
 		D21841C473BF8F0320C45408 /* ScheduleTiming.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScheduleTiming.swift; sourceTree = "<group>"; };
 		D245399D46DBCBC977D337C5 /* TimeManager.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = TimeManager.entitlements; sourceTree = "<group>"; };
 		D27F2A5A205C40815D1BF71E /* ScheduleException.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScheduleException.swift; sourceTree = "<group>"; };
@@ -295,10 +323,14 @@
 		E93592F0AAE64F8D328EEA7A /* TimeManagerWidgetBundle.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TimeManagerWidgetBundle.swift; sourceTree = "<group>"; };
 		EA7DA5995EA1F45E9E717890 /* ScheduledLockService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScheduledLockService.swift; sourceTree = "<group>"; };
 		ECA96C01DE8B8137F634CBEC /* TimeManagerActivityReportExtension.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TimeManagerActivityReportExtension.swift; sourceTree = "<group>"; };
+		ED92680A7C3685C6E18859B4 /* SavedScheduleOccurrenceTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SavedScheduleOccurrenceTests.swift; sourceTree = "<group>"; };
 		EFF3C8A6CDE9F8A5F6F1CA99 /* WidgetScheduleEntry.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WidgetScheduleEntry.swift; sourceTree = "<group>"; };
 		F20D35E7D9DD5A48B51B2F06 /* JournalVisuals.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = JournalVisuals.swift; sourceTree = "<group>"; };
+		F486B22B39F46888EC078483 /* SavedScheduleRegressionTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SavedScheduleRegressionTests.swift; sourceTree = "<group>"; };
 		F4F29F6DFB8386F8B18D619D /* GeminiClient.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GeminiClient.swift; sourceTree = "<group>"; };
 		F8C5101686EA705F02BBC979 /* Date+TimeManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Date+TimeManager.swift"; sourceTree = "<group>"; };
+		FA5E2BD86536DA1BE10053E9 /* PrivacyInfo.xcprivacy */ = {isa = PBXFileReference; path = PrivacyInfo.xcprivacy; sourceTree = "<group>"; };
+		FE2C29CDB64EA66D9F4A8066 /* SavedScheduleMenu.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SavedScheduleMenu.swift; sourceTree = "<group>"; };
 		FE68E480FB44FB7AC26A13CA /* Category.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Category.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
@@ -316,6 +348,14 @@
 /* End PBXFrameworksBuildPhase section */
 
 /* Begin PBXGroup section */
+		09C1F5295AF776EF913F7027 /* Packages */ = {
+			isa = PBXGroup;
+			children = (
+				6E40942BA9EF4ADE24EF8768 /* firebase-ios-sdk */,
+			);
+			name = Packages;
+			sourceTree = "<group>";
+		};
 		13BA26E1C341DB9488A4BA20 /* TimeManagerTests */ = {
 			isa = PBXGroup;
 			children = (
@@ -330,12 +370,17 @@
 				3CA95646029980D4A152EF37 /* RangeTimelineTests.swift */,
 				5948886DE8CC41B0AC460AB2 /* RangeTimelineViewModelTests.swift */,
 				AB2AFF7E88BB2CC32EBD3C2A /* RecordTests.swift */,
+				ED92680A7C3685C6E18859B4 /* SavedScheduleOccurrenceTests.swift */,
+				F486B22B39F46888EC078483 /* SavedScheduleRegressionTests.swift */,
 				C0CC7F2AABD0F0CF880459A7 /* ScheduledLockServiceTests.swift */,
 				83053F96156DBEEA6649AC24 /* ScheduledLockSettingsTests.swift */,
+				18BE54CD1EF004393F893551 /* ScheduleFormOperationTests.swift */,
 				66EC8F9C58E121183E6A23A8 /* ScheduleInteractionGateTests.swift */,
+				98E1AAA99124586428A2FAE9 /* ScheduleNotificationTests.swift */,
 				5EB5D79B7ACA8CDC415F3C34 /* ScheduleReturnMotionTests.swift */,
 				A7CD131729A658FD5C076DE6 /* ScheduleTests.swift */,
 				241BAEF56D9754C32941B91B /* ScreenTimeSettingsTests.swift */,
+				88E3878077A7A85813106FC9 /* WidgetRecordSyncTests.swift */,
 			);
 			path = TimeManagerTests;
 			sourceTree = "<group>";
@@ -353,6 +398,7 @@
 				0BC4991CFA02170F8B4F02B7 /* LiveActivityService.swift */,
 				52162120411FEDBB7AA26DED /* NotificationService.swift */,
 				DA2A8129DBF104250988843F /* PledgeService.swift */,
+				66B1AE367652775DE61A5539 /* SavedSchedulePlan.swift */,
 				EA7DA5995EA1F45E9E717890 /* ScheduledLockService.swift */,
 				C46E3306DFFA3E88676FCEE3 /* ScreenTimeService.swift */,
 				3E666E73887059EB6D1ED4A5 /* WidgetDataBridge.swift */,
@@ -374,6 +420,7 @@
 		2AD403FF17859D4C27DE30B9 = {
 			isa = PBXGroup;
 			children = (
+				09C1F5295AF776EF913F7027 /* Packages */,
 				AF2A445A5A29F03017D424E5 /* TimeManager */,
 				A4ABDBC88FBBF702CF21A730 /* TimeManagerActivityReport */,
 				8F87FEB54A11260146905CFE /* TimeManagerScreenTimeMonitor */,
@@ -403,6 +450,7 @@
 				A6C2B6104E4E5B6E020492AF /* GoogleService-Info.plist */,
 				88C43F600489B673B273E6A5 /* JapaneseHolidays.csv */,
 				440982D8BB47510361F202B4 /* MockData.swift */,
+				D0817CF6DA666700935A1522 /* PrivacyInfo.xcprivacy */,
 			);
 			path = Resources;
 			sourceTree = "<group>";
@@ -430,6 +478,7 @@
 				8D7B3249435F1F641C7F9F8C /* TimeManagerActivityAttributes.swift */,
 				8BB91757277631EDFD47A5A8 /* UserProfile.swift */,
 				D9CD1FD59E45269B6FAE79E1 /* Weekday.swift */,
+				B4B68D15575FD6C0630CE101 /* WeeklyDayCondition.swift */,
 				EFF3C8A6CDE9F8A5F6F1CA99 /* WidgetScheduleEntry.swift */,
 			);
 			path = Models;
@@ -448,6 +497,7 @@
 		7E00BEDD8325D0CDC13347AD /* TimeManagerWidget */ = {
 			isa = PBXGroup;
 			children = (
+				B84113D8EDFA23DC04621B6A /* PrivacyInfo.xcprivacy */,
 				B030A84C213BBE23D648F850 /* TimeManagerLiveActivity.swift */,
 				3252B000A4DC11C7BA76AF9B /* TimeManagerWidget.entitlements */,
 				E93592F0AAE64F8D328EEA7A /* TimeManagerWidgetBundle.swift */,
@@ -461,6 +511,7 @@
 			isa = PBXGroup;
 			children = (
 				2332CA911C2FE283594D33B6 /* DeviceActivityMonitorExtension.swift */,
+				1EF3E9A9E80CA7A5F30DA70C /* PrivacyInfo.xcprivacy */,
 				3514C0080EDDEDD32E67873D /* TimeManagerScreenTimeMonitor.entitlements */,
 			);
 			path = TimeManagerScreenTimeMonitor;
@@ -495,6 +546,7 @@
 				268E6C9D41C45D62C29E6FA3 /* GardenViewModel.swift */,
 				8B5C8571E949784547C6D883 /* HomeViewModel.swift */,
 				045646A74D0382C83113DA10 /* PrivateEventFormViewModel.swift */,
+				7D14F0BB41A34EC262014090 /* SavedScheduleApplyViewModel.swift */,
 				9E13A4B5910E8656C655B11E /* ScheduleFormViewModel.swift */,
 			);
 			path = ViewModels;
@@ -503,6 +555,7 @@
 		A4ABDBC88FBBF702CF21A730 /* TimeManagerActivityReport */ = {
 			isa = PBXGroup;
 			children = (
+				FA5E2BD86536DA1BE10053E9 /* PrivacyInfo.xcprivacy */,
 				4DC3FE0E252E4F72CB3C63AA /* RemainingScreenTimeReport.swift */,
 				315C4A20B11BDA3576F1DD66 /* TimeManagerActivityReport.entitlements */,
 				ECA96C01DE8B8137F634CBEC /* TimeManagerActivityReportExtension.swift */,
@@ -549,6 +602,7 @@
 		C7ABAFDA2DEC88AA90739AD7 /* Schedule */ = {
 			isa = PBXGroup;
 			children = (
+				2B930A3238B86F38C3121CD5 /* SavedScheduleForms.swift */,
 				4686AD4E9EED7C6DB2D81462 /* ScheduleFormView.swift */,
 			);
 			path = Schedule;
@@ -608,7 +662,9 @@
 				844AAF4AC27081EE744B36A5 /* JournalComponents.swift */,
 				F20D35E7D9DD5A48B51B2F06 /* JournalVisuals.swift */,
 				7B0E7B6179BB756241644A90 /* NativeTabContainer.swift */,
+				04D06535EFFD62F07D4AA3AB /* OperationResultBanner.swift */,
 				5A8911B840A08AB1A50B83AA /* RunningRecordDockView.swift */,
+				FE2C29CDB64EA66D9F4A8066 /* SavedScheduleMenu.swift */,
 				655F1019553881E54907403A /* SchedulePageNavigation.swift */,
 				966E5EFBBCF01F7AB009CEFB /* ScheduleReturnScroll.swift */,
 				89EDDB6D09CBFAA29D6F65DF /* ScheduleTimelineView.swift */,
@@ -625,6 +681,7 @@
 			buildConfigurationList = 4C19C23F648ABE8E485DB309 /* Build configuration list for PBXNativeTarget "TimeManagerScreenTimeMonitor" */;
 			buildPhases = (
 				91B2D4D165AF40E137300847 /* Sources */,
+				ABC0F10F7052054D4EBABFDF /* Resources */,
 			);
 			buildRules = (
 			);
@@ -642,6 +699,7 @@
 			buildConfigurationList = DF61E1AFD6B6034E4B2B64F8 /* Build configuration list for PBXNativeTarget "TimeManagerActivityReport" */;
 			buildPhases = (
 				CBABF0F1E46A835F2571D2F1 /* Sources */,
+				E95DBCA8F0046BB653C6ED9F /* Resources */,
 			);
 			buildRules = (
 			);
@@ -685,6 +743,7 @@
 			buildConfigurationList = 1D296AD061007AE36FB5879D /* Build configuration list for PBXNativeTarget "TimeManagerWidget" */;
 			buildPhases = (
 				3788A810CE6F8669C1597956 /* Sources */,
+				9C0C4EAE2143B551074F38BE /* Resources */,
 			);
 			buildRules = (
 			);
@@ -757,7 +816,7 @@
 			mainGroup = 2AD403FF17859D4C27DE30B9;
 			minimizedProjectReferenceProxies = 1;
 			packageReferences = (
-				464B2C07E848F481F01685EB /* XCRemoteSwiftPackageReference "firebase-ios-sdk" */,
+				6D44C31171900135A4E81DD4 /* XCLocalSwiftPackageReference "LocalPackages/firebase-ios-sdk" */,
 			);
 			productRefGroup = 40341925A12EC755F0ED5B49 /* Products */;
 			projectDirPath = "";
@@ -780,7 +839,32 @@
 				F7469F9251A28C5733E88BF7 /* Assets.xcassets in Resources */,
 				51DAC2A5A2B129C733EE8D3C /* GoogleService-Info.plist in Resources */,
 				2C8F57344EFC33698357E6DC /* JapaneseHolidays.csv in Resources */,
+				36C01F295C42192B2E4AFD30 /* PrivacyInfo.xcprivacy in Resources */,
 				16BD592B50D410488FC26E82 /* garden_daisy.usdz in Resources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		9C0C4EAE2143B551074F38BE /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				C2D36B16A6E5032892B38EF3 /* PrivacyInfo.xcprivacy in Resources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		ABC0F10F7052054D4EBABFDF /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				49BEE0D5486AE9EA6CC579D9 /* PrivacyInfo.xcprivacy in Resources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		E95DBCA8F0046BB653C6ED9F /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				15527483DC4CEA028ABE626D /* PrivacyInfo.xcprivacy in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -830,6 +914,7 @@
 				E2E7A229D660E4F71BCADC11 /* NativeTabContainer.swift in Sources */,
 				F314BF2A077796D75AFDB2AA /* NotificationService.swift in Sources */,
 				81120C41496E93E633169104 /* OnboardingView.swift in Sources */,
+				5356C98E00D18C784EE21196 /* OperationResultBanner.swift in Sources */,
 				35E24C6FBFF1C16FF32D091D /* PledgeService.swift in Sources */,
 				EFB2704DEA146A1087764544 /* PrivateCalendarDemoRoot.swift in Sources */,
 				28C5E2DB1A0413F132909A69 /* PrivateEvent.swift in Sources */,
@@ -842,6 +927,10 @@
 				6E4AAD2651D3F3D4C762E579 /* RootView.swift in Sources */,
 				B40F6FBDD635F3A3B82DC4EF /* RunningRecordDockView.swift in Sources */,
 				C0670920F64DC2668AF4FBAD /* RunningRecordState.swift in Sources */,
+				B62A54A3BA1376C5517CBBBB /* SavedScheduleApplyViewModel.swift in Sources */,
+				D56A6082E6DC70A2C736CF2D /* SavedScheduleForms.swift in Sources */,
+				4DEE233B8B78B4B0F27E26CC /* SavedScheduleMenu.swift in Sources */,
+				77DA7142ACDC090FE091A98B /* SavedSchedulePlan.swift in Sources */,
 				BB09D210DBA5E89294E42BD6 /* Schedule.swift in Sources */,
 				D5AFCB04EE9924FAD987511C /* ScheduleException.swift in Sources */,
 				AB482B71D0A79C6B24960CF8 /* ScheduleFormView.swift in Sources */,
@@ -862,6 +951,7 @@
 				1D30727502C7D1BED6567411 /* View+DesignSystem.swift in Sources */,
 				8E5ECCACBB278E5B7B42A8F1 /* Weekday.swift in Sources */,
 				EFB650466BEB95343CBB10F2 /* WeekdaySelector.swift in Sources */,
+				22522ED373B04D0CFF101B1A /* WeeklyDayCondition.swift in Sources */,
 				2391C5A0D1EFE08D7774E290 /* WidgetDataBridge.swift in Sources */,
 				F69EB88BCD047710E640E912 /* WidgetRecordSyncService.swift in Sources */,
 				B7633D7DF37EACFD7E10E826 /* WidgetScheduleEntry.swift in Sources */,
@@ -891,6 +981,7 @@
 				7465C17F816460084061FF56 /* TodayScheduleWidget.swift in Sources */,
 				F56E88F2D73E1560E67C06C1 /* UserProfile.swift in Sources */,
 				8B75E8C34077A71586B3E3BC /* Weekday.swift in Sources */,
+				F8BC904D5CBE535D0DBEFAEE /* WeeklyDayCondition.swift in Sources */,
 				4004239955320CC994CF8A54 /* WidgetRecordIntents.swift in Sources */,
 				D461F857FA8589C94A2DD1C6 /* WidgetScheduleEntry.swift in Sources */,
 			);
@@ -935,12 +1026,17 @@
 				221940C02657259180D43BD1 /* RangeTimelineTests.swift in Sources */,
 				139727D24394D38BABF2592B /* RangeTimelineViewModelTests.swift in Sources */,
 				BB1EBF637CC4DF4A3DD38FCC /* RecordTests.swift in Sources */,
+				837F7A08FFDF74761335C892 /* SavedScheduleOccurrenceTests.swift in Sources */,
+				A234F9516A05255249FE6625 /* SavedScheduleRegressionTests.swift in Sources */,
+				B36FC73F6950B3808488369D /* ScheduleFormOperationTests.swift in Sources */,
 				A5A8D9BDCBFF5BDAB8AC4E10 /* ScheduleInteractionGateTests.swift in Sources */,
+				1E51EA9BBB5BB37390780DFD /* ScheduleNotificationTests.swift in Sources */,
 				EA757F6D37A2272197B85573 /* ScheduleReturnMotionTests.swift in Sources */,
 				D17A71BA85FA6F34B983B2D6 /* ScheduleTests.swift in Sources */,
 				A95EFB8A4562126C54CACFBA /* ScheduledLockServiceTests.swift in Sources */,
 				740C440516090E720D1769EA /* ScheduledLockSettingsTests.swift in Sources */,
 				ABAE02954AA049AB583E194D /* ScreenTimeSettingsTests.swift in Sources */,
+				C46F2E0CA3DB4E338681ADF6 /* WidgetRecordSyncTests.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -1380,31 +1476,24 @@
 		};
 /* End XCConfigurationList section */
 
-/* Begin XCRemoteSwiftPackageReference section */
-		464B2C07E848F481F01685EB /* XCRemoteSwiftPackageReference "firebase-ios-sdk" */ = {
-			isa = XCRemoteSwiftPackageReference;
-			repositoryURL = "https://github.com/firebase/firebase-ios-sdk";
-			requirement = {
-				kind = exactVersion;
-				version = 11.9.0;
-			};
+/* Begin XCLocalSwiftPackageReference section */
+		6D44C31171900135A4E81DD4 /* XCLocalSwiftPackageReference "LocalPackages/firebase-ios-sdk" */ = {
+			isa = XCLocalSwiftPackageReference;
+			relativePath = "LocalPackages/firebase-ios-sdk";
 		};
-/* End XCRemoteSwiftPackageReference section */
+/* End XCLocalSwiftPackageReference section */
 
 /* Begin XCSwiftPackageProductDependency section */
 		3A9A3E918DE4193F9564E9CC /* FirebaseFirestore */ = {
 			isa = XCSwiftPackageProductDependency;
-			package = 464B2C07E848F481F01685EB /* XCRemoteSwiftPackageReference "firebase-ios-sdk" */;
 			productName = FirebaseFirestore;
 		};
 		B8B03EA4C7ED2E9810B53071 /* FirebaseCore */ = {
 			isa = XCSwiftPackageProductDependency;
-			package = 464B2C07E848F481F01685EB /* XCRemoteSwiftPackageReference "firebase-ios-sdk" */;
 			productName = FirebaseCore;
 		};
 		C1B54116A730BB9293EED619 /* FirebaseAuth */ = {
 			isa = XCSwiftPackageProductDependency;
-			package = 464B2C07E848F481F01685EB /* XCRemoteSwiftPackageReference "firebase-ios-sdk" */;
 			productName = FirebaseAuth;
 		};
 /* End XCSwiftPackageProductDependency section */

@@ -4,12 +4,12 @@
 
 | エージェント | モデル | 主な担当 |
 |---|---|---|
-| `mock-builder` / `implementer` / `debugger` / `code-reviewer` / `security-reviewer` | `gpt-6.1-sol`・high | 複雑な生成、実装、原因分析、レビュー |
-| `researcher` / `design-writer` / `detailed-designer` | `gpt-6.1-sol`・high | 調査、設計書作成、詳細設計 |
-| `consistency-checker` / `tester` / `deployer` | `gpt-6.1-sol`・high | 整合性確認、テスト、承認済みデプロイ |
+| `mock-builder` / `implementer` / `debugger` / `code-reviewer` / `security-reviewer` | `gpt-6.2-sol`・high | 複雑な生成、実装、原因分析、レビュー |
+| `researcher` / `design-writer` / `detailed-designer` | `gpt-6.2-sol`・high | 調査、設計書作成、詳細設計 |
+| `consistency-checker` / `tester` / `deployer` | `gpt-6.2-sol`・high | 整合性確認、テスト、承認済みデプロイ |
 
 定義は `.codex/agents/*.toml` に置く。
-メインと既定サブエージェントの設定は `.codex/config.toml` の `gpt-6.1-sol`・high を使う。
+メインは `gpt-6.2-astra`、既定サブエージェントは `gpt-6.2-sol` を使い、どちらも推論工数は `high` とする。
 実際の使用モデルはタスク開始時に確認し、設定値だけで切り替え済みとは判断しない。
 
 ## フェーズ別の必須スキル
@@ -26,7 +26,7 @@
 | `consistency-checker` | 設計書とモックの整合性 | Phase 6 |
 | `implementation-runner` | 本実装 | Phase 7 Step A |
 | `testing-runner` | 総合テスト | Phase 7 Step B |
-| `debug-runner` | バグ調査・修正 | Phase 7 Step C |
+| `debug-runner` | 修正前の原因確認・バグ調査と修正 | Phase 7 Step C |
 | `code-reviewer` | コードレビュー | Phase 7 Step D |
 | `deployment-runner` | サーバーデプロイ | Phase 8 |
 | `readme-writer` → `humanizer-ja` | README 作成・更新 | Phase 8、運用中の更新時 |
@@ -42,23 +42,29 @@ Codex Security は `security-and-hardening` スキルや `code-reviewer` の代�
 了承済みの環境制約による`LIMITED`でレビューを先行する場合は、`.codex/flow.md`「Phase 7 Step C」に従う。
 
 Plugin はプロジェクトローカルのスキルやカスタムエージェントではない。
-Phase 0 で利用可否を確認し、利用できない場合は `security-reviewer` と
-`security-and-hardening` を使うフォールバックレビューへ切り替える。
+Phase 0 と各 Step F で対象への利用可否を確認する。利用できない場合は
+`security-reviewer` と `security-and-hardening` を使う強化代替レビューへ切り替える。
+検出範囲の違いを記録し、`.codex/flow.md` Step F〜G の条件を満たせば Phase 8 に進める。
 
 ## 横断スキル
 
 | スキル | 使用条件 |
 |---|---|
 | `pre-implementation-check` | 新機能、新アプローチ、外部API、OS制約を扱う前 |
-| `debugging-approach` | 原因が証拠で確定していない不具合の修正前 |
-| `refactoring-runner` | 動作を変えず構造を改善するとき |
-| `code-simplification` | 複雑さを減らす必要があるとき |
+| `refactoring-runner` | 動作を保つ構造改善、コードの複雑さのレビューと簡素化案 |
 | `security-and-hardening` | 認証、入力、秘密情報、外部連携を扱うとき |
 | `performance-optimization` | 計測でボトルネックを確認した後 |
 | `ci-cd-and-automation` | CI/CDを構築・変更するとき |
 | `observability-and-instrumentation` | 本番ログ、メトリクス、アラートを整備するとき |
-| `ui-ux-pro-max` | Web・モバイルのUI設計と実装時 |
+| `ui-ux-pro-max` | UIの全体方針、具体的な見た目・操作・アクセシビリティを判断するとき |
+| `swiftui-pro` | SwiftUIの状態管理・画面遷移・アクセシビリティ・API互換性・描画性能等に関わる実装や修正の対象限定確認 |
 | `imagegen` | 写真、イラスト、テクスチャ等のビットマップ素材が必要なとき |
+
+### SwiftUIとUI設計の使い分け
+
+- [UI/UX Pro Max](https://github.com/nextlevelbuilder/ui-ux-pro-max-skill)：新規画面や全体の方向決めは `--design-system`、局所的な課題は `--domain`、実装固有の相談は確認済みの `--stack swiftui` 等を使う。小修正で既存方針を作り直さず、構成が不明なら根拠なくWeb系に振らない。検索結果は提案として扱い、製品やプラットフォームとの適合を確かめてから採用する。
+- [SwiftUI Pro](https://github.com/twostraws/SwiftUI-Agent-Skill)：利用可能なら正式レビュー前に変更の範囲だけ確認し、必要な参照資料だけ読む。対応OS・XcodeのSDK・プロジェクトのSwiftモードに合う提案を採用し、最低対応OSやSwiftモードを無断で上げない。依頼外の最新化は提案に留める。利用不可ならAppleの資料・既存実装で確認し、スキルを実行したとは扱わない。
+- このプロジェクトでは、iOS 16.2を対象に含む間は、iOS 17以降のObservationを既存の状態管理へ無条件に置き換えない。Widget・Live Activity・Screen Time等は変更対象のターゲットで確認する。
 
 ## 調査・ドキュメント確認
 

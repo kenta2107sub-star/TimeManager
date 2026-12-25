@@ -121,12 +121,22 @@ import UIKit
         return scroll.bounds.inset(by: scroll.adjustedContentInset)
     }
 
+    func isHomeAtTop(key: String) -> Bool? {
+        guard let rect = frame(.home, key: key), let scroll = scrollView else { return nil }
+        return ScheduleReturnGeometry.hasReachedTop(currentOffset: scroll.contentOffset.y,
+            destinationOffset: destinationOffset(for: rect, in: scroll, centered: false))
+    }
+
+    private func destinationOffset(for rect: CGRect, in scroll: UIScrollView, centered: Bool) -> CGFloat {
+        let insets = scroll.adjustedContentInset
+        return ScheduleReturnGeometry.offset(target: rect, boundsHeight: scroll.bounds.height,
+            contentHeight: scroll.contentSize.height, topInset: insets.top, bottomInset: insets.bottom, centered: centered)
+    }
+
     func move(to target: Target, key: String, centered: Bool, duration: TimeInterval,
               completion: @escaping (Bool) -> Void) {
         guard !isAnimating, let rect = frame(target, key: key), let scroll = scrollView else { return }
-        let insets = scroll.adjustedContentInset
-        let y = ScheduleReturnGeometry.offset(target: rect, boundsHeight: scroll.bounds.height,
-            contentHeight: scroll.contentSize.height, topInset: insets.top, bottomInset: insets.bottom, centered: centered)
+        let y = destinationOffset(for: rect, in: scroll, centered: centered)
         animationRevision &+= 1
         let request = animationRevision
         isAnimating = true
@@ -156,6 +166,12 @@ import UIKit
         }
         animator = animation
         animation.startAnimation()
+    }
+
+    func finishImmediately() {
+        guard let animator, animator.state == .active else { return }
+        animator.stopAnimation(false)
+        animator.finishAnimation(at: .end)
     }
 
     func cancel() {

@@ -1,0 +1,679 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<link rel="icon" href="data:,">
+<title>TimeManager | 操作プレビュー</title>
+<style>
+:root {
+  color-scheme: light dark;
+  --paper:#edf3ea; --card:#fff; --ink:#1f2a22; --muted:#55655a; --line:#cbd9c9;
+  --leaf:#206045; --wash:#dcecdf; --button:#206045; --button-ink:#fff;
+  --red:#a13025; --rule:#c23831; --blue:#205f85; --violet:#694669; --violet-wash:#f2e9f3;
+  --sky:#284b59; --sky-top:#5e8fa1; --sky-low:#355966; --hill:#284e45; --hill-front:#1d3e38;
+  --surround:#dbe5db; --tape:#e2c999; --hour:76px;
+  font: 16px/1.45 -apple-system, BlinkMacSystemFont, "Hiragino Sans", sans-serif;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --paper:#121a15; --card:#1e2a22; --ink:#e6efe5; --muted:#a3b5a6; --line:#33453a;
+    --leaf:#82d4a1; --wash:#264434; --button:#82d4a1; --button-ink:#12271a;
+    --red:#ff9685; --rule:#f17667; --blue:#84c6ef; --violet:#e0b7e1; --violet-wash:#422f46;
+    --sky:#203b43; --sky-top:#3b6678; --sky-low:#304d56; --hill:#24453e; --hill-front:#17332d;
+    --surround:#0c110e; --tape:#b39665;
+  }
+}
+* {box-sizing:border-box}
+[hidden] {display:none!important}
+body {margin:0; background:var(--surround); color:var(--ink)}
+button,input {font:inherit; color:inherit}
+button {cursor:pointer; border:0; background:none; min-width:44px; min-height:44px; padding:6px 10px; border-radius:9px; transition:background-color .18s, transform .18s}
+@media (hover:hover) {button:hover {background:var(--wash)}}
+button:active {transform:scale(.97)}
+button:focus-visible,input:focus-visible,[tabindex]:focus-visible {outline:2px solid var(--leaf); outline-offset:2px}
+h1,h2,p {margin:0}
+h1 {font-size:1.55rem; letter-spacing:-.04em}
+h2 {font-size:1rem}
+small {font-size:.78rem}
+.shell {display:grid; grid-template-columns:minmax(0,1fr); width:min(100%,462px); height:100dvh; margin:auto; background:var(--paper); position:relative; isolation:isolate}
+.screen {grid-area:1/1; min-height:0; overflow:auto; overscroll-behavior:contain; padding:18px 15px 92px}
+#home {touch-action:pan-y pinch-zoom}
+.home-slide {position:absolute; inset:0; z-index:1; overflow:hidden; pointer-events:none}
+.home-slide > .screen {position:absolute; inset:0; background:var(--paper); scrollbar-width:none}
+@media (min-width:600px) {
+  .shell {height:min(780px,calc(100dvh - 32px)); margin:16px auto; border:1px solid var(--line); border-radius:23px; overflow:hidden; box-shadow:0 14px 45px #101d1720}
+  .screen {padding-inline:20px}
+}
+.tabbar {position:absolute; inset:auto 0 0; display:grid; grid-template-columns:repeat(5,minmax(0,1fr)); background:var(--card); border-top:1px solid var(--line); padding:4px 5px max(4px,env(safe-area-inset-bottom)); z-index:2}
+.tabbar > button,.tabbar > span {display:grid; align-content:center; justify-items:center; gap:2px; min-height:54px; padding:3px 0; font-size:.69rem; font-weight:600; line-height:1.35; color:var(--muted); white-space:nowrap}
+.tabbar [aria-current="page"] {color:var(--leaf); background:var(--wash)}
+.tabbar .symbol {font-size:20px; line-height:23px; font-family:system-ui,sans-serif}
+.tabbar .lock-symbol {display:grid; place-items:end center; width:20px; height:23px; padding-bottom:3px; position:relative}
+.lock-symbol::before {content:""; width:11px; height:8px; border:1.6px solid; border-radius:3px}
+.lock-symbol::after {content:""; position:absolute; width:6px; height:6px; border:1.6px solid; border-radius:5px 5px 0 0; border-bottom:0; bottom:13px; left:calc(50% - 4.6px)}
+.panel {background:var(--card); border:1px solid var(--line); border-radius:13px; padding:12px; margin-top:13px}
+.panel-heading {display:flex; justify-content:space-between; align-items:center; gap:8px; min-height:34px; margin-bottom:7px}
+.panel-heading span {color:var(--leaf); margin-right:6px}
+.empty {padding:12px 2px; color:var(--muted); font-size:.875rem}
+.page-top,.month-head,.section-label {display:flex; justify-content:space-between; align-items:center; gap:8px}
+.page-top {min-height:38px}
+.today-label {font-size:.74rem; color:var(--leaf); background:var(--wash); border-radius:20px; padding:3px 9px; font-weight:700}
+.date-hero {display:grid; grid-template-columns:44px minmax(0,1fr) 44px; gap:5px; align-items:center; margin:15px 0 5px}
+.arrow {font-size:1.45rem; color:var(--leaf); padding:0}
+.picture {position:relative; min-height:142px; display:grid; place-items:center; isolation:isolate}
+.landscape {position:absolute; inset:0; overflow:hidden; z-index:-1; border-radius:12px; background:
+  radial-gradient(circle at 78% 25%, #e9ce95 0 12px, #e9ce952a 13px 22px, transparent 23px),
+  linear-gradient(155deg,var(--sky-top),var(--sky-low) 80%); transform:rotate(-1.5deg)}
+.landscape::before,.landscape::after {content:""; position:absolute; border-radius:48% 62% 0 0; transform:rotate(-11deg); width:120%; height:92px; bottom:-52px; left:-38%; background:var(--hill)}
+.landscape::after {transform:rotate(10deg); left:32%; bottom:-58px; background:var(--hill-front)}
+.picture::after {content:""; position:absolute; inset:-6px auto auto 14px; width:53px; height:16px; background:var(--tape); opacity:.9; transform:rotate(-12deg); clip-path:polygon(2% 0,100% 0,96% 22%,100% 46%,97% 75%,100% 100%,0 100%,4% 75%,0 50%,4% 25%)}
+.date-stamp {background:var(--sky); color:#fff; padding:6px 15px; border-radius:10px; display:flex; align-items:center; gap:11px}
+.date-stamp strong,.month-head strong {font:700 2.55rem/1 Georgia,serif; font-variant-numeric:lining-nums tabular-nums}
+.date-stamp span {border-left:1px solid #c1d3d9; padding-left:10px; line-height:1.35; font-size:.8rem}
+.ink-rule {height:2px; border:0; margin:12px 1px; background:var(--line); border-radius:60% 35% 60% 25%}
+.private-event {border-left:3px solid var(--violet); background:var(--violet-wash); color:var(--violet); border-radius:3px 7px 7px 3px; padding:8px 10px; font-size:.85rem}
+.private-event small {display:block; margin-top:2px}
+.month-head {margin-top:3px}
+.month-head strong {font-size:2.2rem}
+.month-head .month-label {display:flex; align-items:baseline; gap:6px; color:var(--ink)}
+.month-head button {color:var(--leaf)}
+.month-grid {display:grid; grid-template-columns:repeat(7,minmax(0,1fr)); margin:10px 0 0; border-top:1px solid var(--line)}
+.weekday {text-align:center; color:var(--muted); padding:7px 0; font-size:.72rem}
+.month-grid button {position:relative; min-width:0; padding:0; font-size:.9rem; font-variant-numeric:tabular-nums}
+.month-grid button[aria-pressed="true"] {background:var(--wash); box-shadow:inset 0 0 0 1px var(--leaf); font-weight:750}
+.month-grid [aria-current="date"]::after {content:""; position:absolute; width:5px; height:5px; bottom:5px; left:calc(50% - 2px); border-radius:50%; background:var(--leaf)}
+.sun {color:var(--red)} .sat {color:var(--blue)} .outside {color:var(--muted)}
+.calendar-detail {margin-top:16px}
+.timeline {position:relative; display:grid; border-top:1px solid var(--line); padding-bottom:13px}
+#home-hours,#calendar-hours {overflow-anchor:none}
+.timeline time,.reservation time {font-variant-numeric:tabular-nums}
+.axis-row {display:grid; grid-template-columns:45px 1fr; align-items:start; height:var(--hour); padding-top:5px; color:var(--muted); font-size:.75rem}
+.axis-row::after {content:""; background:var(--line); height:1px; margin-top:8px}
+.event-band {position:absolute; left:48px; right:2px; min-height:28px; display:flex; align-items:center; gap:7px; padding:3px 7px; border-left:3px solid var(--leaf); border-radius:2px 6px 6px 2px; background:var(--wash); color:var(--leaf); font-size:.81rem}
+.event-band:nth-of-type(even) {background:var(--violet-wash); color:var(--violet); border-color:var(--violet)}
+.event-band time {font-size:.73rem}
+.now-marker {position:absolute; inset-inline:0; z-index:1; display:grid; grid-template-columns:45px 1fr; align-items:center; transform:translateY(-50%); pointer-events:none}
+.now-marker::before {content:""; justify-self:end; transform:translateX(50%); width:8px; height:8px; border-radius:50%; background:var(--rule)}
+.now-marker::after {content:""; height:2px; background:var(--rule)}
+.lock-tabs {display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); border-bottom:1px solid var(--line); margin-top:13px}
+.lock-tabs button {border-radius:6px 6px 0 0; color:var(--muted); font-size:.9rem; font-weight:700}
+.lock-tabs [aria-selected="true"] {color:var(--leaf); box-shadow:inset 0 -3px var(--leaf)}
+.repeat-field {display:flex; justify-content:space-between; align-items:center; gap:12px; padding:9px 0; border-bottom:1px solid var(--line); font-size:.875rem; color:var(--muted)}
+.repeat-field select {min-width:44px; min-height:44px; max-width:100%; border:1px solid var(--line); border-radius:7px; padding-inline:10px; background:var(--card); color:var(--ink); font:inherit}
+select:focus-visible {outline:2px solid var(--leaf); outline-offset:2px}
+.lock-block {margin-top:20px}
+.reservation-heading h2 {font-size:1.1rem}
+.add {background:var(--wash); color:var(--leaf); font-size:.85rem; font-weight:700; padding-inline:12px}
+#reservations > .empty {padding-block:14px}
+.reservation {margin-top:9px; padding:12px 12px 3px; border-inline-start:3px solid var(--leaf); border-radius:6px 11px 11px 6px; animation:settle .22s ease-out}
+.reservation-range {display:grid; grid-template-columns:minmax(0,1fr) auto minmax(0,1fr); align-items:end; gap:8px}
+.reservation-range time {display:grid; gap:1px}
+.reservation-range time:last-child {text-align:right}
+.reservation-range small,.reservation-footer {color:var(--muted)}
+.reservation-range strong {font-size:1.55rem; letter-spacing:-.035em; line-height:1.15}
+.reservation-range > span {color:var(--leaf); padding-bottom:2px}
+.reservation-footer {display:flex; align-items:center; justify-content:space-between; gap:8px; margin-top:10px; border-top:1px solid var(--line); font-size:.8rem}
+.reservation-footer button {flex:none}
+.reservation button,.delete {color:var(--red)}
+.weekdays {display:flex; gap:6px; color:var(--leaf); font-size:.82rem; font-weight:700}
+.weekdays span {background:var(--wash); border-radius:50%; width:27px; height:27px; display:grid; place-items:center}
+.repeat-hours {font-weight:750; margin:8px 0 4px; font-variant-numeric:tabular-nums}
+.status {color:var(--leaf); font-size:.85rem; margin-top:8px}
+dialog {width:min(calc(100% - 20px),432px); max-height:calc(100dvh - 24px); overflow:auto; border:1px solid var(--line); border-radius:17px; padding:15px; background:var(--paper); color:var(--ink); margin:auto; overscroll-behavior:contain}
+dialog[open] {animation:settle .22s ease-out}
+dialog::backdrop {background:#0d1712a0}
+.dialog-head {display:grid; gap:3px; align-items:start; margin-bottom:10px}
+.dialog-head h2 {font-size:1.13rem}
+.dialog-head small {color:var(--muted)}
+#reservation-form .dialog-head {padding-bottom:12px; border-bottom:1px solid var(--line)}
+.editor-fields {display:grid; gap:13px}
+.editor-fields > div {min-width:0}
+.form-heading,.form-row {font-size:.88rem; font-weight:700; margin:0 0 4px}
+.form-row,.picker-button {display:block; width:100%; text-align:left}
+.form-row + input {display:block; width:100%; min-width:0; min-height:44px; margin:4px 0 0; padding:7px; border:1px solid var(--line); border-radius:7px; background:var(--card); font-size:.95rem}
+input[aria-invalid="true"],button[aria-invalid="true"] {border-color:var(--rule)}
+.picker-button {border:1px solid var(--line); display:flex; justify-content:space-between; align-items:center; gap:8px; background:var(--card); font-size:.9rem}
+.picker-button span {color:var(--muted); white-space:nowrap}
+.targets-summary {color:var(--muted); margin-top:4px; font-size:.8rem}
+.error {margin-top:5px; color:var(--red); font-size:.8rem}
+.error:empty {display:none}
+.actions {display:flex; justify-content:flex-end; gap:6px; margin-top:11px}
+.primary {background:var(--button); color:var(--button-ink); font-weight:750; padding-inline:16px}
+.primary:hover {background:var(--button); box-shadow:inset 0 0 0 2px var(--button-ink)}
+@media (hover:hover) {.primary:hover {background:var(--button); box-shadow:0 0 0 2px var(--leaf)}}
+.check-row {display:flex; align-items:center; gap:10px; min-height:44px; padding:5px 7px; border-bottom:1px solid var(--line); cursor:pointer}
+.check-row input {width:19px; height:19px; accent-color:var(--leaf); margin:0}
+@keyframes settle {from {opacity:.35; transform:translateY(5px)} to {opacity:1; transform:none}}
+@media (prefers-reduced-motion:reduce) {*,*::before,*::after {animation:none!important; transition:none!important}}
+</style>
+</head>
+<body>
+<div class="shell">
+  <main id="home" class="screen" aria-labelledby="home-title">
+    <header class="page-top"><h1 id="home-title">ホーム</h1><span id="home-today" class="today-label">今日</span></header>
+    <div class="date-hero">
+      <button id="previous-day" class="arrow" aria-label="前日">‹</button>
+      <div class="picture"><div class="landscape" aria-hidden="true"></div><time id="home-date" class="date-stamp"></time></div>
+      <button id="next-day" class="arrow" aria-label="翌日">›</button>
+    </div>
+    <hr class="ink-rule">
+    <section class="panel"><div class="panel-heading"><h2><span aria-hidden="true">◇</span>プライベートの予定</h2></div><div id="home-private"></div></section>
+    <section class="panel"><div class="panel-heading"><h2><span aria-hidden="true">◷</span>時間の予定</h2></div><div id="home-hours"></div></section>
+  </main>
+  <main id="calendar" class="screen" aria-labelledby="calendar-title" hidden>
+    <header class="page-top"><h1 id="calendar-title">カレンダー</h1></header>
+    <div class="month-head">
+      <button id="previous-month" class="arrow" aria-label="前月">‹</button><h2 class="month-label" id="month-label"></h2><button id="next-month" class="arrow" aria-label="翌月">›</button>
+    </div>
+    <div class="month-grid" id="month-grid" aria-label="月間カレンダー"></div>
+    <div class="calendar-detail">
+      <h2 id="calendar-day"></h2>
+      <section class="panel"><div class="panel-heading"><h2><span aria-hidden="true">◇</span>プライベートの予定</h2></div><div id="calendar-private"></div></section>
+      <section class="panel"><div class="panel-heading"><h2><span aria-hidden="true">◷</span>時間の予定</h2></div><div id="calendar-hours"></div></section>
+    </div>
+  </main>
+  <main id="locks" class="screen" aria-labelledby="locks-title" hidden>
+    <header class="page-top"><h1 id="locks-title">アプリロック</h1></header>
+    <div class="lock-tabs" id="lock-mode" role="tablist" aria-label="ロックの種類">
+      <button id="usage-button" role="tab" aria-selected="true" aria-controls="usage">利用上限</button>
+      <button id="scheduled-button" role="tab" aria-selected="false" aria-controls="scheduled" tabindex="-1">時間帯ロック</button>
+    </div>
+    <section id="usage" class="panel" role="tabpanel" aria-labelledby="usage-button" tabindex="0"><h2>利用上限</h2><p class="empty">利用上限の枠はまだありません</p></section>
+    <div id="scheduled" role="tabpanel" aria-labelledby="scheduled-button" hidden>
+      <label class="repeat-field" for="lock-repeat">
+        繰り返し
+        <select id="lock-repeat">
+          <option value="repeat">曜日繰り返し</option>
+          <option value="once">1回のみ</option>
+        </select>
+      </label>
+      <section id="repeat" class="lock-block">
+        <h2>現在有効な枠</h2>
+        <div class="panel">
+          <div class="weekdays" aria-label="毎日"><span>月</span><span>火</span><span>水</span><span>木</span><span>金</span><span>土</span><span>日</span></div>
+          <p class="repeat-hours">22:00 〜 翌07:00</p><small>YouTube、Instagram</small>
+        </div>
+      </section>
+      <section id="once" class="lock-block" hidden>
+        <div class="section-label reservation-heading">
+          <h2>予約済み</h2>
+          <button class="add" id="add-reservation"><span aria-hidden="true">＋</span> 枠を追加</button>
+        </div>
+        <div id="reservations"></div>
+        <p class="status" id="reservation-status" role="status"></p>
+      </section>
+    </div>
+  </main>
+  <nav class="tabbar" aria-label="メインメニュー">
+    <button data-page="home" aria-current="page"><span class="symbol" aria-hidden="true">⌂</span>ホーム</button>
+    <button data-page="calendar"><span class="symbol" aria-hidden="true">▦</span>カレンダー</button>
+    <span aria-disabled="true"><span class="symbol" aria-hidden="true">♧</span>振り返り</span>
+    <button data-page="locks"><span class="lock-symbol" aria-hidden="true"></span>アプリロック</button>
+    <span aria-disabled="true"><span class="symbol" aria-hidden="true">⚙</span>設定</span>
+  </nav>
+</div>
+<dialog id="editor" aria-labelledby="editor-title">
+  <form id="reservation-form" novalidate>
+    <header class="dialog-head"><h2 id="editor-title">時間帯ロック枠を追加</h2><small>1回のみ</small></header>
+    <div class="editor-fields">
+      <div>
+        <p class="form-heading">対象アプリ・カテゴリ</p>
+        <button type="button" id="pick-apps" class="picker-button" aria-describedby="targets-summary targets-error">対象アプリを選択 <span id="target-count">0件</span></button>
+        <p id="targets-summary" class="targets-summary" hidden></p>
+        <p class="error" id="targets-error"></p>
+      </div>
+      <div>
+        <label class="form-row" for="start">開始日時</label>
+        <input form="reservation-form" id="start" type="datetime-local" aria-describedby="start-error" required>
+        <p class="error" id="start-error"></p>
+      </div>
+      <div>
+        <label class="form-row" for="end">終了日時</label>
+        <input form="reservation-form" id="end" type="datetime-local" aria-describedby="duration-note end-error" required>
+        <p class="error" id="end-error"></p>
+        <p class="targets-summary" id="duration-note">15分以上、1週間以内</p>
+      </div>
+    </div>
+    <div id="form-status" role="alert" class="error"></div>
+    <footer class="actions"><button type="button" id="cancel-editor">キャンセル</button><button class="primary" type="submit">確定</button></footer>
+  </form>
+</dialog>
+<dialog id="picker" aria-labelledby="picker-title">
+  <form method="dialog">
+    <header class="dialog-head"><h2 id="picker-title">対象アプリ・カテゴリ</h2><small>プレビュー用の選択肢</small></header>
+    <div class="panel">
+      <label class="check-row"><input type="checkbox" value="YouTube">YouTube</label>
+      <label class="check-row"><input type="checkbox" value="Instagram">Instagram</label>
+      <label class="check-row"><input type="checkbox" value="SNS">SNS（カテゴリ）</label>
+    </div>
+    <footer class="actions"><button value="cancel">キャンセル</button><button class="primary" value="apply">完了</button></footer>
+  </form>
+</dialog>
+<dialog id="delete-dialog" aria-labelledby="delete-title">
+  <form method="dialog">
+    <header class="dialog-head"><h2 id="delete-title">この予約を削除しますか？</h2><small id="delete-range"></small></header>
+    <footer class="actions"><button value="cancel" autofocus>キャンセル</button><button class="delete" value="delete">削除</button></footer>
+  </form>
+</dialog>
+<script id="logic">
+const MINUTE = 60_000;
+const WEEK = 7 * 24 * 60 * MINUTE;
+const pad = value => String(value).padStart(2, '0');
+function dateKey(date) {
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
+}
+function stepDay(key, amount) {
+  const date = new Date(key + 'T12:00');
+  date.setDate(date.getDate() + amount);
+  return dateKey(date);
+}
+function dateTimeValue(date) {
+  return `${dateKey(date)}T${pad(date.getHours())}:${pad(date.getMinutes())}`;
+}
+function localTime(value) {
+  if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(value)) return NaN;
+  const date = new Date(value);
+  return dateTimeValue(date) === value ? date.getTime() : NaN;
+}
+function errorsFor({start, end, targets}, now) {
+  const begin = localTime(start), finish = localTime(end);
+  const errors = {};
+  if (!targets.length) errors.targets = '対象アプリまたはカテゴリを1件以上選択してください。';
+  if (!Number.isFinite(begin)) errors.start = '有効な開始日時を入力してください。';
+  else if (begin <= now) errors.start = '開始日時は現在より後にしてください。';
+  if (!Number.isFinite(finish)) errors.end = '有効な終了日時を入力してください。';
+  else if (Number.isFinite(begin)) {
+    const duration = finish - begin;
+    if (duration <= 0) errors.end = '終了日時は開始日時より後にしてください。';
+    else if (duration < 15 * MINUTE) errors.end = 'ロック時間は15分以上にしてください。';
+    else if (duration > WEEK) errors.end = 'ロック時間は1週間以内にしてください。';
+  }
+  return errors;
+}
+function homeRetapAction(scrollTop, day, today) {
+  if (scrollTop > 1) return 'top';
+  return day === today ? 'stay' : 'today';
+}
+function homeDayDirection(from, to) {
+  return to === from ? 0 : to > from ? 1 : -1;
+}
+function homeSwipeOffset(x, y) {
+  if (Math.abs(x) < 40 || Math.abs(x) < 1.5 * Math.abs(y)) return 0;
+  return x < 0 ? 1 : -1;
+}
+function timelineWindow(day, now, sampleHour = 0) {
+  if (day !== dateKey(now)) return {firstHour:sampleHour, nowMinute:null};
+  return {
+    firstHour:Math.max(0, Math.min(19, now.getHours()-1)),
+    nowMinute:now.getHours()*60 + now.getMinutes()
+  };
+}
+</script>
+<script>
+const byId = id => document.getElementById(id);
+const names = ['日','月','火','水','木','金','土'];
+const emptyFixture = new URLSearchParams(location.search).get('empty') === '1';
+const reduced = matchMedia('(prefers-reduced-motion: reduce)');
+const hourHeight = 76;
+const initialNow = new Date();
+const home = byId('home');
+let activePage = 'home';
+let today = dateKey(initialNow), homeDay = today, calendarDay = today;
+const sampleHour = timelineWindow(today, initialNow).firstHour;
+let homeSlide = null, swipeStart = null;
+let targets = [], reservations = [], pendingDelete = null, submitted = false;
+const editor = byId('editor'), picker = byId('picker'), deletion = byId('delete-dialog');
+const inputs = {targets:byId('pick-apps'), start:byId('start'), end:byId('end')};
+
+function element(tag, className, content = '') {
+  const node = document.createElement(tag);
+  node.className = className;
+  node.textContent = content;
+  return node;
+}
+function dayLabel(key) {
+  const d = new Date(key + 'T12:00');
+  return `${d.getMonth()+1}月${d.getDate()}日（${names[d.getDay()]}）`;
+}
+function displayDateTime(value) {
+  return `${value.slice(0,10).replaceAll('-', '/')} ${value.slice(11)}`;
+}
+function minutesLabel(minutes) {
+  return `${pad(Math.floor(minutes/60))}:${pad(minutes%60)}`;
+}
+function privateCard(container, day) {
+  container.replaceChildren(day === today || emptyFixture
+    ? element('p', 'empty', '本日の予定はありません')
+    : element('p', 'private-event', '☕ 友人とお茶'));
+}
+function timeline(container, day, now = new Date()) {
+  const {firstHour, nowMinute} = timelineWindow(day, now, sampleHour);
+  let chart = container.lastElementChild;
+  if (!chart || Number(chart.dataset.firstHour) !== firstHour) {
+    chart = element('div', 'timeline');
+    chart.dataset.firstHour = firstHour;
+    chart.style.setProperty('--hour', hourHeight + 'px');
+    for (let hour = firstHour; hour < firstHour + 5; hour++) {
+      const row = element('div', 'axis-row');
+      row.append(element('time', '', minutesLabel(hour*60)));
+      chart.append(row);
+    }
+    if (emptyFixture) {
+      container.replaceChildren(element('p', 'empty', '時間の予定はありません'), chart);
+    } else {
+      const bands = [[24, '予定を見直す'], [93, '集中する時間'], [190, '散歩']];
+      for (const [sampleOffset, title] of bands) {
+        const at = sampleHour*60 + sampleOffset;
+        const offset = at - firstHour*60;
+        if (offset < 0 || offset >= 275) continue;
+        const band = element('div', 'event-band');
+        band.style.top = offset/60*hourHeight + 'px';
+        band.append(element('time', '', minutesLabel(at)), element('span', '', title));
+        chart.append(band);
+      }
+      container.replaceChildren(chart);
+    }
+  }
+  let marker = chart.querySelector('.now-marker');
+  if (nowMinute === null) {
+    marker?.remove();
+    return;
+  }
+  if (!marker) {
+    marker = element('div', 'now-marker');
+    marker.setAttribute('role', 'img');
+    chart.append(marker);
+  }
+  marker.setAttribute('aria-label', `現在時刻 ${minutesLabel(nowMinute)}`);
+  marker.style.top = (nowMinute-firstHour*60)/60*hourHeight + 13 + 'px';
+}
+function renderHome() {
+  const d = new Date(homeDay + 'T12:00');
+  const stamp = byId('home-date');
+  const meta = element('span', '', `${d.getMonth()+1}月`);
+  meta.append(document.createElement('br'), `${names[d.getDay()]}曜日`);
+  stamp.dateTime = homeDay;
+  stamp.setAttribute('aria-label', dayLabel(homeDay));
+  stamp.replaceChildren(element('strong', '', String(d.getDate())), meta);
+  byId('home-today').hidden = homeDay !== today;
+  privateCard(byId('home-private'), homeDay);
+  timeline(byId('home-hours'), homeDay);
+}
+function cancelHomeSlide() {
+  homeSlide?.remove();
+  homeSlide = null;
+}
+function snapshotHome() {
+  const snapshot = home.cloneNode(true);
+  snapshot.removeAttribute('id');
+  for (const node of snapshot.querySelectorAll('[id]')) node.removeAttribute('id');
+  return snapshot;
+}
+function moveHomeDay(day) {
+  const direction = homeDayDirection(homeDay, day);
+  if (!direction) return;
+  cancelHomeSlide();
+  const before = reduced.matches ? null : snapshotHome();
+  const scrollTop = home.scrollTop;
+  homeDay = day;
+  renderHome();
+  if (!before) return;
+
+  const overlay = element('div', 'home-slide');
+  overlay.inert = true;
+  overlay.setAttribute('aria-hidden', 'true');
+  const after = snapshotHome();
+  overlay.append(before, after);
+  home.after(overlay);
+  homeSlide = overlay;
+  before.scrollTop = scrollTop;
+  after.scrollTop = home.scrollTop;
+  const motion = {duration:320, easing:'ease-in-out', fill:'both'};
+  const shift = percent => ({transform:`translateX(${percent}%)`});
+  before.animate([shift(0), shift(-100*direction)], motion);
+  after.animate([shift(100*direction), shift(0)], motion).onfinish = () => {
+    if (homeSlide === overlay) cancelHomeSlide();
+  };
+}
+function selectCalendar(key, restoreFocus = false) {
+  calendarDay = key;
+  const date = new Date(key + 'T12:00');
+  const month = date.getMonth(), year = date.getFullYear();
+  const first = new Date(year,month,1,12);
+  const preceding = (first.getDay()+6)%7;
+  const days = new Date(year,month+1,0,12).getDate();
+  const grid = byId('month-grid');
+  byId('month-label').replaceChildren(element('small', '', `${year}年`), element('strong', '', String(month+1)), element('span', '', '月'));
+  grid.replaceChildren(...['月','火','水','木','金','土','日'].map((name,i) => element('span', `weekday ${i===6?'sun':i===5?'sat':''}`, name)));
+  for (let i = 0; i < Math.ceil((preceding+days)/7)*7; i++) {
+    const date = new Date(year,month,1+i-preceding,12);
+    const cellKey = dateKey(date);
+    const button = element('button', date.getMonth() !== month ? 'outside' : i%7===6 ? 'sun' : i%7===5 ? 'sat' : '', String(date.getDate()));
+    button.dataset.day = cellKey;
+    button.setAttribute('aria-label', dayLabel(cellKey));
+    button.setAttribute('aria-pressed', String(cellKey === key));
+    if (cellKey === today) button.setAttribute('aria-current', 'date');
+    button.addEventListener('click', () => selectCalendar(cellKey, true));
+    grid.append(button);
+    if (restoreFocus && cellKey === key) button.focus({preventScroll:true});
+  }
+  byId('calendar-day').textContent = dayLabel(key);
+  privateCard(byId('calendar-private'), key);
+  timeline(byId('calendar-hours'), key);
+}
+function moveMonth(offset) {
+  const d = new Date(calendarDay + 'T12:00');
+  selectCalendar(dateKey(new Date(d.getFullYear(),d.getMonth()+offset,1,12)));
+}
+function refreshClock() {
+  const now = new Date();
+  const nextToday = dateKey(now);
+  if (today !== nextToday) {
+    cancelHomeSlide();
+    today = nextToday;
+    renderHome();
+    selectCalendar(calendarDay, document.activeElement?.dataset.day === calendarDay);
+  } else {
+    if (homeDay === today) timeline(byId('home-hours'), homeDay, now);
+    if (calendarDay === today) timeline(byId('calendar-hours'), calendarDay, now);
+  }
+}
+function tickClock() {
+  refreshClock();
+  setTimeout(tickClock, MINUTE - Date.now() % MINUTE);
+}
+function showPage(id) {
+  refreshClock();
+  if (id === activePage) {
+    if (id !== 'home') return;
+    const action = homeRetapAction(home.scrollTop, homeDay, today);
+    if (action === 'top') {
+      cancelHomeSlide();
+      home.scrollTo({top:0, behavior:reduced.matches?'instant':'smooth'});
+    }
+    if (action === 'today') moveHomeDay(today);
+    return;
+  }
+  cancelHomeSlide();
+  swipeStart = null;
+  byId(activePage).hidden = true;
+  byId(id).hidden = false;
+  activePage = id;
+  for (const button of document.querySelectorAll('[data-page]')) {
+    if (button.dataset.page === id) button.setAttribute('aria-current', 'page');
+    else button.removeAttribute('aria-current');
+  }
+}
+const lockTabs = [...byId('lock-mode').querySelectorAll('[role="tab"]')];
+function selectLockTab(selected) {
+  for (const tab of lockTabs) {
+    const active = tab === selected;
+    tab.setAttribute('aria-selected', String(active));
+    tab.tabIndex = active ? 0 : -1;
+    byId(tab.getAttribute('aria-controls')).hidden = !active;
+  }
+}
+function renderReservations(focusIndex = -1) {
+  const list = byId('reservations');
+  if (!reservations.length) {
+    list.replaceChildren(element('p', 'empty', '予約はまだありません'));
+    if (focusIndex >= 0) byId('add-reservation').focus();
+    return;
+  }
+  list.replaceChildren();
+  const removeButtons = [];
+  for (const [index, item] of reservations.entries()) {
+    const row = element('div', 'panel reservation');
+    const range = element('div', 'reservation-range');
+    const arrow = element('span', '', '→');
+    arrow.setAttribute('aria-hidden', 'true');
+    for (const [label, value] of [['開始',item.start],['終了',item.end]]) {
+      if (label === '終了') range.append(arrow);
+      const time = element('time', '');
+      time.dateTime = value;
+      time.setAttribute('aria-label', label + ' ' + displayDateTime(value));
+      time.append(element('small', '', value.slice(0,10).replaceAll('-', '/')),
+        element('strong', '', value.slice(11)));
+      range.append(time);
+    }
+    const remove = element('button', '', '削除');
+    remove.setAttribute('aria-label', `${displayDateTime(item.start)}の予約を削除`);
+    remove.addEventListener('click', () => {
+      pendingDelete = index;
+      byId('delete-range').textContent = `${displayDateTime(item.start)} 〜 ${displayDateTime(item.end)}`;
+      deletion.returnValue = 'cancel';
+      deletion.showModal();
+    });
+    removeButtons.push(remove);
+    const footer = element('div', 'reservation-footer');
+    footer.append(element('span', '', item.targets.join('、')), remove);
+    row.append(range, footer);
+    list.append(row);
+  }
+  if (focusIndex >= 0) removeButtons[Math.min(focusIndex, removeButtons.length-1)].focus();
+}
+function showTargets() {
+  byId('target-count').textContent = targets.length + '件';
+  byId('targets-summary').textContent = targets.join('、');
+  byId('targets-summary').hidden = !targets.length;
+}
+function formValues() {
+  return {start:inputs.start.value, end:inputs.end.value, targets:[...targets]};
+}
+function renderErrors(errors) {
+  for (const [key, input] of Object.entries(inputs)) {
+    const message = errors[key];
+    byId(key+'-error').textContent = message || '';
+    if (message) input.setAttribute('aria-invalid', 'true');
+    else input.removeAttribute('aria-invalid');
+  }
+}
+function openEditor() {
+  targets = [];
+  submitted = false;
+  const start = Math.ceil((Date.now()+MINUTE)/MINUTE)*MINUTE;
+  inputs.start.value = dateTimeValue(new Date(start));
+  inputs.end.value = dateTimeValue(new Date(start+30*MINUTE));
+  showTargets();
+  renderErrors({});
+  byId('form-status').textContent = '';
+  byId('reservation-status').textContent = '';
+  editor.showModal();
+}
+for (const button of document.querySelectorAll('[data-page]')) button.addEventListener('click', () => showPage(button.dataset.page));
+byId('previous-day').addEventListener('click', () => moveHomeDay(stepDay(homeDay,-1)));
+byId('next-day').addEventListener('click', () => moveHomeDay(stepDay(homeDay,1)));
+home.addEventListener('pointerdown', event => {
+  cancelHomeSlide();
+  if (event.isPrimary && event.pointerType === 'touch' && !event.target.closest('button')) {
+    swipeStart = event;
+  }
+});
+home.addEventListener('pointercancel', () => {swipeStart = null;});
+home.addEventListener('pointerup', event => {
+  if (swipeStart?.pointerId !== event.pointerId) return;
+  const offset = homeSwipeOffset(event.clientX-swipeStart.clientX, event.clientY-swipeStart.clientY);
+  swipeStart = null;
+  if (offset) moveHomeDay(stepDay(homeDay,offset));
+});
+home.addEventListener('scroll', () => {
+  if (homeSlide && home.scrollTop !== homeSlide.lastElementChild.scrollTop) cancelHomeSlide();
+});
+home.addEventListener('focusin', cancelHomeSlide);
+window.addEventListener('resize', cancelHomeSlide);
+reduced.addEventListener('change', cancelHomeSlide);
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) cancelHomeSlide();
+  else refreshClock();
+});
+byId('previous-month').addEventListener('click', () => moveMonth(-1));
+byId('next-month').addEventListener('click', () => moveMonth(1));
+for (const [index, tab] of lockTabs.entries()) {
+  tab.addEventListener('click', () => selectLockTab(tab));
+  tab.addEventListener('keydown', event => {
+    const destination = {ArrowLeft:1-index, ArrowRight:1-index, Home:0, End:1}[event.key];
+    if (!Number.isInteger(destination)) return;
+    event.preventDefault();
+    selectLockTab(lockTabs[destination]);
+    lockTabs[destination].focus();
+  });
+}
+byId('lock-repeat').addEventListener('change', event => {
+  const once = event.target.value === 'once';
+  byId('repeat').hidden = once;
+  byId('once').hidden = !once;
+});
+byId('add-reservation').addEventListener('click', openEditor);
+byId('cancel-editor').addEventListener('click', () => editor.close());
+inputs.targets.addEventListener('click', () => {
+  for (const box of picker.querySelectorAll('input')) box.checked = targets.includes(box.value);
+  picker.returnValue = 'cancel';
+  picker.showModal();
+});
+picker.addEventListener('close', () => {
+  if (picker.returnValue !== 'apply') return;
+  targets = Array.from(picker.querySelectorAll('input:checked'), box => box.value);
+  showTargets();
+  if (submitted) renderErrors(errorsFor(formValues(), Date.now()));
+});
+for (const input of [inputs.start,inputs.end]) {
+  input.addEventListener('change', () => {
+    const errors = errorsFor(formValues(), Date.now());
+    if (!submitted) delete errors.targets;
+    renderErrors(errors);
+  });
+}
+byId('reservation-form').addEventListener('submit', event => {
+  event.preventDefault();
+  const values = formValues(), errors = errorsFor(values, Date.now());
+  submitted = true;
+  renderErrors(errors);
+  const firstError = Object.keys(errors)[0];
+  if (firstError) {
+    byId('form-status').textContent = '入力内容を確認してください。';
+    inputs[firstError].focus();
+    return;
+  }
+  reservations.push(values);
+  reservations.sort((a,b) => a.start.localeCompare(b.start));
+  editor.close();
+  renderReservations();
+  byId('reservation-status').textContent = 'ロックを予約しました。';
+});
+deletion.addEventListener('close', () => {
+  if (deletion.returnValue === 'delete' && pendingDelete !== null) {
+    reservations.splice(pendingDelete,1);
+    renderReservations(pendingDelete);
+    byId('reservation-status').textContent = '予約を削除しました。';
+  }
+  pendingDelete = null;
+});
+renderHome();
+selectCalendar(calendarDay);
+renderReservations();
+tickClock();
+</script>
+</body>
+</html>

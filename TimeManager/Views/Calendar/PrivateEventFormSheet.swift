@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 
 struct PrivateEventFormSheet: View {
     @StateObject private var viewModel: PrivateEventFormViewModel
@@ -47,18 +48,38 @@ struct PrivateEventFormSheet: View {
                     if viewModel.frequency == .weekly {
                         HStack {
                             ForEach([2, 3, 4, 5, 6, 7, 1], id: \.self) { day in
-                                Button(["日", "月", "火", "水", "木", "金", "土"][day - 1]) {
-                                    if viewModel.repeatWeekdays.contains(day) { viewModel.repeatWeekdays.removeAll { $0 == day } }
-                                    else { viewModel.repeatWeekdays.append(day) }
+                                if let weekday = Weekday(calendarWeekday: day) {
+                                    let isEnabled = viewModel.weekdayCondition.allowsSelection(of: weekday)
+                                    let isSelected = viewModel.repeatWeekdays.contains(day)
+                                    Button(weekday.shortLabel) { viewModel.toggleWeekday(day) }
+                                        .buttonStyle(.borderless)
+                                        .frame(maxWidth: .infinity, minHeight: 44)
+                                        .background(isSelected ? Color.appLeafFaint : Color.clear, in: RoundedRectangle(cornerRadius: 8))
+                                        .disabled(!isEnabled)
+                                        .opacity(isEnabled ? 1 : 0.45)
+                                        .accessibilityLabel(isEnabled ? "\(weekday.shortLabel)曜日" : "\(weekday.shortLabel)曜日、平日のみでは選択できません")
+                                        .accessibilityAddTraits(isSelected ? .isSelected : [])
                                 }
-                                .buttonStyle(.borderless)
-                                .frame(maxWidth: .infinity, minHeight: 44)
-                                .background(viewModel.repeatWeekdays.contains(day) ? Color.appLeafFaint : Color.clear, in: RoundedRectangle(cornerRadius: 8))
-                                .accessibilityAddTraits(viewModel.repeatWeekdays.contains(day) ? .isSelected : [])
                             }
                         }
+                        Picker("曜日条件", selection: Binding(
+                            get: { viewModel.weekdayCondition }, set: { viewModel.setWeekdayCondition($0) }
+                        )) {
+                            ForEach(WeeklyDayCondition.allCases) { Text($0.label).tag($0) }
+                        }
+                        .pickerStyle(.segmented)
+                        .accessibilityIdentifier("private-weekday-condition")
+                        if viewModel.weekdayCondition == .businessDaysOnly {
+                            Text(WeeklyDayCondition.businessDaysDescription).font(.footnote).foregroundStyle(.secondary)
+                        }
+                        if let notice = viewModel.weekdayConditionNotice {
+                            Text(notice).font(.footnote).foregroundStyle(.secondary)
+                        }
+                        if let error = viewModel.businessDaysError {
+                            Text(error).font(.caption).foregroundStyle(Color.appSeal)
+                        }
                     }
-                    fieldError("repeat")
+                    if viewModel.businessDaysError == nil { fieldError("repeat") }
                     if viewModel.frequency != .once {
                         Picker("繰返し終了", selection: $viewModel.endsOnDate) {
                             Text("終了なし").tag(false); Text("指定日まで").tag(true)
@@ -95,6 +116,19 @@ struct PrivateEventFormSheet: View {
                 }
             }
             .disabled(viewModel.isSaving)
+            .safeAreaInset(edge: .top) {
+                if viewModel.canRetryOperation, let message = viewModel.errorMessage {
+                    OperationResultBanner(message: message, isError: true, retry: {
+                        Task { if await viewModel.retryFailedOperation() { dismiss() } }
+                    }, dismiss: { viewModel.clearError() })
+                    .padding(12)
+                }
+            }
+            .onChange(of: viewModel.errorMessage) { message in
+                if viewModel.canRetryOperation, let message {
+                    UIAccessibility.post(notification: .announcement, argument: message)
+                }
+            }
             .navigationTitle(viewModel.isEditing ? "プライベートの予定を編集" : "プライベートの予定を追加")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -108,7 +142,8 @@ struct PrivateEventFormSheet: View {
                             if viewModel.isSeries && !viewModel.isWholeSeriesContext { confirmSave = true }
                             else { Task { if await viewModel.save() { dismiss() } } }
                         }
-                            .accessibilityIdentifier("private-save")
+                        .disabled(viewModel.businessDaysError != nil)
+                        .accessibilityIdentifier("private-save")
                     }
                 }
             }
@@ -131,7 +166,7 @@ struct PrivateEventFormSheet: View {
                 Button("キャンセル", role: .cancel) {}
             }
             .alert("プライベートの予定", isPresented: Binding(
-                get: { viewModel.errorMessage != nil },
+                get: { viewModel.errorMessage != nil && !viewModel.canRetryOperation },
                 set: { if !$0 { viewModel.clearError() } }
             )) {
                 Button("OK") { viewModel.clearError() }

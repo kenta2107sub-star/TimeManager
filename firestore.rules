@@ -4,20 +4,182 @@ service cloud.firestore {
     match /users/{uid} {
       allow read, write: if request.auth != null && request.auth.uid == uid;
 
+      function isOwner() {
+        return request.auth != null && request.auth.uid == uid;
+      }
+      function isUUID(value) {
+        return value is string && value.matches('^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$');
+      }
+      function isDay(value) {
+        return value is string && value.matches('^[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])$');
+      }
+      function isTime(value) {
+        return value is string && value.matches('^([01][0-9]|2[0-3]):[0-5][0-9]$');
+      }
+      function weekdays() {
+        return ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'];
+      }
+      function isCondition(value) {
+        return value in ['includeHolidays', 'businessDaysOnly'];
+      }
+      function isSavedRow(row) {
+        let fields = ['rowID', 'title', 'startTime', 'endTime', 'categoryId', 'isProtectedTime',
+                      'preNotifyMinutesList', 'followUpMinutesList'];
+        return row is map && row.keys().hasAll(fields) && row.keys().hasOnly(fields)
+          && isUUID(row.rowID) && row.title is string && row.title.size() > 0 && row.title.size() <= 50
+          && isTime(row.startTime) && isTime(row.endTime) && row.startTime != row.endTime
+          && row.categoryId is string && row.categoryId.size() > 0 && row.isProtectedTime is bool
+          && row.preNotifyMinutesList is list && row.followUpMinutesList is list;
+      }
+      function isVersion(version, rowID) {
+        let required = ['validFrom', 'weekdayCondition', 'content'];
+        return version is map && version.keys().hasAll(required) && version.keys().hasOnly(['validFrom', 'validUntil', 'weekdayCondition', 'content'])
+          && isDay(version.validFrom)
+          && (!('validUntil' in version) || (isDay(version.validUntil) && version.validFrom < version.validUntil))
+          && isCondition(version.weekdayCondition) && isSavedRow(version.content) && version.content.rowID == rowID;
+      }
+      function isOccurrenceExclusion(value) {
+        return value is map && value.keys().hasAll(['from', 'weekday', 'holidayScope'])
+          && value.keys().hasOnly(['from', 'until', 'weekday', 'holidayScope'])
+          && isDay(value.from) && (!('until' in value) || (isDay(value.until) && value.from < value.until))
+          && value.weekday in weekdays() && value.holidayScope in ['any', 'ordinary', 'holiday'];
+      }
+      function validOccurrenceExclusions(data) {
+        return !('occurrenceExclusions' in data) || (data.occurrenceExclusions is list
+          && (data.occurrenceExclusions.size() == 0
+            || (isOccurrenceExclusion(data.occurrenceExclusions[0])
+              && isOccurrenceExclusion(data.occurrenceExclusions[data.occurrenceExclusions.size() - 1]))));
+      }
+      function validAppliedRow(data, scheduleID) {
+        let fields = ['sourceID', 'rowID', 'weekday', 'versions'];
+        let baseID = 'applied_' + data.sourceID + '_' + data.rowID + '_' + data.weekday;
+        return data.keys().hasAll(fields)
+          && data.keys().hasOnly(['sourceID', 'rowID', 'weekday', 'versions', 'operationID', 'occurrenceExclusions'])
+          && isUUID(data.sourceID) && isUUID(data.rowID) && data.weekday in weekdays()
+          && (('operationID' in data) ? (isUUID(data.operationID) && scheduleID == baseID + '_' + data.operationID) : scheduleID == baseID)
+          && validOccurrenceExclusions(data)
+          && data.versions is list
+          && (data.versions.size() == 0
+              || (isVersion(data.versions[0], data.rowID)
+                  && isVersion(data.versions[data.versions.size() - 1], data.rowID)));
+      }
+      function isCount(value) {
+        return value is int && value >= 0;
+      }
+      function isApplyResult(result) {
+        let fields = ['added', 'updated', 'removed', 'unchanged', 'skippedDuplicates',
+                      'weekdays', 'weekdayCondition', 'scheduleIDs'];
+        return result is map && result.keys().hasAll(fields) && result.keys().hasOnly(fields)
+          && isCount(result.added) && isCount(result.updated) && isCount(result.removed)
+          && isCount(result.unchanged) && isCount(result.skippedDuplicates)
+          && result.weekdays is list && result.weekdays.size() > 0 && result.weekdays.size() <= 7
+          && result.weekdays.hasOnly(weekdays()) && isCondition(result.weekdayCondition)
+          && result.scheduleIDs is list;
+      }
+      function isRevision(data) {
+        return data.keys().hasOnly(['revision']) && data.revision is int;
+      }
+      function advancesScheduleRevision() {
+        let state = /databases/$(database)/documents/users/$(uid)/scheduleWriteState/current;
+        let previous = exists(state) ? get(state).data.revision : 0;
+        return getAfter(state).data.revision == previous + 1;
+      }
+      function addsExclusions(data) {
+        return 'occurrenceExclusions' in data && data.occurrenceExclusions.size() > 0;
+      }
+      function validScheduleFields(data) {
+        return (!('weekdayCondition' in data) || isCondition(data.weekdayCondition))
+          && (!('recurrenceStartDay' in data) || isDay(data.recurrenceStartDay))
+          && validOccurrenceExclusions(data);
+      }
+
       match /privateEvents/{eventId} {
         allow read, write: if request.auth != null && request.auth.uid == uid;
       }
       match /schedules/{scheduleId} {
-        allow read, write: if request.auth != null && request.auth.uid == uid;
+        allow read, delete: if isOwner();
+        allow create: if isOwner() && validScheduleFields(request.resource.data)
+          && (!(scheduleId.matches('^saved_.*') || addsExclusions(request.resource.data)) || advancesScheduleRevision());
+        allow update: if isOwner() && validScheduleFields(request.resource.data)
+          && (!request.resource.data.diff(resource.data).affectedKeys().hasAny(['occurrenceExclusions'])
+            || advancesScheduleRevision());
       }
       match /categories/{categoryId} {
         allow read, write: if request.auth != null && request.auth.uid == uid;
       }
+      // A queued record can restore a previously released one-off's category references.
+      function hasActivity(data) {
+        return data.get('status', 'notDone') != 'notDone'
+          || data.get('actualStartAt', null) != null || data.get('actualEndAt', null) != null
+          || data.get('reason', null) != null
+          || (data.get('reasonNote', null) is string && data.reasonNote.size() > 0);
+      }
+      function hasCategoryAfter(id) {
+        return id is string && id.size() > 0
+          && existsAfter(/databases/$(database)/documents/users/$(uid)/categories/$(id));
+      }
+      function hasExceptionCategoryAfter(id) {
+        let path = /databases/$(database)/documents/users/$(uid)/scheduleExceptions/$(id);
+        let fields = existsAfter(path) ? getAfter(path).data.get('overrideFields', {}) : {};
+        return fields.get('isDeleted', 'false') == 'true' || !('categoryId' in fields)
+          || hasCategoryAfter(fields.categoryId);
+      }
+      function hasHistoryCategoriesAfter(id) {
+        let path = /databases/$(database)/documents/users/$(uid)/schedules/$(id);
+        let original = existsAfter(path) ? getAfter(path).data : {};
+        return original.get('repeatType', '') != 'once'
+          || original.get('occurrenceExclusions', []).size() == 0
+          || (hasCategoryAfter(original.categoryId)
+              && hasExceptionCategoryAfter(id + '_' + original.date));
+      }
       match /records/{recordId} {
-        allow read, write: if request.auth != null && request.auth.uid == uid;
+        allow read, delete: if isOwner();
+        allow create: if isOwner() && (!hasActivity(request.resource.data)
+          || hasHistoryCategoriesAfter(request.resource.data.scheduleId));
+        allow update: if isOwner() && (!hasActivity(request.resource.data)
+          || (resource.data.scheduleId == request.resource.data.scheduleId && hasActivity(resource.data))
+          || hasHistoryCategoriesAfter(request.resource.data.scheduleId));
       }
       match /scheduleExceptions/{exceptionId} {
         allow read, write: if request.auth != null && request.auth.uid == uid;
+      }
+      match /savedSchedules/{sourceID} {
+        allow read: if isOwner();
+        allow create: if isOwner() && isUUID(sourceID)
+          && request.resource.data.keys().hasAll(['name', 'rows']) && request.resource.data.keys().hasOnly(['name', 'rows'])
+          && request.resource.data.name is string && request.resource.data.name.matches('(?s).*[^\\s].*')
+          && request.resource.data.rows is list && request.resource.data.rows.size() > 0
+          && isSavedRow(request.resource.data.rows[0])
+          && isSavedRow(request.resource.data.rows[request.resource.data.rows.size() - 1]);
+      }
+      match /appliedScheduleRows/{scheduleID} {
+        allow read: if isOwner();
+        allow create: if isOwner() && validAppliedRow(request.resource.data, scheduleID)
+          && request.resource.data.versions.size() > 0
+          && (!('operationID' in request.resource.data) || advancesScheduleRevision())
+          && exists(/databases/$(database)/documents/users/$(uid)/savedSchedules/$(request.resource.data.sourceID));
+        allow update: if isOwner() && validAppliedRow(request.resource.data, scheduleID)
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['versions', 'occurrenceExclusions'])
+          && (!request.resource.data.diff(resource.data).affectedKeys().hasAny(['occurrenceExclusions'])
+            || advancesScheduleRevision());
+      }
+      match /savedScheduleOperations/{operationID} {
+        allow read: if isOwner();
+        allow create: if isOwner() && isUUID(operationID)
+          && request.resource.data.keys().hasAll(['sourceID', 'requestDigest', 'effectiveDay', 'result'])
+          && request.resource.data.keys().hasOnly(['sourceID', 'requestDigest', 'effectiveDay', 'result'])
+          && isUUID(request.resource.data.sourceID)
+          && request.resource.data.requestDigest is string && request.resource.data.requestDigest.matches('^[0-9a-f]{64}$')
+          && isDay(request.resource.data.effectiveDay) && isApplyResult(request.resource.data.result)
+          && advancesScheduleRevision()
+          && exists(/databases/$(database)/documents/users/$(uid)/savedSchedules/$(request.resource.data.sourceID));
+      }
+      match /scheduleWriteState/{stateID} {
+        allow read: if isOwner() && stateID == 'current';
+        allow create: if isOwner() && stateID == 'current' && isRevision(request.resource.data)
+          && request.resource.data.revision == 1;
+        allow update: if isOwner() && stateID == 'current' && isRevision(request.resource.data)
+          && request.resource.data.revision == resource.data.revision + 1;
       }
     }
   }

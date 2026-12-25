@@ -60,6 +60,31 @@ final class RangeTimelineTests: XCTestCase {
         XCTAssertEqual(ScheduleTimelineLayout.placements([segment], hasRecordControls: true).first?.height, 44)
     }
 
+    func testCurrentTimeUsesLocalDayAndSharedMapEvenWithNoSchedules() throws {
+        let cal = calendar()
+        let day = date(calendar: cal)
+        let previous = try XCTUnwrap(cal.date(byAdding: .day, value: -1, to: day))
+        let next = try XCTUnwrap(cal.date(byAdding: .day, value: 1, to: day))
+        let now = try XCTUnwrap(cal.date(bySettingHour: 9, minute: 1, second: 59, of: day))
+        let minute = try XCTUnwrap(ScheduleTiming.currentMinute(on: day, at: now, calendar: cal))
+
+        XCTAssertEqual(minute, 541)
+        XCTAssertEqual(ScheduleTiming.currentMinute(on: day, at: now.addingTimeInterval(1), calendar: cal), 542)
+        XCTAssertNil(ScheduleTiming.currentMinute(on: previous, at: now, calendar: cal))
+        XCTAssertNil(ScheduleTiming.currentMinute(on: next, at: now, calendar: cal))
+        XCTAssertNil(ScheduleTiming.currentMinute(on: day, at: next, calendar: cal))
+        XCTAssertEqual(ScheduleTiming.currentMinute(on: next, at: next, calendar: cal), 0)
+        XCTAssertEqual(ScheduleTimelineLayout.VerticalMap([]).y(at: Double(minute)), 811.5)
+        XCTAssertEqual(ScheduleTimelineLayout.initialScrollHour(firstSegment: nil, currentMinute: minute), 8)
+        XCTAssertEqual(ScheduleTimelineLayout.initialScrollHour(firstSegment: nil, currentMinute: nil), 0)
+        XCTAssertEqual(ScheduleTimelineLayout.initialScrollHour(firstSegment: nil, currentMinute: 1439), 22)
+
+        let occurrence = try XCTUnwrap(ScheduleOccurrence(schedule: schedule("short", "09:00", "09:02"), startDate: day, calendar: cal))
+        let segment = try XCTUnwrap(ScheduleDaySegment(occurrence: occurrence, on: day, calendar: cal))
+        XCTAssertEqual(ScheduleTimelineLayout.VerticalMap([segment]).y(at: Double(minute)), 833)
+        XCTAssertEqual(ScheduleTimelineLayout.initialScrollHour(firstSegment: segment, currentMinute: 1439), 8)
+    }
+
     func testShortPrivateDatesAlwaysKeepRangeAndBothCrossYearEndpoints() {
         XCTAssertEqual(PrivateEvent(id: "a", title: "a", date: "2026-11-01").shortDateRangeText, "11/1")
         XCTAssertEqual(PrivateEvent(id: "a", title: "a", date: "2026-11-01", endDate: "2026-11-02").shortDateRangeText, "11/1~11/2")

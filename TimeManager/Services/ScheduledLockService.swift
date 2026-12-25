@@ -6,6 +6,7 @@ import ManagedSettings
 
 protocol DeviceActivityCenterControlling {
     var activities: [DeviceActivityName] { get }
+    func nextInterval(for schedule: DeviceActivitySchedule) -> DateInterval?
     func startMonitoring(
         _ activity: DeviceActivityName,
         during schedule: DeviceActivitySchedule,
@@ -14,7 +15,11 @@ protocol DeviceActivityCenterControlling {
     func stopMonitoring(_ activities: [DeviceActivityName])
 }
 
-extension DeviceActivityCenter: DeviceActivityCenterControlling {}
+extension DeviceActivityCenter: DeviceActivityCenterControlling {
+    func nextInterval(for schedule: DeviceActivitySchedule) -> DateInterval? {
+        schedule.nextInterval
+    }
+}
 
 protocol ScheduledLockShieldControlling {
     func apply(frame: ScheduledLockFrame)
@@ -118,17 +123,27 @@ final class ScheduledLockService: ObservableObject {
             registrationError = nil
             return false
         }
+        if let range = frame.dateRange, range.start <= now() {
+            validationError = .startNotFuture
+            registrationError = nil
+            return false
+        }
         validationError = nil
 
         let previous = settings
+        guard !previous.active.contains(where: { $0.id == frame.id }),
+              !previous.draft.contains(where: { $0.id == frame.id })
+        else { return false }
         do {
             try register(frame)
 
             var candidate = previous
             candidate.active.append(frame)
             candidate.draft.append(frame)
-            candidate.activeDateKey = dateKey(for: now())
-            candidate.registeredTimeZoneIdentifier = timeZone().identifier
+            if frame.dateRange == nil {
+                candidate.activeDateKey = dateKey(for: now())
+                candidate.registeredTimeZoneIdentifier = timeZone().identifier
+            }
             candidate.monitoringGeneration += 1
             try settingsStore.save(candidate)
 
@@ -141,12 +156,20 @@ final class ScheduledLockService: ObservableObject {
             activityCenter.stopMonitoring([frame.activityName])
             shieldController.clear(frameID: frame.id)
             settings = previous
-            registrationError = mapRegistrationError(error)
+            if (error as? ScheduledLockValidationError) == .startNotFuture {
+                validationError = .startNotFuture
+                registrationError = nil
+            } else {
+                registrationError = mapRegistrationError(error)
+            }
             return false
         }
     }
 
     func updateDraft(_ frame: ScheduledLockFrame) throws {
+        guard frame.dateRange == nil,
+              !settings.active.contains(where: { $0.id == frame.id && $0.dateRange != nil })
+        else { return }
         if let error = frameValidationError(frame) {
             validationError = error
             throw error
@@ -175,7 +198,7 @@ final class ScheduledLockService: ObservableObject {
 
     func deleteDraft(id: UUID) throws {
         var candidate = settings
-        candidate.draft.removeAll { $0.id == id }
+        candidate.draft.removeAll { $0.id == id && $0.dateRange == nil }
         do {
             try settingsStore.save(candidate)
             settings = candidate
@@ -187,11 +210,36 @@ final class ScheduledLockService: ObservableObject {
         }
     }
 
-    func reconcileOnForeground() async {
-        let persisted = settingsStore.load()
-        settings = persisted
+    func cancelReservation(id: UUID) {
+        guard let frame = settings.active.first(where: { $0.id == id && $0.dateRange != nil })
+        else { return }
+        var candidate = settings
+        candidate.active.removeAll { $0.id == id }
+        candidate.draft.removeAll { $0.id == id }
+        candidate.monitoringGeneration += 1
 
+        do {
+            try settingsStore.save(candidate)
+            activityCenter.stopMonitoring([frame.activityName])
+            shieldController.clear(frameID: id)
+            settings = candidate
+            clearErrors()
+        } catch {
+            registrationError = .registrationFailed
+        }
+    }
+
+    func reconcileOnForeground() async {
         let currentDate = now()
+        var persisted = settingsStore.load()
+        settings = persisted
+        do {
+            try removeExpiredReservations(from: &persisted, at: currentDate)
+        } catch {
+            registrationError = .registrationFailed
+            return
+        }
+
         let todayKey = dateKey(for: currentDate)
         let currentTimeZone = timeZone().identifier
         let shouldPromoteDraft = persisted.activeDateKey != todayKey
@@ -221,6 +269,9 @@ final class ScheduledLockService: ObservableObject {
         let oldFrames = Dictionary(uniqueKeysWithValues: persisted.active.map { ($0.id, $0) })
         let timeZoneChanged = persisted.registeredTimeZoneIdentifier != currentTimeZone
         let framesToRegister = candidateActive.filter { frame in
+            if let range = frame.dateRange {
+                return range.start > currentDate && !registeredNames.contains(frame.activityName)
+            }
             guard registeredNames.contains(frame.activityName),
                   let old = oldFrames[frame.id]
             else { return true }
@@ -261,6 +312,7 @@ final class ScheduledLockService: ObservableObject {
             let rollbackSucceeded = rollback(
                 from: candidateActive,
                 to: persisted.active,
+                registeredNames: registeredNames,
                 at: currentDate
             )
             settings = persisted
@@ -268,11 +320,74 @@ final class ScheduledLockService: ObservableObject {
         }
     }
 
-    func clearRegistrationError() {
+    func reconcileWhenReservationEnds(at end: Date) async {
+        while !Task.isCancelled {
+            let currentDate = now()
+            let remaining = end.timeIntervalSince(currentDate)
+            if remaining <= 0 {
+                var persisted = settingsStore.load()
+                do {
+                    try removeExpiredReservations(from: &persisted, at: currentDate)
+                } catch {
+                    registrationError = .registrationFailed
+                }
+                return
+            }
+            do {
+                try await Task.sleep(for: .seconds(remaining))
+            } catch {
+                return
+            }
+        }
+    }
+
+    func clearErrors() {
         registrationError = nil
+        validationError = nil
+    }
+
+    private func removeExpiredReservations(from persisted: inout ScheduledLockSettings, at date: Date) throws {
+        let expired = (persisted.active + persisted.draft).filter { frame in
+            frame.dateRange.map { $0.end <= date } ?? false
+        }
+        guard !expired.isEmpty else { return }
+        let expiredIDs = Set(expired.map(\.id))
+        let names = Set(expired.map(\.activityName)).intersection(activityCenter.activities)
+        if !names.isEmpty { activityCenter.stopMonitoring(Array(names)) }
+        for id in expiredIDs { shieldController.clear(frameID: id) }
+
+        var candidate = persisted
+        candidate.active.removeAll { expiredIDs.contains($0.id) }
+        candidate.draft.removeAll { expiredIDs.contains($0.id) }
+        candidate.monitoringGeneration += 1
+        try settingsStore.save(candidate)
+        persisted = candidate
+        settings = candidate
     }
 
     private func register(_ frame: ScheduledLockFrame) throws {
+        if let range = frame.dateRange {
+            guard range.hasValidDuration else { throw ScheduledLockValidationError.invalidDateRange }
+            guard range.start > now() else { throw ScheduledLockValidationError.startNotFuture }
+
+            var utc = Calendar(identifier: .gregorian)
+            utc.timeZone = TimeZone(secondsFromGMT: 0)!
+            let components: Set<Calendar.Component> = [
+                .calendar, .timeZone, .year, .month, .day, .hour, .minute, .second
+            ]
+            let schedule = DeviceActivitySchedule(
+                intervalStart: utc.dateComponents(components, from: range.start),
+                intervalEnd: utc.dateComponents(components, from: range.end),
+                repeats: false
+            )
+            let expected = activityCenter.nextInterval(for: schedule)
+            guard range.start > now() else { throw ScheduledLockValidationError.startNotFuture }
+            guard expected?.start == range.start,
+                  expected?.end == range.end
+            else { throw ScheduledLockValidationError.invalidInterval }
+            try activityCenter.startMonitoring(frame.activityName, during: schedule, events: [:])
+            return
+        }
         guard let start = ScheduledLockTime(hhmm: frame.startTime),
               let end = ScheduledLockTime(hhmm: frame.endTime),
               start != end,
@@ -292,6 +407,24 @@ final class ScheduledLockService: ObservableObject {
     }
 
     private func reconcileShield(for frame: ScheduledLockFrame, at date: Date) {
+        if let range = frame.dateRange {
+            func canApplyShield() -> Bool {
+                range.hasValidDuration && activityCenter.activities.contains(frame.activityName)
+                    && range.contains(now())
+            }
+
+            if !canApplyShield() {
+                shieldController.clear(frameID: frame.id)
+                // The start callback may have applied the shield before this clear completed.
+                guard canApplyShield() else { return }
+            }
+
+            shieldController.apply(frame: frame)
+            if !canApplyShield() {
+                shieldController.clear(frameID: frame.id)
+            }
+            return
+        }
         if shouldShield(frame: frame, now: date, calendar: effectiveCalendar()) {
             shieldController.apply(frame: frame)
         } else {
@@ -302,18 +435,26 @@ final class ScheduledLockService: ObservableObject {
     private func rollback(
         from attemptedFrames: [ScheduledLockFrame],
         to previousFrames: [ScheduledLockFrame],
+        registeredNames: Set<DeviceActivityName>,
         at date: Date
     ) -> Bool {
         let previousIDs = Set(previousFrames.map(\.id))
-        let addedFrames = attemptedFrames.filter { !previousIDs.contains($0.id) }
-        activityCenter.stopMonitoring(addedFrames.map(\.activityName))
-        for frame in addedFrames { shieldController.clear(frameID: frame.id) }
+        let newlyMonitored = Set(activityCenter.activities).subtracting(registeredNames)
+        let addedFrames = attemptedFrames.filter { frame in
+            !previousIDs.contains(frame.id)
+                || (frame.dateRange != nil && newlyMonitored.contains(frame.activityName))
+        }
+        if !addedFrames.isEmpty {
+            activityCenter.stopMonitoring(addedFrames.map(\.activityName))
+            for frame in addedFrames { shieldController.clear(frameID: frame.id) }
+        }
 
         do {
-            for frame in previousFrames { try register(frame) }
+            for frame in previousFrames where frame.dateRange == nil { try register(frame) }
             reconcileShields(for: previousFrames, at: date)
             return true
         } catch {
+            reconcileShields(for: previousFrames.filter { $0.dateRange != nil }, at: date)
             return false
         }
     }
