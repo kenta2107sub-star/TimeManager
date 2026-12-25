@@ -90,7 +90,7 @@ struct CalendarView: View {
         .onDisappear { returnVisible = false; cancelCalendarReturn(); returnScroll.onManualScroll = nil }
         .background(Color.appPaper.ignoresSafeArea())
         .navigationDestination(for: ScheduleOccurrence.self) { occurrence in
-            ScheduleEditDestination(occurrence: occurrence, service: viewModel.firestoreService)
+            ScheduleEditDestination(occurrence: occurrence, service: viewModel.firestoreService, allowsAppliedPersonalization: true)
         }
         .sheet(item: $privateEditor) { editor in
             PrivateEventFormSheet(event: editor.event, occurrence: editor.occurrence, initialDate: editor.date, service: viewModel.firestoreService)
@@ -646,7 +646,7 @@ private struct DayListView: View {
                 }
                 ScheduleTimelineView(displayDate: date, segments: viewModel.daySegments,
                                      category: viewModel.category, editDestination: { occurrence in
-                    AnyView(ScheduleEditDestination(occurrence: occurrence, service: viewModel.firestoreService))
+                    AnyView(ScheduleEditDestination(occurrence: occurrence, service: viewModel.firestoreService, allowsAppliedPersonalization: true))
                 })
             }.padding(16).softCard()
         }.padding(.horizontal)

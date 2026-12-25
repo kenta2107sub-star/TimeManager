@@ -58,6 +58,8 @@ final class ScheduleFormViewModel: ObservableObject {
     private let isPersonalizableAppliedSchedule: Bool
     private let openedOwnerID: String?
     private var manualSwitch: (draft: Schedule, replacement: Schedule, confirmedAt: Date)?
+    /// 画面を開いた時点の内容。変えた項目だけを「今後すべて」へ反映するために使う（詳細設計13-2）
+    private var openedDraft: Schedule?
     private lazy var newScheduleID = "sch_\(UUID().uuidString.prefix(8))"
 
     private enum Operation {
@@ -104,6 +106,7 @@ final class ScheduleFormViewModel: ObservableObject {
             categoryId = ""
             onceDate = targetDate
         }
+        openedDraft = schedule.map { buildSchedule(pledge: $0.pledge) }
         firestoreService.$categories
             .receive(on: DispatchQueue.main)
             .assign(to: &$categories)
@@ -153,7 +156,9 @@ final class ScheduleFormViewModel: ObservableObject {
     @discardableResult
     func validate() -> Bool {
         validationErrors.removeAll()
-        if categoryId.isEmpty {
+        // 削除済みのカテゴリを指したまま保存すると、サーバーが「予定がない」場合と同じ理由で断る
+        let categories = firestoreService.categories
+        if categoryId.isEmpty || (!categories.isEmpty && !categories.contains { $0.id == categoryId }) {
             validationErrors[.category] = "カテゴリを選択してください"
         }
         if title.trimmingCharacters(in: .whitespaces).isEmpty {
@@ -176,8 +181,14 @@ final class ScheduleFormViewModel: ObservableObject {
     }
 
     var allowsSingleOccurrenceEdit: Bool {
-        guard let editingSchedule, repeatsEnabled, repeatType == .weekly, editingSchedule.repeatType == .weekly else { return true }
-        return weekdayCondition == (editingSchedule.weekdayCondition ?? .includeHolidays)
+        // 周期・曜日・祝日の条件の変更は、1回だけの変更に含めない（FR-04）
+        guard let openedDraft, repeatsEnabled else { return true }
+        return ScheduleEdit.hasSameRecurrence(openedDraft, buildSchedule(pledge: nil))
+    }
+
+    /// 開いた回の個別変更を除いた保存済みの内容に、今回変えた項目だけを載せる
+    private func futureEdit(of schedule: Schedule, draft: Schedule) -> ScheduleEdit {
+        ScheduleEdit(stored: firestoreService.storedSchedule(id: schedule.id) ?? schedule, opened: openedDraft ?? schedule, draft: draft)
     }
 
     private var switchesAppliedScheduleToManual: Bool {
@@ -277,7 +288,10 @@ final class ScheduleFormViewModel: ObservableObject {
                         )
                     )
                 case .all:
-                    try await firestoreService.updateSchedule(schedule)
+                    let edit = futureEdit(of: editingSchedule, draft: schedule)
+                    try await firestoreService.updateSchedule(edit.schedule, context: .init(
+                        openedDay: targetDate.dateKey, changedKeys: edit.changedKeys
+                    ))
                 }
             } else {
                 try await firestoreService.addSchedule(schedule)
@@ -293,7 +307,7 @@ final class ScheduleFormViewModel: ObservableObject {
 
     private func saveManualReplacement(for original: Schedule) async -> Bool {
         guard let ownerID = openedOwnerID, ownerID == firestoreService.privateEventOwnerID else { return false }
-        let draft = buildSchedule(pledge: nil)
+        let draft = futureEdit(of: original, draft: buildSchedule(pledge: nil)).schedule
         if manualSwitch?.draft != draft {
             let confirmedAt = Date()
             var replacement = draft
@@ -353,7 +367,7 @@ final class ScheduleFormViewModel: ObservableObject {
         let selectedType = repeatsEnabled ? repeatType : .once
         var schedule = Schedule(
             id: editingSchedule?.id ?? newScheduleID,
-            title: title,
+            title: title.trimmingCharacters(in: .whitespacesAndNewlines),
             startTime: Self.hhmm(from: startTime),
             endTime: Self.hhmm(from: endTime),
             repeatType: selectedType,

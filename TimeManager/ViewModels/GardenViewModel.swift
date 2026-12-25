@@ -143,7 +143,9 @@ final class GardenViewModel: ObservableObject {
         let days = Self.periodDays(for: periodType, referenceDate: Date(), calendar: calendar)
 
         // 適用終了後も過去の振り返りに使うため、毎週適用の全バージョンを確認する。
-        hasProtectedSchedule = firestoreService.schedules.contains { $0.isProtectedTime }
+        hasProtectedSchedule = firestoreService.schedules.contains {
+            $0.isProtectedTime || $0.pastVersions?.contains(where: \.isProtectedTime) == true
+        }
             || firestoreService.appliedScheduleRows.contains { row in
                 row.versions.contains { $0.content.isProtectedTime }
             }

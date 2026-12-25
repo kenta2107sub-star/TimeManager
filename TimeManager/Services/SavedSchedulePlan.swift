@@ -298,7 +298,7 @@ enum SavedSchedulePlanner {
             let firstDate = command.calendar.date(byAdding: .day, value: offset, to: command.confirmedAt) ?? command.confirmedAt
             let firstDay = ScheduleTiming.dateKey(firstDate, calendar: command.calendar)
             var duplicateCandidates = manual.filter { schedule in
-                guard schedule.repeatType == .weekly, schedule.repeatDays.contains(weekday),
+                guard schedule.endedFrom == nil, schedule.repeatType == .weekly, schedule.repeatDays.contains(weekday),
                       (schedule.weekdayCondition ?? .includeHolidays) == command.weekdayCondition else { return false }
                 return true
             }.sorted { $0.id < $1.id }
@@ -385,7 +385,7 @@ struct ScheduleOccurrenceInputs {
         let dayKey = day.raw
         let status = holiday.map { $0 ? JapaneseHolidayProvider.Status.holiday : .ordinary }
             ?? JapaneseHolidayProvider.shared.status(on: dayKey)
-        let candidates = manual + applied.compactMap { row in
+        let candidates = manual.compactMap { $0.effective(on: dayKey) } + applied.compactMap { row in
             guard row.weekday == weekday,
                   let version = row.versions.last(where: { $0.includes(dayKey) }) else { return nil }
             return row.schedule(for: version)
@@ -428,6 +428,22 @@ struct ScheduleOccurrenceInputs {
         }
     }
 
+    /// 「今後すべて」が効き始める日。確定日の回が始まっているか、計測・実績があれば翌日
+    /// （要件定義書「2026-12-26 バグ修正に伴う仕様変更」3の細目）
+    func changeBoundary(for schedule: Schedule, now: Date, calendar: Calendar) -> String {
+        let today = ScheduleTiming.dateKey(now, calendar: calendar)
+        var boundary = today
+        if let day = try? PrivateEventDay(today), let tomorrow = calendar.date(byAdding: .day, value: 1, to: now),
+           let occurrence = occurrences(on: day, calendar: calendar).first(where: { $0.schedule.id == schedule.id }) {
+            let start = ScheduleTiming.interval(startDate: now, startTime: occurrence.schedule.startTime,
+                                                endTime: occurrence.schedule.endTime, calendar: calendar)?.start
+            if occurrence.recorded || start.map({ $0 <= now }) == true {
+                boundary = ScheduleTiming.dateKey(tomorrow, calendar: calendar)
+            }
+        }
+        return max(boundary, schedule.pastVersions?.last?.until ?? boundary)
+    }
+
     func boundaries(from start: PrivateEventDay, calendar: Calendar) -> [PrivateEventDay] {
         var keys: Set<String> = [start.raw]
         var dates: Set<PrivateEventDay> = [start]
@@ -440,6 +456,8 @@ struct ScheduleOccurrenceInputs {
         for schedule in manual {
             addBoundary(schedule.date, singleDay: schedule.repeatType == .once)
             addBoundary(schedule.recurrenceStartDay ?? schedule.createdAt.map { ScheduleTiming.dateKey($0, calendar: calendar) })
+            for past in schedule.pastVersions ?? [] { addBoundary(past.until) }
+            addBoundary(schedule.endedFrom)
         }
         for row in applied {
             for version in row.versions {
@@ -626,7 +644,7 @@ extension SavedSchedulePlanner {
     private static func minuteString(_ minute: Int) -> String { String(format: "%02d:%02d", minute / 60, minute % 60) }
 
     private static func exact(_ row: SavedScheduleRow, _ schedule: Schedule) -> Bool {
-        row.title == schedule.title && row.startTime == schedule.startTime && row.endTime == schedule.endTime &&
+        row.title == schedule.title.trimmingCharacters(in: .whitespacesAndNewlines) && row.startTime == schedule.startTime && row.endTime == schedule.endTime &&
             row.categoryId == schedule.categoryId && row.isProtectedTime == schedule.isProtectedTime &&
             Set(row.preNotifyMinutesList) == Set(schedule.preNotifyMinutesList) &&
             Set(row.followUpMinutesList) == Set(schedule.followUpMinutesList)

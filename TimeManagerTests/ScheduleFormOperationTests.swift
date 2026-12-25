@@ -8,6 +8,81 @@ final class ScheduleFormOperationTests: XCTestCase {
     private let owner = "isolated-form-operations"
     private enum WriteFailure: Error { case rejected }
 
+    // MARK: - 「今後すべて」と「この回のみ」（詳細設計13-1・13-2）
+
+    private func dailySchedule() throws -> Schedule {
+        var schedule = Schedule(
+            id: "daily", title: "朝活", startTime: "07:00", endTime: "07:30", repeatType: .daily, repeatDays: [],
+            categoryId: "study", isProtectedTime: true, preNotifyMinutesList: [], followUpMinutesList: []
+        )
+        schedule.createdAt = try XCTUnwrap(Calendar.current.date(byAdding: .day, value: -30, to: Date()))
+        return schedule
+    }
+
+    private func day(_ offset: Int) throws -> Date {
+        try XCTUnwrap(Calendar.current.date(byAdding: .day, value: offset, to: Date()))
+    }
+
+    func testFutureEditFromAnIndividuallyMovedDayChangesOnlyTheEditedField() async throws {
+        let schedule = try dailySchedule()
+        let moved = try day(3)
+        let exception = ScheduleException(
+            originalScheduleId: schedule.id, date: moved.dateKey,
+            overrideFields: ["title": "朝活", "startTime": "10:00", "endTime": "10:30", "repeatType": "daily", "repeatDays": ""]
+        )
+        let store = FirestoreService(schedules: [schedule], categories: [], records: [], savedScheduleUserID: owner,
+                                     scheduleExceptions: [exception])
+        let opened = try XCTUnwrap(store.schedules(on: moved).first)
+        let form = ScheduleFormViewModel(editing: opened, firestoreService: store, targetDate: moved)
+        form.title = "読書"
+        let saved = await form.save(scope: .all)
+        XCTAssertTrue(saved)
+        XCTAssertEqual(store.schedules(on: try day(4)).first?.title, "読書")
+        XCTAssertEqual(store.schedules(on: try day(4)).first?.startTime, "07:00")
+        XCTAssertEqual(store.schedules(on: moved).first?.title, "読書", "開いた日にも変えた項目を反映する")
+        XCTAssertEqual(store.schedules(on: moved).first?.startTime, "10:00", "その日だけの時刻は残す")
+    }
+
+    func testFutureEditAndDeleteKeepEarlierDays() async throws {
+        let schedule = try dailySchedule()
+        let store = FirestoreService(schedules: [schedule], categories: [], records: [], savedScheduleUserID: owner)
+        let form = ScheduleFormViewModel(editing: schedule, firestoreService: store, targetDate: try day(1))
+        form.startTime = ScheduleFormViewModel.date(fromHHmm: "06:00")
+        let saved = await form.save(scope: .all)
+        XCTAssertTrue(saved)
+        XCTAssertEqual(store.schedules(on: try day(-1)).first?.startTime, "07:00")
+        XCTAssertEqual(store.schedules(on: try day(2)).first?.startTime, "06:00")
+
+        try await store.deleteSchedule(id: schedule.id)
+        XCTAssertEqual(store.schedules(on: try day(-1)).first?.startTime, "07:00")
+        XCTAssertTrue(store.schedules(on: try day(2)).isEmpty)
+        XCTAssertEqual(store.categoryReferences()?["study"], [.history])
+    }
+
+    func testChangingTheWeekdayOrPeriodIsNotOfferedForASingleOccurrence() throws {
+        var schedule = try dailySchedule()
+        schedule.repeatType = .weekly
+        schedule.repeatDays = [.sat]
+        let store = FirestoreService(schedules: [schedule], categories: [], records: [], savedScheduleUserID: owner)
+        let form = ScheduleFormViewModel(editing: schedule, firestoreService: store)
+        XCTAssertTrue(form.allowsSingleOccurrenceEdit)
+        form.repeatDays = [.sun]
+        XCTAssertFalse(form.allowsSingleOccurrenceEdit)
+        form.repeatDays = [.sat]
+        form.repeatType = .daily
+        XCTAssertFalse(form.allowsSingleOccurrenceEdit)
+    }
+
+    func testDeletedCategoryMustBeReselected() throws {
+        let schedule = try dailySchedule()
+        let store = FirestoreService(schedules: [schedule], categories: [Category(id: "work", name: "仕事", colorHex: "#4DABF7", isDefault: true)],
+                                     records: [], savedScheduleUserID: owner)
+        let form = ScheduleFormViewModel(editing: schedule, firestoreService: store)
+        XCTAssertFalse(form.validate())
+        form.categoryId = "work"
+        XCTAssertTrue(form.validate())
+    }
+
     func testScheduleWeekdaySwitchDropsWeekendsAndRequiresAWeekday() async {
         let store = FirestoreService(schedules: [], categories: [], records: [], savedScheduleUserID: owner)
         let form = ScheduleFormViewModel(firestoreService: store)

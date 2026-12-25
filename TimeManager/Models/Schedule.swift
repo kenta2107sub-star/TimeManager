@@ -44,6 +44,10 @@ struct Schedule: Identifiable, Codable, Hashable {
     var weekdayCondition: WeeklyDayCondition? = nil
     var recurrenceStartDay: String? = nil
     var occurrenceExclusions: [ScheduleOccurrenceExclusion]? = nil
+    /// 「今後すべて」で変える前の内容。`until`の昇順（詳細設計13-1）
+    var pastVersions: [SchedulePastVersion]? = nil
+    /// 「今後すべて」で削除した境界。この日以降の回はない
+    var endedFrom: String? = nil
 }
 
 /// An excluded range of occurrence start days. The upper bound is exclusive.

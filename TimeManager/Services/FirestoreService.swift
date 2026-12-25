@@ -655,24 +655,78 @@ final class FirestoreService: ObservableObject {
         }
     }
 
-    /// FR-04「今後すべて」編集：ドキュメント全体を上書きし、updatedAtを更新する。
-    /// mergeで書き込むことでcreatedAtを消さないようにする（FR-03参照）。
-    /// FR-04 Step4・ERR-11（2026-07-30追加）：`setData(merge:)`は対象ドキュメントが存在しなくても
-    /// 新規作成扱いで成功してしまうため、書き込み前に`getDocument()`で存在を確認し、同時編集等で
-    /// 既に削除されている場合は`.documentNotFound`を投げる
-    func updateSchedule(_ schedule: Schedule) async throws {
+    /// 「今後すべて」の編集で、内容のほかに要る情報
+    struct FutureEditContext {
+        /// 編集画面を開いた回の開始日
+        let openedDay: String
+        /// 今回変えた項目（`overrideFields`のキー）。開いた日の個別変更から外す
+        let changedKeys: Set<String>
+        /// 保存スケジュールの上書きで外れた曜日のうち、選び直したもの
+        var restoring: Set<Weekday> = []
+    }
+
+    /// 編集の土台になる、保存済みの現在の内容。個別変更は含まない
+    func storedSchedule(id: String) -> Schedule? {
+        if let schedule = schedules.first(where: { $0.id == id }) { return schedule }
+        guard let row = appliedScheduleRows.first(where: { $0.id == id }), let version = row.versions.last else { return nil }
+        return row.schedule(for: version)
+    }
+
+    private func createdDay(of schedule: Schedule, calendar: Calendar) -> String? {
+        schedule.createdAt.map { ScheduleTiming.dateKey($0, calendar: calendar) }
+    }
+
+    private func futureBoundary(of schedule: Schedule, now: Date, calendar: Calendar) -> String {
+        ScheduleOccurrenceInputs(manual: [schedule], applied: [],
+                                 exceptions: scheduleExceptions.filter { $0.originalScheduleId == schedule.id },
+                                 records: records.filter { $0.scheduleId == schedule.id })
+            .changeBoundary(for: schedule, now: now, calendar: calendar)
+    }
+
+    /// 開いた日の個別変更から、今回「今後すべて」で変えた項目を外す。外さないと、その日だけ古い値が残る。
+    private func exceptionsAfterFutureEdit(scheduleID: String, repeatType: RepeatType, date: String?,
+                                           context: FutureEditContext?, boundary: String)
+        -> (updated: [ScheduleException], deleted: [String]) {
+        guard let context else { return ([], []) }
+        let editable = scheduleExceptions.filter {
+            $0.originalScheduleId == scheduleID && $0.date >= boundary && $0.overrideFields["isDeleted"] != "true"
+        }
+        if repeatType == .once {
+            let days = Set([context.openedDay, date ?? context.openedDay])
+            return ([], editable.filter { days.contains($0.date) }.map(\.id))
+        }
+        guard var exception = editable.first(where: { $0.date == context.openedDay }),
+              !context.changedKeys.isDisjoint(with: exception.overrideFields.keys) else { return ([], []) }
+        exception.overrideFields = exception.overrideFields.filter { !context.changedKeys.contains($0.key) }
+        return ([exception], [])
+    }
+
+    private func applyToMemory(_ change: (updated: [ScheduleException], deleted: [String])) {
+        let ids = Set(change.updated.map(\.id) + change.deleted)
+        scheduleExceptions = scheduleExceptions.filter { !ids.contains($0.id) } + change.updated
+    }
+
+    /// FR-04「今後すべて」編集。境界より前の回は、変更前の内容を`pastVersions`に残す（詳細設計13-1）。
+    /// `updateData`は対象ドキュメントがなければ失敗するため、別の端末で削除済みなら`.documentNotFound`を投げる
+    /// （FR-04 Step4・ERR-11）
+    func updateSchedule(_ schedule: Schedule, context: FutureEditContext? = nil, now: Date = Date(),
+                        calendar: Calendar = .current) async throws {
         if isAppliedSchedule(id: schedule.id) {
-            try await changeAppliedSchedule(id: schedule.id, replacement: schedule)
+            try await changeAppliedSchedule(id: schedule.id, replacement: schedule, context: context)
             return
         }
+        guard let stored = schedules.first(where: { $0.id == schedule.id }) else { throw FirestoreServiceError.documentNotFound }
+        let boundary = futureBoundary(of: stored, now: now, calendar: calendar)
+        let restoring = context?.restoring ?? []
+        let saved = stored.changingFuture(to: schedule, from: boundary, createdDay: createdDay(of: stored, calendar: calendar),
+                                          restoring: restoring)
+        let exceptionChange = exceptionsAfterFutureEdit(scheduleID: saved.id, repeatType: saved.repeatType, date: saved.date,
+                                                        context: context, boundary: boundary)
         if isMemoryOnly {
-            guard schedules.contains(where: { $0.id == schedule.id }) else { throw FirestoreServiceError.documentNotFound }
-            try await memoryWrite?(.updateSchedule(schedule))
-            guard let index = schedules.firstIndex(where: { $0.id == schedule.id }) else { throw FirestoreServiceError.documentNotFound }
-            var saved = schedule
-            saved.createdAt = schedules[index].createdAt
-            saved.occurrenceExclusions = schedules[index].occurrenceExclusions
+            try await memoryWrite?(.updateSchedule(saved))
+            guard let index = schedules.firstIndex(where: { $0.id == saved.id }) else { throw FirestoreServiceError.documentNotFound }
             schedules[index] = saved
+            applyToMemory(exceptionChange)
             memoryScheduleRevision += 1
             return
         }
@@ -680,15 +734,21 @@ final class FirestoreService: ObservableObject {
         try await logged("updateSchedule") {
             let user = db.collection("users").document(uid)
             let batch = db.batch()
-            var data: [AnyHashable: Any] = try Firestore.Encoder().encode(schedule)
+            var data: [AnyHashable: Any] = try Firestore.Encoder().encode(saved)
             data.removeValue(forKey: "createdAt")
-            data.removeValue(forKey: "occurrenceExclusions")
-            for optionalKey in ["date", "weekdayCondition", "motivationText", "pledge"] where data[optionalKey] == nil {
+            // 除外を触るのは曜日を選び直したときだけ。別の端末の上書き適用を取り消さないため
+            if restoring.isEmpty { data.removeValue(forKey: "occurrenceExclusions") }
+            for optionalKey in ["date", "weekdayCondition", "motivationText", "pledge", "recurrenceStartDay"] where data[optionalKey] == nil {
                 data[optionalKey] = FieldValue.delete()
             }
             data["updatedAt"] = FieldValue.serverTimestamp()
-            batch.updateData(data, forDocument: user.collection("schedules").document(schedule.id))
-            try Self.requireCategory(schedule.categoryId, in: batch, user: user)
+            batch.updateData(data, forDocument: user.collection("schedules").document(saved.id))
+            try Self.requireCategory(saved.categoryId, in: batch, user: user)
+            for exception in exceptionChange.updated {
+                batch.setData(try Firestore.Encoder().encode(exception), forDocument: user.collection("scheduleExceptions").document(exception.id))
+                if let categoryID = Self.exceptionCategoryID(exception) { try Self.requireCategory(categoryID, in: batch, user: user) }
+            }
+            for id in exceptionChange.deleted { batch.deleteDocument(user.collection("scheduleExceptions").document(id)) }
             Self.advanceScheduleRevision(in: batch, user: user)
             do {
                 try await accept("updateSchedule") { batch.commit(completion: $0) }
@@ -698,23 +758,33 @@ final class FirestoreService: ObservableObject {
         }
     }
 
-    /// FR-04「今後すべて」削除：ドキュメントを削除する。scheduleExceptions・recordsは削除しない（Step3）
-    func deleteSchedule(id: String) async throws {
+    /// FR-04「今後すべて」削除。過去の回があれば`endedFrom`を付けて残し、なければドキュメントを削除する
+    /// （詳細設計13-1）。scheduleExceptions・recordsは削除しない（Step3）
+    func deleteSchedule(id: String, now: Date = Date(), calendar: Calendar = .current) async throws {
         if isAppliedSchedule(id: id) {
             try await changeAppliedSchedule(id: id, replacement: nil)
             return
         }
+        let ended = schedules.first { $0.id == id }.flatMap { stored in
+            stored.endingFuture(from: futureBoundary(of: stored, now: now, calendar: calendar),
+                                createdDay: createdDay(of: stored, calendar: calendar))
+        }
         if isMemoryOnly {
-            try await memoryWrite?(.deleteSchedule(id))
-            schedules.removeAll { $0.id == id }
+            try await memoryWrite?(ended.map { .updateSchedule($0) } ?? .deleteSchedule(id))
+            schedules = schedules.compactMap { $0.id == id ? ended : $0 }
             memoryScheduleRevision += 1
             return
         }
         guard let uid = currentUserId else { return }
         try await logged("deleteSchedule") {
             let user = db.collection("users").document(uid)
+            let ref = user.collection("schedules").document(id)
             let batch = db.batch()
-            batch.deleteDocument(user.collection("schedules").document(id))
+            if let endedFrom = ended?.endedFrom {
+                batch.updateData(["endedFrom": endedFrom, "updatedAt": FieldValue.serverTimestamp()], forDocument: ref)
+            } else {
+                batch.deleteDocument(ref)
+            }
             Self.advanceScheduleRevision(in: batch, user: user)
             try await accept("deleteSchedule") { batch.commit(completion: $0) }
         }
@@ -804,6 +874,12 @@ final class FirestoreService: ObservableObject {
         let recorded = Set(records.filter(\.hasRecordedActivity).map(\.scheduleId))
         var excluded = Set<String>()
         for schedule in schedules {
+            for past in schedule.pastVersions ?? [] { result[past.categoryId, default: []].insert(.history) }
+            if schedule.endedFrom != nil {
+                // 削除後も過去の成績の集計に使う
+                result[schedule.categoryId, default: []].insert(.history)
+                continue
+            }
             let hasHistory = recorded.contains(schedule.id)
             if hasHistory { result[schedule.categoryId, default: []].insert(.history) }
             if !hasHistory, let excludedID = excludedSingleOccurrenceID(schedule) {
@@ -1122,7 +1198,7 @@ final class FirestoreService: ObservableObject {
         var ids = Set<String>()
         let recordID = "\(scheduleId)_\(date)"
         if let schedule = schedules.first(where: { $0.id == scheduleId }) {
-            ids.insert(schedule.categoryId)
+            ids.insert((schedule.effective(on: date) ?? schedule).categoryId)
             if let excludedID = Self.excludedSingleOccurrenceID(schedule) {
                 if let exception = scheduleExceptions.first(where: { $0.id == excludedID }) {
                     if let id = Self.exceptionCategoryID(exception) { ids.insert(id) }
@@ -1251,14 +1327,12 @@ final class FirestoreService: ObservableObject {
         occurrences(overlapping: day).compactMap { ScheduleDaySegment(occurrence: $0, on: day) }
     }
 
-    /// FR-04「この回のみ」編集：変更後の全フィールドを文字列化してscheduleExceptionsに保存する
+    /// FR-04「この回のみ」編集：周期・曜日を除く変更後の項目を文字列化してscheduleExceptionsに保存する
     static func overrideFields(from schedule: Schedule) -> [String: String] {
         [
             "title": schedule.title,
             "startTime": schedule.startTime,
             "endTime": schedule.endTime,
-            "repeatType": schedule.repeatType.rawValue,
-            "repeatDays": schedule.repeatDays.map(\.rawValue).joined(separator: ","),
             "categoryId": schedule.categoryId,
             "isProtectedTime": schedule.isProtectedTime ? "true" : "false",
             "preNotifyMinutesList": schedule.preNotifyMinutesList.map(String.init).joined(separator: ","),
@@ -1273,12 +1347,8 @@ final class FirestoreService: ObservableObject {
         if let title = overrideFields["title"] { result.title = title }
         if let startTime = overrideFields["startTime"] { result.startTime = startTime }
         if let endTime = overrideFields["endTime"] { result.endTime = endTime }
-        if let raw = overrideFields["repeatType"], let repeatType = RepeatType(rawValue: raw) {
-            result.repeatType = repeatType
-        }
-        if let raw = overrideFields["repeatDays"] {
-            result.repeatDays = raw.split(separator: ",").compactMap { Weekday(rawValue: String($0)) }
-        }
+        // 周期と曜日は1回だけの変更に含めない（FR-04）。以前の文書が持つ`repeatType`・`repeatDays`は、
+        // 後から全体の曜日を変えた予定を元の曜日へ戻してしまうため読まない（2026-12-26）
         if let categoryId = overrideFields["categoryId"] { result.categoryId = categoryId }
         if let raw = overrideFields["isProtectedTime"] { result.isProtectedTime = (raw == "true") }
         if let raw = overrideFields["preNotifyMinutesList"] {
@@ -1948,7 +2018,7 @@ extension FirestoreService {
     }
 
     @MainActor
-    private func changeAppliedSchedule(id: String, replacement: Schedule?) async throws {
+    private func changeAppliedSchedule(id: String, replacement: Schedule?, context: FutureEditContext? = nil) async throws {
         guard let ownerID = currentUserId, let expected = appliedScheduleRows.first(where: { $0.id == id }) else {
             throw FirestoreServiceError.documentNotFound
         }
@@ -1971,9 +2041,14 @@ extension FirestoreService {
             }
             return updated
         }
+        func exceptionChange(boundary: String) -> (updated: [ScheduleException], deleted: [String]) {
+            exceptionsAfterFutureEdit(scheduleID: id, repeatType: .weekly, date: nil, context: context, boundary: boundary)
+        }
         if isMemoryOnly {
-            let updated = updatedRow(expected, boundary: memoryBoundary(of: expected, now: now, calendar: calendar))
+            let boundary = memoryBoundary(of: expected, now: now, calendar: calendar)
+            let updated = updatedRow(expected, boundary: boundary)
             appliedScheduleRows = appliedScheduleRows.map { $0.id == id ? updated : $0 }
+            applyToMemory(exceptionChange(boundary: boundary))
             memoryScheduleRevision += 1
             return
         }
@@ -1986,8 +2061,16 @@ extension FirestoreService {
             guard row == expected else { throw SavedScheduleError.stalePlan }
             let boundary = try Self.transactionBoundary(transaction, user: user, row: row, now: now, calendar: calendar)
             let updated = updatedRow(row, boundary: boundary)
-            if let content { try Self.requireCategories([content.categoryId], in: transaction, user: user) }
+            let exceptions = exceptionChange(boundary: boundary).updated
+            if let content {
+                try Self.requireCategories(Set([content.categoryId] + exceptions.compactMap(Self.exceptionCategoryID)),
+                                           in: transaction, user: user)
+            }
             transaction.setData(try Firestore.Encoder().encode(updated), forDocument: ref)
+            for exception in exceptions {
+                transaction.setData(try Firestore.Encoder().encode(exception),
+                                    forDocument: user.collection("scheduleExceptions").document(exception.id))
+            }
             transaction.setData(["revision": revision + 1], forDocument: Self.revisionRef(user))
             return true
         }

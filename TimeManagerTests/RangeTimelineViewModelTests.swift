@@ -121,7 +121,8 @@ final class RangeTimelineViewModelTests: XCTestCase {
         try await store.addScheduleException(ScheduleException(originalScheduleId: item.id, date: today.dateKey, overrideFields: ["isDeleted": "true"]))
         XCTAssertTrue(store.schedules(on: today).isEmpty)
         try await store.deleteSchedule(id: item.id)
-        XCTAssertTrue(store.schedules.isEmpty)
+        let tomorrow = try XCTUnwrap(Calendar.current.date(byAdding: .day, value: 1, to: Date()))
+        XCTAssertTrue(store.schedules(on: tomorrow).isEmpty)
         do {
             try await store.startRecord(scheduleId: item.id, date: today.dateKey, ownerID: "isolated", at: today)
             XCTFail("An isolated store must reject record writes")
