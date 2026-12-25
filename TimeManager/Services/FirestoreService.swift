@@ -168,7 +168,8 @@ final class FirestoreService: ObservableObject {
                 return
             }
             self?.schedules = snapshot.documents.compactMap {
-                try? $0.data(as: Schedule.self).validatedOccurrenceExclusions()
+                // 圏外で追加した予定の作成日時は、確定まで推定値で読む。空のままだと過去の日にも発生する。
+                try? $0.data(as: Schedule.self, with: .estimate).validatedOccurrenceExclusions()
             }
             self?.scheduleLoadFailed = self?.schedules.count != snapshot.documents.count
             self?.scheduleIsFromCache = snapshot.metadata.isFromCache
@@ -353,6 +354,28 @@ final class FirestoreService: ObservableObject {
         }
     }
 
+    /// 端末に保存できる書込みを受け付ける。圏外では応答を待たず、通信できるときだけ短く待つ
+    /// （詳細設計13-3）。戻った後に届いた応答は`onLateAnswer`、指定がなければ失敗だけを記録する。
+    @MainActor
+    @discardableResult
+    private func accept(_ operation: String, onLateAnswer: (@MainActor (Error?) -> Void)? = nil,
+                        start: (@escaping (Error?) -> Void) -> Void) async throws -> Bool {
+        let uid = currentUserId
+        return try await ServerWrite.submit(
+            grace: isOffline ? 0 : ServerWrite.onlineGrace,
+            onLateAnswer: { error in
+                if let onLateAnswer { return onLateAnswer(error) }
+                Self.logLateFailure(error, operation: operation, uid: uid)
+            },
+            start: start
+        )
+    }
+
+    private static func logLateFailure(_ error: Error?, operation: String, uid: String?) {
+        guard let error else { return }
+        AppLogger.firestore.error("\(operation, privacy: .public) rejected later: \((error as NSError).code, privacy: .public) uid=\(AppLogger.hashedUid(uid), privacy: .public)")
+    }
+
     private func updateOfflineState() {
         isOffline = scheduleIsFromCache || categoryIsFromCache || recordIsFromCache || exceptionIsFromCache ||
             privateEventIsFromCache || appliedScheduleIsFromCache || savedScheduleIsFromCache
@@ -532,7 +555,8 @@ final class FirestoreService: ObservableObject {
         var data = try Self.encodePrivateEvent(event, updating: false)
         data["createdAt"] = FieldValue.serverTimestamp()
         data["updatedAt"] = FieldValue.serverTimestamp()
-        try await db.collection("users").document(uid).collection("privateEvents").document(event.id).setData(data)
+        let ref = db.collection("users").document(uid).collection("privateEvents").document(event.id)
+        try await accept("addPrivateEvent") { ref.setData(data, completion: $0) }
         _ = try requirePrivateEventOwner(uid)
     }
 
@@ -551,12 +575,13 @@ final class FirestoreService: ObservableObject {
             return
         }
         let ref = db.collection("users").document(uid).collection("privateEvents").document(event.id)
-        guard try await ref.getDocument().exists else { throw FirestoreServiceError.documentNotFound }
+        guard try await ref.getDocument(source: isOffline ? .cache : .default).exists else { throw FirestoreServiceError.documentNotFound }
         guard currentUserId == uid else { throw FirestoreServiceError.unauthenticated }
         var data = try Self.encodePrivateEvent(event, updating: true)
         data["updatedAt"] = FieldValue.serverTimestamp()
         do {
-            try await ref.updateData(data)
+            let update = data
+            try await accept("updatePrivateEvent") { ref.updateData(update, completion: $0) }
             _ = try requirePrivateEventOwner(uid)
         } catch let error as NSError where error.domain == FirestoreErrorDomain && error.code == FirestoreErrorCode.notFound.rawValue {
             throw FirestoreServiceError.documentNotFound
@@ -573,9 +598,9 @@ final class FirestoreService: ObservableObject {
             return
         }
         let ref = db.collection("users").document(uid).collection("privateEvents").document(id)
-        guard try await ref.getDocument().exists else { throw FirestoreServiceError.documentNotFound }
+        guard try await ref.getDocument(source: isOffline ? .cache : .default).exists else { throw FirestoreServiceError.documentNotFound }
         guard currentUserId == uid else { throw FirestoreServiceError.unauthenticated }
-        try await ref.delete()
+        try await accept("deletePrivateEvent") { ref.delete(completion: $0) }
         _ = try requirePrivateEventOwner(uid)
     }
 
@@ -605,7 +630,7 @@ final class FirestoreService: ObservableObject {
             batch.setData(data, forDocument: user.collection("schedules").document(schedule.id))
             try Self.requireCategory(schedule.categoryId, in: batch, user: user)
             Self.advanceScheduleRevision(in: batch, user: user)
-            try await batch.commit()
+            try await accept("addSchedule") { batch.commit(completion: $0) }
         }
     }
 
@@ -645,7 +670,7 @@ final class FirestoreService: ObservableObject {
             try Self.requireCategory(schedule.categoryId, in: batch, user: user)
             Self.advanceScheduleRevision(in: batch, user: user)
             do {
-                try await batch.commit()
+                try await accept("updateSchedule") { batch.commit(completion: $0) }
             } catch let error as NSError where error.domain == FirestoreErrorDomain && error.code == FirestoreErrorCode.notFound.rawValue {
                 throw FirestoreServiceError.documentNotFound
             }
@@ -670,7 +695,7 @@ final class FirestoreService: ObservableObject {
             let batch = db.batch()
             batch.deleteDocument(user.collection("schedules").document(id))
             Self.advanceScheduleRevision(in: batch, user: user)
-            try await batch.commit()
+            try await accept("deleteSchedule") { batch.commit(completion: $0) }
         }
     }
 
@@ -692,7 +717,7 @@ final class FirestoreService: ObservableObject {
                 try Self.requireCategory(categoryID, in: batch, user: user)
             }
             Self.advanceScheduleRevision(in: batch, user: user)
-            try await batch.commit()
+            try await accept("addScheduleException") { batch.commit(completion: $0) }
         }
     }
 
@@ -710,7 +735,8 @@ final class FirestoreService: ObservableObject {
         let generation = listenerGeneration
         try await logged("addCategory") {
             let ref = db.collection("users").document(uid).collection("categories").document(category.id)
-            try await ref.setData(Firestore.Encoder().encode(category))
+            let data = try Firestore.Encoder().encode(category)
+            try await accept("addCategory") { ref.setData(data, completion: $0) }
         }
         try requireSameSavedScheduleSession(uid, generation: generation)
     }
@@ -729,7 +755,8 @@ final class FirestoreService: ObservableObject {
         let generation = listenerGeneration
         try await logged("updateCategory") {
             let ref = db.collection("users").document(uid).collection("categories").document(category.id)
-            try await ref.updateData(Firestore.Encoder().encode(category))
+            let data = try Firestore.Encoder().encode(category)
+            try await accept("updateCategory") { ref.updateData(data, completion: $0) }
         }
         try requireSameSavedScheduleSession(uid, generation: generation)
     }
@@ -851,33 +878,36 @@ final class FirestoreService: ObservableObject {
 
     // MARK: - Records（FR-09。2026-07-29全面改訂：開始・終了2段階記録。旧setRecordを4メソッドに分割）
 
-    /// FR-09 Step1「スタート」：actualStartAtにサーバータイムスタンプ・statusにinProgressを設定する。
+    /// FR-09 Step1「スタート」：actualStartAtに押した時刻・statusにinProgressを設定する
+    /// （2026-12-26：圏外では再接続した時刻になるため、サーバータイムスタンプから変更）。
     /// 2026-07-30追加：完了済み（done）の実績をやり直す際にもこのメソッドをそのまま再利用する
     /// （RecordDetailPanelの「実績を記録し直す」確認後）。そのため`actualEndAt`も明示的に削除し、
     /// 前回の完了時刻が新しい計測に持ち越されないようにする（Step7「実績のやり直し」参照）
     @MainActor
-    func startRecord(scheduleId: String, date: String, ownerID: String) async throws {
+    func startRecord(scheduleId: String, date: String, ownerID: String, at timestamp: Date) async throws {
         try await logged("startRecord") {
             try await writeRecordedActivity(scheduleId: scheduleId, date: date, ownerID: ownerID) { _ in [
                 "status": RecordStatus.inProgress.rawValue,
-                "actualStartAt": FieldValue.serverTimestamp(),
+                "actualStartAt": timestamp,
                 "actualEndAt": FieldValue.delete()
             ] }
         }
     }
 
-    /// FR-09 Step4「ストップ」：actualEndAtにサーバータイムスタンプ・statusにdoneを設定する。
+    /// FR-09 Step4「ストップ」：actualEndAtに押した時刻・statusにdoneを設定する。
     /// FR-08 Step3・FR-09 Step4の未発火フォローアップ通知キャンセルをここから呼び出す
     @MainActor
-    func stopRecord(scheduleId: String, date: String, ownerID: String) async throws {
+    func stopRecord(scheduleId: String, date: String, ownerID: String, at timestamp: Date) async throws {
+        // 通知の取消は端末だけで済む。サーバーの応答を待つ間に届かないよう先に行う。
+        // 書込みに失敗した場合は、次の通知の更新で予約し直される。
+        if activeRecordOwnerID == ownerID {
+            await NotificationService.shared.cancelFollowUpNotifications(scheduleId: scheduleId, date: date)
+        }
         try await logged("stopRecord") {
             try await writeRecordedActivity(scheduleId: scheduleId, date: date, ownerID: ownerID) { _ in [
                 "status": RecordStatus.done.rawValue,
-                "actualEndAt": FieldValue.serverTimestamp()
+                "actualEndAt": timestamp
             ] }
-        }
-        if activeRecordOwnerID == ownerID {
-            await NotificationService.shared.cancelFollowUpNotifications(scheduleId: scheduleId, date: date)
         }
     }
 
@@ -896,18 +926,18 @@ final class FirestoreService: ObservableObject {
                 "actualStartAt": FieldValue.delete()
             ], forDocument: ref, merge: true)
             Self.advanceScheduleRevision(in: batch, user: user)
-            try await batch.commit()
+            try await accept("cancelRecord") { batch.commit(completion: $0) }
         }
     }
 
     /// FR-20拡張（2026-08-11新設）：ウィジェットで記録した開始・終了時刻を、実際にタップされた
-    /// 時刻のままFirestoreへ反映する。`startRecord`/`stopRecord`は`FieldValue.serverTimestamp()`で
-    /// 「呼び出し時点」を記録するため、ウィジェットでタップしてからアプリを開くまで時間が空く
-    /// ケースにそのまま使うと、実際にタップした時刻ではなく同期処理を実行した時刻が記録されてしまう
-    /// （`Record.delayMinutes`の計算が狂う）。そのため`FieldValue.serverTimestamp()`を使わず、
-    /// `WidgetPendingRecord`が保持する実際のタップ時刻をそのまま書き込む
+    /// 時刻のままFirestoreへ反映する。サーバーの確定を受け取る前に戻る場合は`.unconfirmed`を投げ、
+    /// 呼出し元が保留を残せるようにする（確定が後から届いたら、完了済みの保留をここで消す）
     @MainActor
     func reconcileWidgetRecord(_ pending: WidgetPendingRecord) async throws {
+        if pending.actualEndAt != nil, activeRecordOwnerID == pending.ownerID {
+            await NotificationService.shared.cancelFollowUpNotifications(scheduleId: pending.scheduleId, date: pending.dateKey)
+        }
         let scheduleId = pending.scheduleId
         let date = pending.dateKey
         let ownerID = pending.ownerID
@@ -915,7 +945,7 @@ final class FirestoreService: ObservableObject {
         try await logged("reconcileWidgetRecord") {
             do {
                 try await writeRecordedActivity(scheduleId: scheduleId, date: date, ownerID: ownerID,
-                                                isWidgetSync: true) { _ in
+                                                widgetRecord: pending) { _ in
                     var data: [String: Any] = ["actualStartAt": pending.actualStartAt]
                     if let actualEndAt = pending.actualEndAt {
                         data["status"] = RecordStatus.done.rawValue
@@ -943,9 +973,6 @@ final class FirestoreService: ObservableObject {
                 throw error
             }
         }
-        if pending.actualEndAt != nil, activeRecordOwnerID == pending.ownerID {
-            await NotificationService.shared.cancelFollowUpNotifications(scheduleId: scheduleId, date: date)
-        }
     }
 
     /// FR-15 Step4：reason/reasonNoteをmergeする。2026-07-30（コードレビューで発見・修正）：
@@ -961,8 +988,9 @@ final class FirestoreService: ObservableObject {
     /// デコード（`try? $0.data(as: Record.self)`）がこのドキュメントに対して失敗し、`records`
     /// 配列から静かに除外される。結果、`unrecordedFollowUpTargets`が`existing`をnilのまま扱い、
     /// 一度言い訳を記録してもアプリ再起動のたびに同じ対象が再び言い訳登録画面に表示される
-    /// 不具合になっていた（ユーザー報告により発覚）。既存レコードがあればその`status`を維持し、
-    /// 存在しない場合のみ`.notStarted`を明示的に書き込むことで解消する
+    /// 不具合になっていた（ユーザー報告により発覚）。2026-12-26：圏外でも保存できるよう端末の情報だけで
+    /// 書く。既存の有無をサーバーで確かめられないため`status`は書かず、`Record`の読取り側で
+    /// `.notStarted`とみなす
     @MainActor
     func setExcuse(scheduleId: String, date: String, reason: ExcuseReason, reasonNote: String?) async throws {
         let id = "\(scheduleId)_\(date)"
@@ -982,38 +1010,59 @@ final class FirestoreService: ObservableObject {
         }
         guard let uid = activeRecordOwnerID else { throw FirestoreServiceError.unauthenticated }
         try await logged("setExcuse") {
-            try await writeRecordedActivity(scheduleId: scheduleId, date: date, ownerID: uid, readExisting: true) { exists in
+            try await writeRecordedActivity(scheduleId: scheduleId, date: date, ownerID: uid) { exists in
                 var data: [String: Any] = ["reason": reason.rawValue]
-                if !exists { data["status"] = RecordStatus.notStarted.rawValue }
+                if exists == false { data["status"] = RecordStatus.notStarted.rawValue }
                 if let reasonNote { data["reasonNote"] = reasonNote }
                 return data
             }
         }
     }
 
+    /// - Parameter fields: 既存の記録の有無を受け取る。端末の情報だけで書くときは`nil`
     @MainActor
     private func writeRecordedActivity(scheduleId: String, date: String, ownerID: String,
-                                       readExisting: Bool = false, isWidgetSync: Bool = false,
-                                       fields: @escaping (Bool) -> [String: Any]) async throws {
+                                       widgetRecord: WidgetPendingRecord? = nil,
+                                       fields: @escaping (Bool?) -> [String: Any]) async throws {
         let uid = try requireRecordOwner(ownerID)
         let generation = listenerGeneration
         let user = db.collection("users").document(uid)
         let ref = user.collection("records").document("\(scheduleId)_\(date)")
-        func recordData(exists: Bool) -> [String: Any] {
+        func recordData(exists: Bool?) -> [String: Any] {
             var data = fields(exists)
             data["scheduleId"] = scheduleId
             data["date"] = date
             return data
         }
         // An offline batch can verify the category IDs present in the local schedule snapshots.
-        if !readExisting, let categoryIDs = recordCategoryIDs(scheduleId: scheduleId, date: date) {
+        if let categoryIDs = recordCategoryIDs(scheduleId: scheduleId, date: date) {
             let batch = db.batch()
             for id in categoryIDs.sorted() { try Self.requireCategory(id, in: batch, user: user) }
-            batch.setData(recordData(exists: false), forDocument: ref, merge: true)
+            batch.setData(recordData(exists: nil), forDocument: ref, merge: true)
             Self.advanceScheduleRevision(in: batch, user: user)
             do {
-                try await batch.commit()
+                let confirmed = try await accept("writeRecordedActivity", onLateAnswer: { [weak self] error in
+                    if let widgetRecord {
+                        // 失敗した保留は残っているため、次の復帰時に送り直される。
+                        if error == nil, widgetRecord.actualEndAt != nil { WidgetRecordStore.shared.remove(widgetRecord) }
+                        return
+                    }
+                    guard let error = error as NSError? else { return }
+                    guard error.domain == FirestoreErrorDomain, error.code == FirestoreErrorCode.notFound.rawValue else {
+                        Self.logLateFailure(error, operation: "writeRecordedActivity", uid: ownerID)
+                        return
+                    }
+                    Task { @MainActor in
+                        try? await self?.logged("writeRecordedActivity.retry") {
+                            try await self?.writeRecordInTransaction(
+                                ref: ref, user: user, scheduleId: scheduleId, ownerID: ownerID,
+                                generation: generation, isWidgetSync: false, data: recordData
+                            )
+                        }
+                    }
+                }) { batch.commit(completion: $0) }
                 try requireSameSavedScheduleSession(ownerID, generation: generation)
+                if widgetRecord != nil, !confirmed { throw WidgetRecordSyncError.unconfirmed }
                 return
             } catch let error as NSError where error.domain == FirestoreErrorDomain &&
                 error.code == FirestoreErrorCode.notFound.rawValue {
@@ -1021,6 +1070,15 @@ final class FirestoreService: ObservableObject {
                 try requireSameSavedScheduleSession(ownerID, generation: generation)
             }
         }
+        try await writeRecordInTransaction(ref: ref, user: user, scheduleId: scheduleId, ownerID: ownerID,
+                                           generation: generation, isWidgetSync: widgetRecord != nil, data: recordData)
+    }
+
+    @MainActor
+    private func writeRecordInTransaction(ref: DocumentReference, user: DocumentReference, scheduleId: String,
+                                          ownerID: String, generation: UUID, isWidgetSync: Bool,
+                                          data: @escaping (Bool?) -> [String: Any]) async throws {
+        try requireSameSavedScheduleSession(ownerID, generation: generation)
         let written = try await savedScheduleTransaction { transaction in
             let snapshot = try transaction.getDocument(ref)
             let revision = try Self.readRevision(transaction.getDocument(Self.revisionRef(user)))
@@ -1030,7 +1088,7 @@ final class FirestoreService: ObservableObject {
                 if isWidgetSync { return false }
                 throw FirestoreServiceError.documentNotFound
             }
-            transaction.setData(recordData(exists: snapshot.exists), forDocument: ref, merge: true)
+            transaction.setData(data(snapshot.exists), forDocument: ref, merge: true)
             transaction.setData(["revision": revision + 1], forDocument: Self.revisionRef(user))
             return true
         }

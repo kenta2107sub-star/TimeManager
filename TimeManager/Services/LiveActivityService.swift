@@ -192,6 +192,8 @@ final class LiveActivityService {
         guard FirestoreService.shared.activeRecordOwnerID == ownerID, let interval = ScheduleTiming.interval(startDate: startDate, startTime: schedule.startTime, endTime: schedule.endTime) else { return }
         if now >= interval.start && now < interval.end {
             if activeActivity(for: schedule.id, ownerID: ownerID, dateKey: startDate.dateKey) == nil {
+                // 完了済みの回の表示は、終了5分後に消える既存の1枚だけにする（FR-13 Step7）。
+                guard Self.currentRecordState(ownerID: ownerID, scheduleId: schedule.id, dateKey: startDate.dateKey).status != .done else { return }
                 try? await self.start(for: schedule, ownerID: ownerID, startDate: startDate)
             } else {
                 await refreshRecordState(for: schedule, ownerID: ownerID, now: now, startDate: startDate)

@@ -115,3 +115,20 @@ struct Record: Identifiable, Codable, Hashable {
     }
 
 }
+
+extension Record {
+    /// 圏外で理由だけを書いた文書は`status`を持たない。既存の完了を未着手で上書きしないよう、
+    /// 書込み側では省き、読取り側で未着手とみなす（詳細設計13-3）。
+    init(from decoder: Decoder) throws {
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        try self.init(
+            scheduleId: values.decode(String.self, forKey: .scheduleId),
+            date: values.decode(String.self, forKey: .date),
+            status: values.decodeIfPresent(RecordStatus.self, forKey: .status) ?? .notStarted,
+            reason: values.decodeIfPresent(ExcuseReason.self, forKey: .reason),
+            reasonNote: values.decodeIfPresent(String.self, forKey: .reasonNote),
+            actualStartAt: values.decodeIfPresent(Date.self, forKey: .actualStartAt),
+            actualEndAt: values.decodeIfPresent(Date.self, forKey: .actualEndAt)
+        )
+    }
+}

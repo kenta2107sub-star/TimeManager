@@ -129,6 +129,16 @@ struct WidgetRecordStore {
         } ?? []
     }
 
+    /// 取消の書込みに失敗したとき、先に外した保留を戻す。その間に新しい記録があれば戻さない。
+    func restore(_ record: WidgetPendingRecord) {
+        _ = access { state in
+            guard state.activeOwnerID == record.ownerID, !state.records.contains(where: {
+                $0.ownerID == record.ownerID && $0.scheduleId == record.scheduleId && $0.dateKey == record.dateKey
+            }) else { return }
+            state.records.append(record)
+        }
+    }
+
     func remove(_ record: WidgetPendingRecord) {
         _ = access { state in
             guard state.activeOwnerID == record.ownerID else { return }

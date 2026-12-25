@@ -8,33 +8,35 @@ import UIKit
 /// 通知が届いてしまう不具合があった（`HomeViewModel.toggleStatus`）。同種のFirestore書き込み・
 /// 通知操作を行う箇所すべてに`beginBackgroundTask`による保護を適用する。
 ///
-/// `UIApplication`（`shared`・`beginBackgroundTask`・`endBackgroundTask`）はSDK側で
-/// `@MainActor`指定されているため、この型自体も`@MainActor`にする。また`expirationHandler`
-/// （時間切れ直前に呼ばれるコールバック）はOSが任意のタイミングで呼ぶ同期クロージャで、
-/// `taskId`（可変var）を安全に受け渡せずSwift Concurrencyのデータ競合チェックに引っかかるため
-/// あえて指定しない。指定しなくても時間切れ時にOSが自動的にバックグラウンド猶予を終了するだけで、
-/// 本来の目的（完了までの猶予を得る）には影響しない。
+/// 2026-12-26修正：以前は`expirationHandler`を渡さず、時間切れでも`endBackgroundTask`を
+/// 呼んでいなかった。Appleの資料では、時間切れまでに終了を返さないアプリはOSに終了させられる。
+/// 圏外の書込みのように処理が終わらない場合に該当するため、時間切れの時点で必ず返す。
 @MainActor
 enum BackgroundTaskRunner {
     /// fire-and-forget（呼び出し側がawaitしない）非同期処理をバックグラウンドタスクで保護して実行する
     static func run(name: String, enabled: Bool = true, _ work: @escaping () async -> Void) {
-        let taskId = enabled ? UIApplication.shared.beginBackgroundTask(withName: name) : .invalid
+        let lease = enabled ? BackgroundTaskLease.begin(name: name) : nil
         Task {
             await work()
-            if taskId != .invalid {
-                UIApplication.shared.endBackgroundTask(taskId)
-            }
+            lease?.end()
         }
     }
 
     /// 呼び出し側がすでに`await`している非同期処理を、バックグラウンドタスクで保護しながら実行する
     static func withProtection<T>(name: String, enabled: Bool = true, _ work: () async -> T) async -> T {
-        guard enabled else { return await work() }
-        let taskId = UIApplication.shared.beginBackgroundTask(withName: name)
+        let lease = enabled ? BackgroundTaskLease.begin(name: name) : nil
         let result = await work()
-        if taskId != .invalid {
-            UIApplication.shared.endBackgroundTask(taskId)
-        }
+        lease?.end()
         return result
+    }
+}
+
+private extension BackgroundTaskLease {
+    static func begin(name: String) -> BackgroundTaskLease {
+        BackgroundTaskLease(
+            begin: { UIApplication.shared.beginBackgroundTask(withName: name, expirationHandler: $0).rawValue },
+            end: { UIApplication.shared.endBackgroundTask(UIBackgroundTaskIdentifier(rawValue: $0)) },
+            invalid: UIBackgroundTaskIdentifier.invalid.rawValue
+        )
     }
 }

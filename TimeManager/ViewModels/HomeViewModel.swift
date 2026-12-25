@@ -123,6 +123,9 @@ final class HomeViewModel: ObservableObject {
     /// 込むだけの本メソッドでは一時保存が作られず、Live Activity側のストップが常に空振りしていた。
     /// `startRecord`で`WidgetRecordStore.upsertStart`も呼び、`stopRecord`/`cancelRecord`では
     /// アプリ側で完結したことを示すため同じキーを消去するよう修正した
+    ///
+    /// 2026-12-26：圏外では書込みの完了通知が届かず、後始末が動かなかった。保留・書込み・
+    /// Live Activityの順序は`RecordOperationRunner`に移した（詳細設計13-3）
     func status(for occurrence: ScheduleOccurrence) -> RecordStatus {
         firestoreService.record(scheduleId: occurrence.schedule.id, date: occurrence.startDateKey)?.status ?? .notStarted
     }
@@ -152,24 +155,27 @@ final class HomeViewModel: ObservableObject {
         BackgroundTaskRunner.run(name: "Home.record") { [weak self, firestoreService] in
             let schedule = occurrence.schedule
             let key = occurrence.startDateKey
-            let store = WidgetRecordStore.shared
-            guard ownerID == firestoreService.activeRecordOwnerID else { return }
-            let pending = store.pendingRecord(ownerID: ownerID, scheduleId: schedule.id, dateKey: key)
-            do {
-                switch operation {
-                case .inProgress:
-                    store.upsertStart(ownerID: ownerID, scheduleId: schedule.id, dateKey: key, at: timestamp)
-                    try await firestoreService.startRecord(scheduleId: schedule.id, date: key, ownerID: ownerID)
-                    if ownerID == firestoreService.activeRecordOwnerID { self?.selectStartedRecord(occurrence.id) }
-                case .done:
-                    try await firestoreService.stopRecord(scheduleId: schedule.id, date: key, ownerID: ownerID)
-                case .notStarted:
-                    try await firestoreService.cancelRecord(scheduleId: schedule.id, date: key, ownerID: ownerID)
+            let accepted = await RecordOperationRunner.run(
+                operation,
+                target: .init(ownerID: ownerID, scheduleId: schedule.id, dateKey: key),
+                at: timestamp,
+                store: .shared,
+                currentOwner: { firestoreService.activeRecordOwnerID },
+                localStateChanged: {
+                    await LiveActivityService.shared.syncAfterRecordChange(for: schedule, ownerID: ownerID, startDate: occurrence.date)
+                },
+                write: {
+                    switch operation {
+                    case .inProgress:
+                        try await firestoreService.startRecord(scheduleId: schedule.id, date: key, ownerID: ownerID, at: timestamp)
+                    case .done:
+                        try await firestoreService.stopRecord(scheduleId: schedule.id, date: key, ownerID: ownerID, at: timestamp)
+                    case .notStarted:
+                        try await firestoreService.cancelRecord(scheduleId: schedule.id, date: key, ownerID: ownerID)
+                    }
                 }
-            } catch { return }
-            guard ownerID == firestoreService.activeRecordOwnerID else { return }
-            if operation != .inProgress, let pending { store.remove(pending) }
-            await LiveActivityService.shared.syncAfterRecordChange(for: schedule, ownerID: ownerID, startDate: occurrence.date)
+            )
+            if accepted, operation == .inProgress { self?.selectStartedRecord(occurrence.id) }
         }
     }
     private func occurrence(for schedule: Schedule) -> ScheduleOccurrence? {

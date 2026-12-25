@@ -2,6 +2,8 @@ import Foundation
 
 enum WidgetRecordSyncError: Error {
     case missingHistoryCategory
+    /// 端末には保存したが、サーバーの確定をまだ受け取っていない。保留は確定まで残す
+    case unconfirmed
 }
 
 /// FR-20拡張（2026-08-11新設）：`RootView.onForegroundActive()`から呼ぶ。
@@ -27,6 +29,11 @@ enum WidgetRecordSyncService {
         await reconcilePendingRecords(
             store: .shared,
             currentOwner: { firestore.activeRecordOwnerID },
+            isSuperseded: { pending in
+                guard let record = firestore.record(scheduleId: pending.scheduleId, date: pending.dateKey),
+                      record.status == .done, let end = record.actualEndAt else { return false }
+                return end >= pending.actualStartAt
+            },
             write: { try await firestore.reconcileWidgetRecord($0) }
         )
     }
@@ -34,12 +41,18 @@ enum WidgetRecordSyncService {
     static func reconcilePendingRecords(
         store: WidgetRecordStore,
         currentOwner: @MainActor () -> String?,
+        isSuperseded: @MainActor (WidgetPendingRecord) -> Bool = { _ in false },
         write: @MainActor (WidgetPendingRecord) async throws -> Void
     ) async {
         guard let ownerID = currentOwner() else { return }
         for pending in store.pendingRecords(ownerID: ownerID) {
             guard currentOwner() == ownerID else { return }
             guard store.pendingRecord(ownerID: ownerID, scheduleId: pending.scheduleId, dateKey: pending.dateKey) == pending else { continue }
+            // 別の端末などで完了した回を、この端末に残った「計測中」で上書きしない。
+            if pending.actualEndAt == nil, isSuperseded(pending) {
+                store.remove(pending)
+                continue
+            }
             do {
                 try await write(pending)
                 guard currentOwner() == ownerID else { return }
