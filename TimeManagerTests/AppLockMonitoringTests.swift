@@ -1,0 +1,189 @@
+import DeviceActivity
+import FamilyControls
+import XCTest
+@testable import TimeManager
+
+/// 利用上限の監視を、ロックを外したり使用時間を数え直したりせずに引き継ぐことを確かめる（詳細設計13-5）。
+final class AppLockMonitoringTests: XCTestCase {
+    private let today = "2026-12-26"
+    private let yesterday = "2026-12-25"
+
+    private func action(_ allowance: Int, _ registration: AppLockRegistration?, reached: AppLockReached? = nil,
+                        monitored: Bool = true, sameSelection: Bool = true) -> AppLockMonitoring.Action {
+        AppLockMonitoring.action(allowanceMinutes: allowance, registration: registration, isMonitored: monitored,
+                                 isSameSelection: sameSelection, reached: reached, today: today)
+    }
+
+    private func registered(_ threshold: Int, consumed: Int = 0, on day: String? = nil) -> AppLockRegistration {
+        AppLockRegistration(thresholdMinutes: threshold, consumedMinutes: consumed, dateKey: day ?? yesterday)
+    }
+
+    func testOpeningTheAppDoesNotUnlockOrRestartTheCount() {
+        let used = AppLockReached(dateKey: today, usedMinutes: 60)
+        XCTAssertEqual(action(60, registered(60), reached: used), .keepLocked, "使い切った後に開いても外さない")
+        XCTAssertEqual(action(60, registered(60)), .keep, "上限が同じなら数え直さない")
+        XCTAssertEqual(action(60, registered(60), reached: AppLockReached(dateKey: yesterday, usedMinutes: 60)), .keep)
+    }
+
+    func testChangedLimitSubtractsWhatWasAlreadyUsed() {
+        let used = AppLockReached(dateKey: today, usedMinutes: 30)
+        XCTAssertEqual(action(120, registered(30), reached: used), .register(thresholdMinutes: 90, consumedMinutes: 30))
+        XCTAssertEqual(action(20, registered(30), reached: used), .keepLocked)
+        XCTAssertEqual(action(120, registered(30)), .register(thresholdMinutes: 120, consumedMinutes: 0))
+    }
+
+    func testRemainderRegisteredYesterdayIsReplacedByTheFullLimit() {
+        XCTAssertEqual(action(120, registered(90, consumed: 30)), .register(thresholdMinutes: 120, consumedMinutes: 0))
+        XCTAssertEqual(action(90, registered(90, consumed: 30)), .register(thresholdMinutes: 90, consumedMinutes: 0))
+        XCTAssertEqual(AppLockMonitoring.reached(registration: registered(90, consumed: 30, on: today), today: today).usedMinutes, 120)
+        XCTAssertEqual(AppLockMonitoring.reached(registration: registered(90, consumed: 30), today: today).usedMinutes, 90)
+    }
+
+    func testZeroMinutesLocksWithoutWaitingForTheThreshold() {
+        XCTAssertEqual(action(0, registered(60)), .lockAllDay)
+        XCTAssertEqual(action(0, registered(0)), .keep)
+        XCTAssertTrue(AppLockMonitoring.shouldLockAtStart(registration: registered(0), reached: nil, today: today))
+        XCTAssertEqual(action(60, registered(0), reached: AppLockReached(dateKey: today, usedMinutes: 0)),
+                       .register(thresholdMinutes: 60, consumedMinutes: 0))
+    }
+
+    func testMissingOrDifferentMonitoringIsRegistered() {
+        let expected = AppLockMonitoring.Action.register(thresholdMinutes: 60, consumedMinutes: 0)
+        let used = AppLockReached(dateKey: today, usedMinutes: 60)
+        XCTAssertEqual(action(60, nil), expected)
+        XCTAssertEqual(action(60, registered(60), monitored: false), expected)
+        XCTAssertEqual(action(60, registered(60), reached: used, sameSelection: false), expected)
+    }
+
+    func testDayStartUnlocksOnlyWhenTodayWasNotUsedUp() {
+        func locks(_ reached: AppLockReached?) -> Bool {
+            AppLockMonitoring.shouldLockAtStart(registration: registered(60), reached: reached, today: today)
+        }
+        XCTAssertFalse(locks(nil))
+        XCTAssertFalse(locks(AppLockReached(dateKey: yesterday, usedMinutes: 60)))
+        XCTAssertTrue(locks(AppLockReached(dateKey: today, usedMinutes: 60)))
+    }
+
+    func testUsageIsSummedInSecondsForBothAppAndCategoryFrames() {
+        let app = UUID(), category = UUID()
+        let used = AppLockMonitoring.usedMinutes(seconds:
+            Array(repeating: (frameIDs: [category], duration: 50), count: 10) + [(frameIDs: [app, category], duration: 610)])
+        XCTAssertEqual(used[category], 18)
+        XCTAssertEqual(used[app], 10)
+    }
+}
+
+/// サービスを通して、監視の登録・ロック・失敗後の再試行を確かめる。OSの監視とロックは代役にする。
+@MainActor
+final class ScreenTimeServiceMonitoringTests: XCTestCase {
+    private final class Center: DeviceActivityCenterControlling {
+        var activities: [DeviceActivityName] = []
+        var started: [(name: DeviceActivityName, minutes: Int?)] = []
+        var failure: Error?
+        var onStart: (DeviceActivityName) -> Void = { _ in }
+        func nextInterval(for schedule: DeviceActivitySchedule) -> DateInterval? { nil }
+        func startMonitoring(_ activity: DeviceActivityName, during schedule: DeviceActivitySchedule,
+                             events: [DeviceActivityEvent.Name: DeviceActivityEvent]) throws {
+            if let failure { throw failure }
+            activities.append(activity)
+            started.append((activity, events[.budgetExceeded]?.threshold.minute))
+            onStart(activity)
+        }
+        func stopMonitoring(_ names: [DeviceActivityName]) { activities.removeAll { names.contains($0) } }
+    }
+
+    private final class Shield: AppLockShieldControlling {
+        var locked: Set<UUID> = []
+        func apply(_ selection: FamilyActivitySelection, frameID: UUID) { locked.insert(frameID) }
+        func clear(frameID: UUID) { locked.remove(frameID) }
+    }
+
+    private struct Failure: Error {}
+    private let center = Center()
+    private let shield = Shield()
+    private var now = Date(timeIntervalSince1970: 1_798_243_200)
+    private var today: String { now.dateKey }
+
+    private func makeStore() throws -> AppLockMonitoringStore {
+        let name = "app-lock-tests-\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: name))
+        addTeardownBlock { defaults.removePersistentDomain(forName: name) }
+        return AppLockMonitoringStore(defaults: defaults)
+    }
+
+    private func makeService(_ frames: [AppLockFrame], store: AppLockMonitoringStore,
+                             status: AuthorizationStatus = .approved) -> ScreenTimeService {
+        var settings = ScreenTimeSettings.default
+        settings.active = frames
+        settings.draft = frames
+        // 実際の拡張と同じく、登録の直後に区間の開始を受け取る
+        center.onStart = { [shield] name in
+            guard let id = name.frameId else { return }
+            if AppLockMonitoring.shouldLockAtStart(registration: store.registration(id), reached: store.reached(id), today: self.today) {
+                shield.locked.insert(id)
+            } else {
+                shield.locked.remove(id)
+            }
+        }
+        return ScreenTimeService(settings: settings, authorizationStatus: status, activityCenter: center, shieldController: shield,
+                                 monitoringStore: store, hasTargets: { _ in true }, now: { self.now })
+    }
+
+    private func refresh(_ service: ScreenTimeService) async throws {
+        let yesterday = try XCTUnwrap(Calendar.current.date(byAdding: .day, value: -1, to: now))
+        await service.recalculateAndReschedule(yesterdaysProtectedSchedules: [], yesterday: yesterday, records: [], now: now)
+    }
+
+    func testOpeningOnTheNextDayKeepsAnAlreadyLockedApp() async throws {
+        let frame = AppLockFrame.makeNew(mode: .timeLimitOnly)
+        let store = try makeStore()
+        let service = makeService([frame], store: store)
+        try await refresh(service)
+        XCTAssertEqual(center.started.map(\.minutes), [60])
+
+        now = try XCTUnwrap(Calendar.current.date(byAdding: .day, value: 1, to: now))
+        store.setReached(AppLockMonitoring.reached(registration: store.registration(frame.id), today: today), for: frame.id)
+        shield.locked.insert(frame.id)
+        try await refresh(service)
+        XCTAssertEqual(center.started.count, 1, "同じ上限なら登録し直さない")
+        XCTAssertTrue(shield.locked.contains(frame.id), "開いただけでロックを外さない")
+    }
+
+    func testFailedRegistrationIsReportedAndRetried() async throws {
+        let frame = AppLockFrame.makeNew(mode: .timeLimitOnly)
+        let service = makeService([frame], store: try makeStore())
+        center.failure = DeviceActivityCenter.MonitoringError.excessiveActivities
+        try await refresh(service)
+        XCTAssertEqual(service.registrationErrors[frame.id], .maximumActivities)
+        XCTAssertNil(service.settings.monitoringRegisteredDateKey)
+        center.failure = nil
+        try await refresh(service)
+        XCTAssertTrue(service.registrationErrors.isEmpty)
+        XCTAssertEqual(center.activities, [.forFrame(frame.id)])
+    }
+
+    func testNewFrameFailureIsNotTreatedAsSaved() throws {
+        let service = makeService([], store: try makeStore())
+        center.failure = Failure()
+        let frame = AppLockFrame.makeNew(mode: .timeLimitOnly)
+        XCTAssertFalse(service.addFrameImmediately(frame))
+        XCTAssertEqual(service.registrationErrors[frame.id], .registrationFailed)
+    }
+
+    func testZeroMinuteFrameIsLockedImmediately() async throws {
+        var frame = AppLockFrame.makeNew(mode: .timeLimitOnly)
+        frame.baseBudgetMinutes = 0
+        let service = makeService([frame], store: try makeStore())
+        try await refresh(service)
+        XCTAssertTrue(shield.locked.contains(frame.id))
+        XCTAssertEqual(center.started.map(\.minutes), [nil])
+    }
+
+    func testLimitIsNotRegisteredBeforeAuthorization() async throws {
+        let frame = AppLockFrame.makeNew(mode: .timeLimitOnly)
+        let service = makeService([frame], store: try makeStore(), status: .notDetermined)
+        try await refresh(service)
+        XCTAssertTrue(center.started.isEmpty)
+        XCTAssertNil(service.settings.monitoringRegisteredDateKey)
+    }
+}

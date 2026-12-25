@@ -38,25 +38,30 @@ struct RemainingScreenTimeReport: DeviceActivityReportScene {
         // フィルタは`applications`（アプリ単位）の階層でのみ正しく効くため、そこまで辿って合算する。
         // 2026-08-05：各アプリトークンについて上記の逆引き表でどの枠に属するか判定し、
         // 枠ごとに合算する処理を追加した
-        var usedMinutesByFrameId: [UUID: Int] = [:]
+        // 2026-12-26修正：アプリごとに分へ切り捨ててから足すと、短い使用が消えて残り時間が多く出ていた。
+        // 秒のまま集め、アプリの枠とカテゴリの枠の両方へ加える（監視もカテゴリ全体を数えるため）
+        var usage: [(frameIDs: Set<UUID>, duration: TimeInterval)] = []
         for await activityData in data {
             for await segment in activityData.activitySegments {
                 for await category in segment.categories {
                     for await app in category.applications {
                         guard let appToken = app.application.token else { continue }
-                        // まずアプリトークン単位で判定し、見つからなければカテゴリトークンで判定する
+                        // アプリトークンとカテゴリトークンの両方で判定する
                         // （2026-08-07修正：カテゴリトークンが無い場合のフォールバックとしてappTokenを
                         // 誤って渡していたため、ApplicationTokenをActivityCategoryTokenのキーとして
                         // 参照しようとする型エラーが実機ビルドで発覚。カテゴリトークンが無い場合は
                         // 単純に判定不能としてスキップするよう修正した）
                         let categoryToken = category.category.token
-                        guard let frameId = frameIdByAppToken[appToken] ?? categoryToken.flatMap({ frameIdByCategoryToken[$0] })
-                        else { continue }
-                        usedMinutesByFrameId[frameId, default: 0] += Int(app.totalActivityDuration / 60)
+                        let frameIDs = Set([frameIdByAppToken[appToken], categoryToken.flatMap { frameIdByCategoryToken[$0] }]
+                            .compactMap { $0 })
+                        guard !frameIDs.isEmpty else { continue }
+                        usage.append((frameIDs: frameIDs, duration: app.totalActivityDuration))
                     }
                 }
             }
         }
+
+        let usedMinutesByFrameId = AppLockMonitoring.usedMinutes(seconds: usage)
 
         // active枠と同じ並び順・同じ件数でゲージ設定を組み立てる（2026-08-07修正：曜日指定機能の
         // 追加に伴い、今日の許容時間が未算出＝FrameAllowance未登録の枠（対象曜日外の枠。

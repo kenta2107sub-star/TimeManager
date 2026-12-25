@@ -35,7 +35,7 @@ struct ScreenTimeSettings: Codable {
         todayAllowanceByFrameId: [], monitoringRegisteredDateKey: nil
     )
 
-    private static let suiteName = "group.com.hoshikenta.timemanager"
+    static let suiteName = "group.com.hoshikenta.timemanager"
     private static let userDefaultsKey = "screenTimeSettings"
 
     static func loadFromAppGroup() -> ScreenTimeSettings? {
@@ -90,6 +90,44 @@ struct AppLockFrame: Codable, Identifiable, Equatable {
 struct FrameAllowance: Codable {
     var frameId: UUID
     var todayAllowanceMinutes: Int
+}
+
+/// 枠ごとの監視の登録内容と、上限に達した記録（詳細設計13-5）。`ScreenTimeSettings`とは別のキーに置く。
+/// 登録内容はアプリ本体、達した記録は監視の拡張だけが書くため、書込みが競合しない。
+struct AppLockMonitoringStore {
+    private struct Registered: Codable {
+        let selection: FamilyActivitySelection
+        let registration: AppLockRegistration
+    }
+
+    var defaults: UserDefaults? = UserDefaults(suiteName: ScreenTimeSettings.suiteName)
+
+    private func registeredKey(_ id: UUID) -> String { "appLockRegistered_\(id.uuidString)" }
+    private func reachedKey(_ id: UUID) -> String { "appLockReached_\(id.uuidString)" }
+
+    private func load<Value: Decodable>(_ type: Value.Type, _ key: String) -> Value? {
+        defaults?.data(forKey: key).flatMap { try? JSONDecoder().decode(type, from: $0) }
+    }
+
+    private func save<Value: Encodable>(_ value: Value, _ key: String) {
+        guard let data = try? JSONEncoder().encode(value) else { return }
+        defaults?.set(data, forKey: key)
+    }
+
+    func registration(_ id: UUID) -> AppLockRegistration? { load(Registered.self, registeredKey(id))?.registration }
+    func registeredSelection(_ id: UUID) -> FamilyActivitySelection? { load(Registered.self, registeredKey(id))?.selection }
+    func setRegistration(_ registration: AppLockRegistration, selection: FamilyActivitySelection, for id: UUID) {
+        save(Registered(selection: selection, registration: registration), registeredKey(id))
+    }
+
+    func reached(_ id: UUID) -> AppLockReached? { load(AppLockReached.self, reachedKey(id)) }
+    func setReached(_ reached: AppLockReached, for id: UUID) { save(reached, reachedKey(id)) }
+    func clearReached(_ id: UUID) { defaults?.removeObject(forKey: reachedKey(id)) }
+
+    func clear(_ id: UUID) {
+        defaults?.removeObject(forKey: registeredKey(id))
+        clearReached(id)
+    }
 }
 
 /// 枠ごとの`DeviceActivityName`・`ManagedSettingsStore.Name`の生成規則（2026-08-05新設）。

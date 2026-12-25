@@ -23,11 +23,23 @@ final class DeviceActivityMonitorExtension: DeviceActivityMonitor {
               let frame = settings.active.first(where: { $0.id == frameId })
         else { return }
         applyShield(for: frame.restrictedSelection, storeName: .forFrame(frameId))
+        // アプリ本体が、当日の使い切った分を差し引いて登録し直せるように残す
+        let store = AppLockMonitoringStore()
+        store.setReached(AppLockMonitoring.reached(registration: store.registration(frameId), today: todayKey), for: frameId)
+    }
+
+    private var todayKey: String {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = .current
+        return scheduledLockDateKey(for: Date(), calendar: calendar)
     }
 
     /// FR-22 Step6：新しい日（0時）が始まったタイミングで、発火した`activity`に対応する枠の
     /// シールドを解除する。全枠が同じ「当日0時〜24時」のスケジュールで個別に監視登録されているため、
-    /// 本メソッドは日をまたぐたびに枠の数だけ個別に呼ばれ、結果として全枠分のシールドが解除される
+    /// 本メソッドは日をまたぐたびに枠の数だけ個別に呼ばれ、結果として全枠分のシールドが解除される。
+    ///
+    /// 2026-12-26修正：区間の途中で監視を登録すると、このメソッドは直ちに呼ばれる。今日すでに上限へ
+    /// 達した枠と、許容時間が0分の枠はロックを保つ（以前は、アプリを開くだけでロックが外れていた）
     override func intervalDidStart(for activity: DeviceActivityName) {
         super.intervalDidStart(for: activity)
         if let scheduledFrameID = ScheduledLockFrame.id(from: activity) {
@@ -35,6 +47,12 @@ final class DeviceActivityMonitorExtension: DeviceActivityMonitor {
             return
         }
         guard let frameId = activity.frameId else { return }
+        let store = AppLockMonitoringStore()
+        if AppLockMonitoring.shouldLockAtStart(registration: store.registration(frameId), reached: store.reached(frameId), today: todayKey),
+           let frame = ScreenTimeSettings.loadFromAppGroup()?.active.first(where: { $0.id == frameId }) {
+            applyShield(for: frame.restrictedSelection, storeName: .forFrame(frameId))
+            return
+        }
         removeShield(storeName: .forFrame(frameId))
     }
 

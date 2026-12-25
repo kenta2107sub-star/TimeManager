@@ -78,7 +78,8 @@ final class AppLockViewModel: ObservableObject {
     /// 枠一覧・枠追加モーダルが参照する編集中の枠一覧
     var draftFrames: [AppLockFrame] { settings.draft }
     /// 「＋ 枠を追加」ボタンの表示可否（ERR-18：10件到達で非表示。2026-08-05新設）
-    var canAddFrame: Bool { settings.draft.count < 10 }
+    /// 削除待ちの枠も今日は監視を使うため、今日有効な枠と編集中の枠の両方で数える
+    var canAddFrame: Bool { max(settings.active.count, settings.draft.count) < 10 }
     var scheduledLockActiveFrames: [ScheduledLockFrame] { scheduledLockSettings.active }
     var scheduledLockDraftFrames: [ScheduledLockFrame] { scheduledLockSettings.draft }
     var visibleScheduledLockFrames: [ScheduledLockFrame] {
@@ -141,7 +142,8 @@ final class AppLockViewModel: ObservableObject {
     func beginEditing(_ frame: AppLockFrame) {
         editingFrame = frame
         isSelectingModeForNewFrame = false
-        hasDuplicateSelectionError = false
+        // 削除待ちの枠を開き直す間に、同じアプリが別の枠へ登録されていることがある
+        hasDuplicateSelectionError = screenTimeService.hasDuplicateTokens(frame.restrictedSelection, excludingFrameId: frame.id)
     }
 
     /// モーダル内でmodeを変更した時（編集中も変更可能）。timeLimitOnlyへ変更した場合は
@@ -198,12 +200,15 @@ final class AppLockViewModel: ObservableObject {
         guard canConfirmEditingFrame, let frame = editingFrame else { return }
         let isNewFrame = !screenTimeService.settings.draft.contains(where: { $0.id == frame.id })
             && !screenTimeService.settings.active.contains(where: { $0.id == frame.id })
+        var isRegistered = true
         if isNewFrame {
-            screenTimeService.addFrameImmediately(frame)
+            isRegistered = screenTimeService.addFrameImmediately(frame)
         } else {
             screenTimeService.upsertDraftFrame(frame)
         }
         closeEditSheet()
+        // 監視を登録できていない枠を「保存しました」とは伝えない
+        guard isRegistered else { return }
         OperationBanner.success("アプリの利用制限を保存しました")
     }
 

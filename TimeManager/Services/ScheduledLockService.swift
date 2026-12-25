@@ -61,6 +61,24 @@ enum ScheduledLockRegistrationError: Equatable, Identifiable {
         }
     }
 
+    init(monitoringError error: Error) {
+        guard let monitoringError = error as? DeviceActivityCenter.MonitoringError else {
+            self = .registrationFailed
+            return
+        }
+        switch monitoringError {
+        case .excessiveActivities: self = .maximumActivities
+        case .intervalTooLong, .intervalTooShort, .invalidDateComponents: self = .invalidInterval
+        case .unauthorized: self = .authorizationRequired
+        @unknown default: self = .registrationFailed
+        }
+    }
+
+    /// 利用上限（FR-22）で使う文言。ERR-27だけ対象の名前が違う
+    var usageLimitMessage: String {
+        self == .registrationFailed ? "利用上限の監視登録に失敗しました。アプリを開き直して再試行してください" : message
+    }
+
     var message: String {
         switch self {
         case .maximumActivities:
@@ -141,8 +159,10 @@ final class ScheduledLockService: ObservableObject {
             candidate.active.append(frame)
             candidate.draft.append(frame)
             if frame.dateRange == nil {
-                candidate.activeDateKey = dateKey(for: now())
-                candidate.registeredTimeZoneIdentifier = timeZone().identifier
+                // 日付とタイムゾーンは、翌日の昇格と登録し直しの判断に使う。追加で書き換えると、
+                // 日付が変わった直後の追加で、前日の編集・削除がもう1日遅れる
+                candidate.activeDateKey = candidate.activeDateKey ?? dateKey(for: now())
+                candidate.registeredTimeZoneIdentifier = candidate.registeredTimeZoneIdentifier ?? timeZone().identifier
             }
             candidate.monitoringGeneration += 1
             try settingsStore.save(candidate)
@@ -316,7 +336,8 @@ final class ScheduledLockService: ObservableObject {
                 at: currentDate
             )
             settings = persisted
-            registrationError = rollbackSucceeded ? originalError : .registrationFailed
+            // 権限がない間は巻き戻しも必ず失敗するため、元の理由を案内する
+            registrationError = rollbackSucceeded || originalError == .authorizationRequired ? originalError : .registrationFailed
         }
     }
 
@@ -471,18 +492,6 @@ final class ScheduledLockService: ObservableObject {
 
     private func mapRegistrationError(_ error: Error) -> ScheduledLockRegistrationError {
         if error is ScheduledLockValidationError { return .invalidInterval }
-        guard let monitoringError = error as? DeviceActivityCenter.MonitoringError else {
-            return .registrationFailed
-        }
-        switch monitoringError {
-        case .excessiveActivities:
-            return .maximumActivities
-        case .intervalTooLong, .intervalTooShort, .invalidDateComponents:
-            return .invalidInterval
-        case .unauthorized:
-            return .authorizationRequired
-        @unknown default:
-            return .registrationFailed
-        }
+        return ScheduledLockRegistrationError(monitoringError: error)
     }
 }

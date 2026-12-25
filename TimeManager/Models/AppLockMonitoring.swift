@@ -1,0 +1,69 @@
+import Foundation
+
+/// 利用上限の枠1件について、OSへ登録済みの監視の内容（詳細設計13-5）。アプリ本体だけが書く。
+struct AppLockRegistration: Codable, Equatable {
+    /// 0は「終日ロック」（しきい値の通知を待たずに直接ロックする）
+    var thresholdMinutes: Int
+    /// 登録した日に、登録より前に使い切っていた分
+    var consumedMinutes: Int
+    var dateKey: String
+}
+
+/// 上限に達した記録。監視の拡張が書き、アプリ本体は読むか消すだけにする。
+struct AppLockReached: Codable, Equatable {
+    var dateKey: String
+    var usedMinutes: Int
+}
+
+/// 利用上限の監視を登録し直すかどうかの判断。
+///
+/// 登録し直すとOSの使用時間の数え直しが起き、区間の途中なら開始の通知も直ちに届く。以前は日付が変わって
+/// 最初に開くたびに登録し直していたため、ロック済みのアプリが解除されていた（2026-12-26）。
+enum AppLockMonitoring {
+    enum Action: Equatable {
+        /// 今の監視のまま。使用時間を数え直さない
+        case keep
+        /// 今日の分を使い切っている。監視もロックも変えない
+        case keepLocked
+        /// ロックを外し、残りの分数で登録する
+        case register(thresholdMinutes: Int, consumedMinutes: Int)
+        /// 許容時間が0分。終日ロックする
+        case lockAllDay
+    }
+
+    static func action(allowanceMinutes: Int, registration: AppLockRegistration?, isMonitored: Bool,
+                       isSameSelection: Bool, reached: AppLockReached?, today: String) -> Action {
+        let current = isMonitored && isSameSelection ? registration : nil
+        guard allowanceMinutes > 0 else { return current?.thresholdMinutes == 0 ? .keep : .lockAllDay }
+        if let current, let reached, reached.dateKey == today {
+            // 終日ロックの記録は使用時間を表さないため、差し引かない
+            let used = current.thresholdMinutes == 0 ? 0 : reached.usedMinutes
+            let remaining = allowanceMinutes - used
+            return remaining > 0 ? .register(thresholdMinutes: remaining, consumedMinutes: used) : .keepLocked
+        }
+        // 前日に残りの分数で登録した監視は、今日の上限と一致しないため登録し直す
+        if let current, current.thresholdMinutes == allowanceMinutes,
+           current.consumedMinutes == 0 || current.dateKey == today { return .keep }
+        return .register(thresholdMinutes: allowanceMinutes, consumedMinutes: 0)
+    }
+
+    /// 監視の区間が始まったとき（0時、または区間の途中での登録直後）にロックするか
+    static func shouldLockAtStart(registration: AppLockRegistration?, reached: AppLockReached?, today: String) -> Bool {
+        registration?.thresholdMinutes == 0 || reached?.dateKey == today
+    }
+
+    static func reached(registration: AppLockRegistration?, today: String) -> AppLockReached {
+        guard let registration else { return AppLockReached(dateKey: today, usedMinutes: 0) }
+        let consumed = registration.dateKey == today ? registration.consumedMinutes : 0
+        return AppLockReached(dateKey: today, usedMinutes: consumed + registration.thresholdMinutes)
+    }
+
+    /// 枠ごとの使用秒数。1つのアプリが、アプリの枠とカテゴリの枠の両方に入ることがある
+    static func usedMinutes(seconds: [(frameIDs: Set<UUID>, duration: TimeInterval)]) -> [UUID: Int] {
+        var totals: [UUID: TimeInterval] = [:]
+        for item in seconds {
+            for id in item.frameIDs { totals[id, default: 0] += item.duration }
+        }
+        return totals.mapValues { Int($0 / 60) }
+    }
+}

@@ -30,14 +30,39 @@ final class ScreenTimeService: ObservableObject {
     /// 辞書に変更）。Firestore由来のデータから導出するmain app専用の値のためApp Group永続化は行わない
     @Published private(set) var yesterdayDelayBreakdownByFrameId: [UUID: [DelayBreakdownItem]] = [:]
 
-    private let deviceActivityCenter = DeviceActivityCenter()
+    /// 監視を登録できなかった枠と理由。次の復帰時に再試行する（ERR-24〜ERR-27）
+    @Published private(set) var registrationErrors: [UUID: ScheduledLockRegistrationError] = [:]
+
+    private let deviceActivityCenter: DeviceActivityCenterControlling
+    private let shieldController: AppLockShieldControlling
+    private let monitoringStore: AppLockMonitoringStore
+    private let hasTargets: (AppLockFrame) -> Bool
+    private let now: () -> Date
     private var authorizationStatusCancellable: AnyCancellable?
 
     /// 過去に一度でも「権限をリクエスト」を実行済みかどうか（2026-07-30追加。下記の既知の不具合
     /// 対応でのみ使う。App Groupではなく端末ローカルのUserDefaultsでよい）
     private static let hasRequestedAuthorizationKey = "hasRequestedScreenTimeAuthorization"
 
+    /// テスト用。OSの権限の状態は購読しない
+    init(settings: ScreenTimeSettings, authorizationStatus: AuthorizationStatus, activityCenter: DeviceActivityCenterControlling,
+         shieldController: AppLockShieldControlling, monitoringStore: AppLockMonitoringStore,
+         hasTargets: @escaping (AppLockFrame) -> Bool, now: @escaping () -> Date) {
+        self.settings = settings
+        self.authorizationStatus = authorizationStatus
+        deviceActivityCenter = activityCenter
+        self.shieldController = shieldController
+        self.monitoringStore = monitoringStore
+        self.hasTargets = hasTargets
+        self.now = now
+    }
+
     private init() {
+        deviceActivityCenter = DeviceActivityCenter()
+        shieldController = ManagedSettingsAppLockShieldController()
+        monitoringStore = AppLockMonitoringStore()
+        hasTargets = { !$0.restrictedSelection.applicationTokens.isEmpty || !$0.restrictedSelection.categoryTokens.isEmpty }
+        now = Date.init
         settings = ScreenTimeSettings.loadFromAppGroup() ?? .default
         authorizationStatus = AuthorizationCenter.shared.authorizationStatus
 
@@ -67,19 +92,21 @@ final class ScreenTimeService: ObservableObject {
             authorizationStatus = .approved
             registerTodayIfNeeded()
         } catch {
-            // ユーザーが拒否した場合もここに来る。同じ理由で、例外が投げられた事実を正として
-            // `.denied`を直接設定する（`AuthorizationCenter.shared.authorizationStatus`の
-            // 再読み込みに頼らない。requirements.mdにエラー表示の定義がないため独自のエラー
-            // メッセージは出さない）
-            authorizationStatus = .denied
+            // 利用者の拒否と、端末の制限で使えない場合だけを`.denied`にする（`AuthorizationCenter.shared.
+            // authorizationStatus`の再読み込みに頼らない）。通信などの失敗ではそれまでの状態を保ち、
+            // 次の復帰時に再試行する（2026-12-26：以前は圏外でも「拒否」の画面に固定されていた）
+            switch error as? FamilyControlsError {
+            case .authorizationCanceled, .restricted: authorizationStatus = .denied
+            default: break
+            }
         }
     }
 
     /// 権限が後から確定したとき、当日の上限を計算済みなら監視を登録する。計算前なら何もしない
     /// （2026-12-26：以前は次の復帰まで前日の設定のままだった）
     private func registerTodayIfNeeded() {
-        guard settings.activeDateKey == Date().dateKey else { return }
-        Task { await applyTodayAllowances() }
+        guard settings.activeDateKey == now().dateKey else { return }
+        applyTodayAllowances()
     }
 
     /// アプリがフォアグラウンド復帰するたび（`RootView.onForegroundActive()`）に呼ぶ
@@ -102,13 +129,13 @@ final class ScreenTimeService: ObservableObject {
         } else {
             settings.draft.append(frame)
         }
-        settings.saveToAppGroup()
+        save()
     }
 
     /// 「枠を追加/編集」モーダルの「削除」タップ時（2026-08-05新設）
     func deleteDraftFrame(id: UUID) {
         settings.draft.removeAll { $0.id == id }
-        settings.saveToAppGroup()
+        save()
     }
 
     /// ERR-17の重複判定（2026-08-05新設）。`FamilyActivityPicker`が返した選択を、編集中の枠
@@ -116,7 +143,8 @@ final class ScreenTimeService: ObservableObject {
     /// `FamilyActivityPicker`自体は事前フィルタできないため選択後にこの判定を呼び、trueなら
     /// ERR-17を表示し「確定」ボタンを無効化する（呼び出し元＝`AppLockViewModel`）
     func hasDuplicateTokens(_ selection: FamilyActivitySelection, excludingFrameId: UUID?) -> Bool {
-        let otherFrames = settings.draft.filter { $0.id != excludingFrameId }
+        // 翌日に変わる・消える枠も今日は有効なため、両方と比べる
+        let otherFrames = (settings.draft + settings.active).filter { $0.id != excludingFrameId }
         let otherApps = otherFrames.reduce(into: Set<ApplicationToken>()) {
             $0.formUnion($1.restrictedSelection.applicationTokens)
         }
@@ -178,6 +206,8 @@ final class ScreenTimeService: ObservableObject {
             return YesterdayScheduleOutcome(scheduleId: schedule.id, title: schedule.title, completedDelayMinutes: minutes)
         }
 
+        // その日の上限は1回だけ確定する。監視の登録後に画面の値だけを変えると、ロックと食い違う
+        let isConfirmed = settings.monitoringRegisteredDateKey == todayDateKey
         var allowances: [FrameAllowance] = []
         var breakdownByFrameId: [UUID: [DelayBreakdownItem]] = [:]
         let todayWeekday = now.weekday
@@ -192,9 +222,9 @@ final class ScreenTimeService: ObservableObject {
         }
 
         yesterdayDelayBreakdownByFrameId = breakdownByFrameId
-        settings.todayAllowanceByFrameId = allowances
-        settings.saveToAppGroup()
-        await applyTodayAllowances()
+        if !isConfirmed { settings.todayAllowanceByFrameId = allowances }
+        save()
+        applyTodayAllowances()
     }
 
     /// 枠1件ぶんの「今日の許容時間」を算出する（2026-08-07新設。`recalculateAndReschedule`の
@@ -241,11 +271,15 @@ final class ScreenTimeService: ObservableObject {
     /// 実際には利用時間を使い切ってもeventDidReachThreshold（シールド適用）が発火しない
     /// 不具合が発生していた。同じ日（activeDateKey）に対しては1回だけ、全枠分をまとめて
     /// 登録するようにする
-    private func applyTodayAllowances() async {
+    ///
+    /// 2026-12-26修正：登録済みの内容が同じ枠は登録し直さない。失敗した枠があれば登録済みの日付を書かず、
+    /// 次の復帰時に再試行する（成功した枠は内容が同じなので、再試行でも数え直しは起きない）
+    private func applyTodayAllowances() {
         cleanupStaleFrameMonitoring()
         guard authorizationStatus == .approved else { return }
         guard settings.monitoringRegisteredDateKey != settings.activeDateKey else { return }
 
+        var errors: [UUID: ScheduledLockRegistrationError] = [:]
         for frame in settings.active {
             guard let allowance = settings.todayAllowanceByFrameId.first(where: { $0.frameId == frame.id })?.todayAllowanceMinutes
             else {
@@ -255,11 +289,23 @@ final class ScreenTimeService: ObservableObject {
                 stopMonitoringAndRemoveShield(frameId: frame.id)
                 continue
             }
-            registerMonitoring(for: frame, todayAllowanceMinutes: allowance)
+            do { try registerMonitoring(for: frame, todayAllowanceMinutes: allowance) }
+            catch { errors[frame.id] = ScheduledLockRegistrationError(monitoringError: error) }
         }
 
+        registrationErrors = errors
+        guard errors.isEmpty else { return }
         settings.monitoringRegisteredDateKey = settings.activeDateKey
-        settings.saveToAppGroup()
+        save()
+    }
+
+    /// エラー表示の「再試行」
+    func retryRegistration() {
+        applyTodayAllowances()
+    }
+
+    private func save() {
+        if self === Self.shared { settings.saveToAppGroup() }
     }
 
     /// FR-25の監視と合わせて20件上限を圧迫しないよう、FR-22のactiveから
@@ -274,8 +320,8 @@ final class ScreenTimeService: ObservableObject {
         deviceActivityCenter.stopMonitoring(staleNames)
         for activity in staleNames {
             guard let frameID = activity.frameId else { continue }
-            let store = ManagedSettingsStore(named: .forFrame(frameID))
-            store.clearAllSettings()
+            shieldController.clear(frameID: frameID)
+            monitoringStore.clear(frameID)
         }
     }
 
@@ -296,32 +342,60 @@ final class ScreenTimeService: ObservableObject {
     /// （`stopMonitoring`は監視されていない名前に対しても安全に呼べる）。確実に直る保証はない
     /// （Apple非公開の内部実装に起因するベストエフォートの対応）が、コード上唯一疑わしい導線
     /// （登録済みactivity名への無条件の再`startMonitoring`）のリスクを除去できるため実施する
-    private func registerMonitoring(for frame: AppLockFrame, todayAllowanceMinutes: Int) {
-        let hasTargets = !frame.restrictedSelection.applicationTokens.isEmpty
-            || !frame.restrictedSelection.categoryTokens.isEmpty
-        guard hasTargets else {
+    ///
+    /// 2026-12-26：登録し直すかどうかは`AppLockMonitoring.action`で決める。区間の途中で登録すると
+    /// 拡張の`intervalDidStart`が直ちに呼ばれるため、ロックを外す場合は、登録より先に達した記録を消す
+    private func registerMonitoring(for frame: AppLockFrame, todayAllowanceMinutes: Int) throws {
+        guard hasTargets(frame) else {
             stopMonitoringAndRemoveShield(frameId: frame.id)
             return
         }
+        let today = now().dateKey
+        let action = AppLockMonitoring.action(
+            allowanceMinutes: todayAllowanceMinutes,
+            registration: monitoringStore.registration(frame.id),
+            isMonitored: deviceActivityCenter.activities.contains(.forFrame(frame.id)),
+            isSameSelection: monitoringStore.registeredSelection(frame.id) == frame.restrictedSelection,
+            reached: monitoringStore.reached(frame.id), today: today
+        )
+        switch action {
+        case .keep, .keepLocked:
+            return
+        case .register(let threshold, let consumed):
+            shieldController.clear(frameID: frame.id)
+            monitoringStore.clearReached(frame.id)
+            try startMonitoring(frame, registration: AppLockRegistration(
+                thresholdMinutes: threshold, consumedMinutes: consumed, dateKey: today
+            ))
+        case .lockAllDay:
+            monitoringStore.clearReached(frame.id)
+            shieldController.apply(frame.restrictedSelection, frameID: frame.id)
+            try startMonitoring(frame, registration: AppLockRegistration(thresholdMinutes: 0, consumedMinutes: 0, dateKey: today))
+        }
+    }
 
+    private func startMonitoring(_ frame: AppLockFrame, registration: AppLockRegistration) throws {
         // 2026-08-18追加：既存の監視状態と衝突しないよう、再登録前に必ず一度停止する
         deviceActivityCenter.stopMonitoring([.forFrame(frame.id)])
-
-        let activitySchedule = DeviceActivitySchedule(
-            intervalStart: DateComponents(hour: 0, minute: 0),
-            intervalEnd: DateComponents(hour: 23, minute: 59),
-            repeats: true
-        )
-        let event = DeviceActivityEvent(
-            applications: frame.restrictedSelection.applicationTokens,
-            categories: frame.restrictedSelection.categoryTokens,
-            threshold: DateComponents(minute: todayAllowanceMinutes)
-        )
-        try? deviceActivityCenter.startMonitoring(
-            .forFrame(frame.id),
-            during: activitySchedule,
-            events: [.budgetExceeded: event]
-        )
+        // 開始の通知は登録の直後に届くため、拡張が読む内容を先に書く
+        monitoringStore.setRegistration(registration, selection: frame.restrictedSelection, for: frame.id)
+        let events: [DeviceActivityEvent.Name: DeviceActivityEvent] = registration.thresholdMinutes == 0 ? [:] : [
+            .budgetExceeded: DeviceActivityEvent(
+                applications: frame.restrictedSelection.applicationTokens,
+                categories: frame.restrictedSelection.categoryTokens,
+                threshold: DateComponents(minute: registration.thresholdMinutes)
+            )
+        ]
+        do {
+            try deviceActivityCenter.startMonitoring(.forFrame(frame.id), during: DeviceActivitySchedule(
+                intervalStart: DateComponents(hour: 0, minute: 0),
+                intervalEnd: DateComponents(hour: 23, minute: 59),
+                repeats: true
+            ), events: events)
+        } catch {
+            monitoringStore.clear(frame.id)
+            throw error
+        }
     }
 
     /// requirements.md FR-22 Step2.3（2026-08-07改訂）：「枠を追加」モーダルで**新規**の枠を
@@ -332,23 +406,34 @@ final class ScreenTimeService: ObservableObject {
     /// 引き続き`upsertDraftFrame`/`deleteDraftFrame`のみを使いdraftへの反映に留める）。
     /// `applyTodayAllowances()`の全体ガード（`monitoringRegisteredDateKey`）とは独立した経路のため、
     /// 同じ日に他の枠が既に登録済みかどうかに関わらず必ず実行される
-    func addFrameImmediately(_ frame: AppLockFrame) {
+    /// - Returns: 監視を登録できたか、今日は登録が要らなければ`true`
+    @discardableResult
+    func addFrameImmediately(_ frame: AppLockFrame) -> Bool {
         settings.draft.append(frame)
         settings.active.append(frame)
         yesterdayDelayBreakdownByFrameId[frame.id] = computeDelayBreakdown(for: frame)
 
         // 2026-08-07追加：今日がactiveWeekdaysに含まれない場合は許容時間の算出・監視登録を
         // 行わない（新規追加した枠でも、対象外の曜日ならその日は監視しない）
-        guard frame.activeWeekdays.contains(Date().weekday) else {
-            settings.saveToAppGroup()
-            return
+        guard frame.activeWeekdays.contains(now().weekday) else {
+            save()
+            return true
         }
 
         let allowance = computeAllowance(for: frame)
         settings.todayAllowanceByFrameId.append(FrameAllowance(frameId: frame.id, todayAllowanceMinutes: allowance))
-        settings.saveToAppGroup()
-        guard authorizationStatus == .approved else { return }
-        registerMonitoring(for: frame, todayAllowanceMinutes: allowance)
+        save()
+        guard authorizationStatus == .approved else { return true }
+        do {
+            try registerMonitoring(for: frame, todayAllowanceMinutes: allowance)
+            return true
+        } catch {
+            registrationErrors[frame.id] = ScheduledLockRegistrationError(monitoringError: error)
+            // 次の復帰時に再試行する。登録済みの枠は内容が同じなので数え直しは起きない
+            settings.monitoringRegisteredDateKey = nil
+            save()
+            return false
+        }
     }
 
     /// 指定した1枠分の監視停止とシールド解除を必ず同時に行う（architecture.md 2.1で確定した
@@ -356,9 +441,8 @@ final class ScreenTimeService: ObservableObject {
     /// Appleフレームワークの仕様のため。2026-08-05：単一メソッドから枠id引数化）
     private func stopMonitoringAndRemoveShield(frameId: UUID) {
         deviceActivityCenter.stopMonitoring([.forFrame(frameId)])
-        let store = ManagedSettingsStore(named: .forFrame(frameId))
-        store.shield.applications = nil
-        store.shield.applicationCategories = nil
+        shieldController.clear(frameID: frameId)
+        monitoringStore.clear(frameId)
     }
 
     /// active全枠分の監視停止とシールド解除。権限が取り消された場合等に使う
@@ -367,6 +451,23 @@ final class ScreenTimeService: ObservableObject {
         for frame in settings.active {
             stopMonitoringAndRemoveShield(frameId: frame.id)
         }
+    }
+}
+
+protocol AppLockShieldControlling {
+    func apply(_ selection: FamilyActivitySelection, frameID: UUID)
+    func clear(frameID: UUID)
+}
+
+struct ManagedSettingsAppLockShieldController: AppLockShieldControlling {
+    func apply(_ selection: FamilyActivitySelection, frameID: UUID) {
+        let store = ManagedSettingsStore(named: .forFrame(frameID))
+        store.shield.applications = selection.applicationTokens.isEmpty ? nil : selection.applicationTokens
+        store.shield.applicationCategories = selection.categoryTokens.isEmpty ? nil : .specific(selection.categoryTokens)
+    }
+
+    func clear(frameID: UUID) {
+        ManagedSettingsStore(named: .forFrame(frameID)).clearAllSettings()
     }
 }
 

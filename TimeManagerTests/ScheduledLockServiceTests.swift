@@ -83,6 +83,40 @@ final class ScheduledLockServiceTests: XCTestCase {
         XCTAssertTrue(shield.appliedIDs.contains(newFrame.id))
     }
 
+    func testAddingRightAfterMidnightDoesNotPostponeYesterdaysDeletion() async throws {
+        let deleted = makeFrame()
+        let added = makeFrame(start: "12:00", end: "13:00")
+        var initial = ScheduledLockSettings.default
+        initial.active = [deleted]
+        initial.draft = []
+        initial.activeDateKey = "2026-08-30"
+        initial.registeredTimeZoneIdentifier = "GMT"
+        let center = MockActivityCenter(activities: [deleted.activityName])
+        let service = makeService(store: MockSettingsStore(initial), center: center, now: date(2026, 8, 31, 0, 5))
+
+        let wasAdded = await service.add(added)
+        XCTAssertTrue(wasAdded)
+        XCTAssertEqual(service.settings.activeDateKey, "2026-08-30")
+        await service.reconcileOnForeground()
+        XCTAssertEqual(service.settings.active, [added], "前日に削除した枠を、もう1日残さない")
+    }
+
+    func testMissingAuthorizationOnForegroundKeepsItsOwnMessage() async {
+        let old = makeFrame()
+        let new = makeFrame(start: "12:00", end: "13:00")
+        var initial = ScheduledLockSettings.default
+        initial.active = [old]
+        initial.draft = [new]
+        initial.activeDateKey = "2026-08-30"
+        initial.registeredTimeZoneIdentifier = "GMT"
+        let center = MockActivityCenter(activities: [old.activityName])
+        center.startError = DeviceActivityCenter.MonitoringError.unauthorized
+        let service = makeService(store: MockSettingsStore(initial), center: center, now: date(2026, 8, 31, 12, 30))
+
+        await service.reconcileOnForeground()
+        XCTAssertEqual(service.registrationError, .authorizationRequired)
+    }
+
     func testSameDayMatchingConfigurationDoesNotReregister() async {
         let frame = makeFrame(start: "09:00", end: "10:00", weekdays: [.mon])
         var initial = ScheduledLockSettings.default
@@ -712,6 +746,8 @@ private final class MockActivityCenter: DeviceActivityCenterControlling {
     private(set) var startCalls: [StartCall] = []
     private(set) var stoppedCalls: [[DeviceActivityName]] = []
     var nextError: Error?
+    /// 権限がない場合のように、呼ぶたびに失敗させる
+    var startError: Error?
     var failOnStartCallNumber: Int?
     var intervalResult: (DeviceActivitySchedule) -> DateInterval? = { schedule in
         guard let start = schedule.intervalStart.date, let end = schedule.intervalEnd.date else { return nil }
@@ -731,6 +767,7 @@ private final class MockActivityCenter: DeviceActivityCenterControlling {
         during schedule: DeviceActivitySchedule,
         events: [DeviceActivityEvent.Name: DeviceActivityEvent]
     ) throws {
+        if let startError { throw startError }
         startCalls.append(
             StartCall(
                 name: activity,
