@@ -26,9 +26,11 @@ struct RemainingScreenTimeReport: DeviceActivityReportScene {
         // 枠ごとのトークン集合から「トークン→枠id」の逆引き表を作る（2026-08-05新設）
         var frameIdByAppToken: [ApplicationToken: UUID] = [:]
         var frameIdByCategoryToken: [ActivityCategoryToken: UUID] = [:]
+        var frameIdByWebDomainToken: [WebDomainToken: UUID] = [:]
         for frame in settings.active {
             for token in frame.restrictedSelection.applicationTokens { frameIdByAppToken[token] = frame.id }
             for token in frame.restrictedSelection.categoryTokens { frameIdByCategoryToken[token] = frame.id }
+            for token in frame.restrictedSelection.webDomainTokens { frameIdByWebDomainToken[token] = frame.id }
         }
 
         // 2026-07-31修正：`segment.totalActivityDuration`（activitySegmentsの階層）はDeviceActivityFilterの
@@ -56,6 +58,12 @@ struct RemainingScreenTimeReport: DeviceActivityReportScene {
                             .compactMap { $0 })
                         guard !frameIDs.isEmpty else { continue }
                         usage.append((frameIDs: frameIDs, duration: app.totalActivityDuration))
+                    }
+                    for await website in category.webDomains {
+                        let frameIDs = Set([website.webDomain.token.flatMap { frameIdByWebDomainToken[$0] },
+                                            category.category.token.flatMap { frameIdByCategoryToken[$0] }].compactMap { $0 })
+                        guard !frameIDs.isEmpty else { continue }
+                        usage.append((frameIDs: frameIDs, duration: website.totalActivityDuration))
                     }
                 }
             }

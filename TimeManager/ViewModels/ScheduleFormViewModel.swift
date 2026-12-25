@@ -72,6 +72,7 @@ final class ScheduleFormViewModel: ObservableObject {
     }
 
     private var failedOperation: Operation?
+    private var rejectedMessage: String?
     /// 直近でカテゴリ選択によって自動入力した`title`の値。ユーザーが手動でこの値以外に編集した後は、
     /// 別カテゴリを選んでも`title`を上書きしない（2026-07-22追加）
     private var lastAutoFilledTitle: String?
@@ -283,8 +284,9 @@ final class ScheduleFormViewModel: ObservableObject {
         if didSucceed {
             OperationBanner.success("「\(savedTitle)」を保存しました。")
         } else if !showDocumentNotFoundAlert {
-            failedOperation = .save(scope)
-            saveErrorMessage = "保存に失敗しました。入力は残っています。もう一度お試しください。"
+            // 入力を直せば保存できる場合は、同じ内容の再試行を出さない
+            if rejectedMessage == nil { failedOperation = .save(scope) }
+            saveErrorMessage = rejectedMessage ?? "保存に失敗しました。入力は残っています。もう一度お試しください。"
         }
         return didSucceed
     }
@@ -296,6 +298,7 @@ final class ScheduleFormViewModel: ObservableObject {
 
     func clearOperationError() {
         failedOperation = nil
+        rejectedMessage = nil
         saveErrorMessage = nil
     }
 
@@ -330,6 +333,10 @@ final class ScheduleFormViewModel: ObservableObject {
                 try await firestoreService.addSchedule(schedule)
             }
             return true
+        } catch FirestoreServiceError.dateBeforeChangeTakesEffect(let start) {
+            let parts = start.split(separator: "-").compactMap { Int($0) }
+            rejectedMessage = "この変更は\(parts[1])月\(parts[2])日から効きます。その日以降の日付を選んでください"
+            return false
         } catch FirestoreServiceError.documentNotFound where editingSchedule != nil && scope != .thisOnly {
             showDocumentNotFoundAlert = true
             return false
@@ -383,13 +390,16 @@ final class ScheduleFormViewModel: ObservableObject {
                 guard canWriteForOpenedOwner else { return false }
                 if !firestoreService.isMemoryOnly { NotificationService.shared.refreshSchedules() }
                 return true
+            } catch FirestoreServiceError.documentNotFound {
+                showDocumentNotFoundAlert = true
+                return false
             } catch {
                 return false
             }
         }
         if didSucceed {
             OperationBanner.success("「\(editingSchedule.title)」を削除しました。")
-        } else {
+        } else if !showDocumentNotFoundAlert {
             failedOperation = .delete(scope)
             saveErrorMessage = "削除に失敗しました。もう一度お試しください。"
         }

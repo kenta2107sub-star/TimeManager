@@ -409,12 +409,16 @@ struct AppLockView: View {
         let categories = viewModel.activeFrames.reduce(into: Set<ActivityCategoryToken>()) {
             $0.formUnion($1.restrictedSelection.categoryTokens)
         }
+        let websites = viewModel.activeFrames.reduce(into: Set<WebDomainToken>()) {
+            $0.formUnion($1.restrictedSelection.webDomainTokens)
+        }
         return DeviceActivityFilter(
             segment: .daily(during: DateInterval(start: startOfDay, end: now)),
             users: .all,
             devices: .init([.iPhone]),
             applications: apps,
-            categories: categories
+            categories: categories,
+            webDomains: websites
         )
     }
 
@@ -746,8 +750,9 @@ struct SelectedAppsIconRow: View {
     var body: some View {
         let appTokens = Array(selection.applicationTokens)
         let categoryTokens = Array(selection.categoryTokens)
-        if appTokens.isEmpty && categoryTokens.isEmpty {
-            Text("対象アプリが選択されていません")
+        let webDomainTokens = Array(selection.webDomainTokens)
+        if !selection.hasTargets {
+            Text("対象が選択されていません")
                 .font(.appFont(.footnote, weight: .regular))
                 .foregroundStyle(Color.appDuskText)
         } else {
@@ -757,6 +762,9 @@ struct SelectedAppsIconRow: View {
                         chip { Label(token) }
                     }
                     ForEach(categoryTokens, id: \.self) { token in
+                        chip { Label(token) }
+                    }
+                    ForEach(webDomainTokens, id: \.self) { token in
                         chip { Label(token) }
                     }
                 }
@@ -1008,7 +1016,7 @@ private struct AppLockFrameEditSheet: View {
     }
 
     private func selectionCount(_ frame: AppLockFrame) -> Int {
-        frame.restrictedSelection.applicationTokens.count + frame.restrictedSelection.categoryTokens.count
+        frame.restrictedSelection.targetCount
     }
 
     // MARK: - Bindings（`viewModel.editingFrame`への読み書きをViewModelのメソッド経由に仲介する）
@@ -1311,8 +1319,7 @@ private struct ScheduledLockFrameEditSheet: View {
     }
 
     private func selectionCount(_ frame: ScheduledLockFrame) -> Int {
-        frame.restrictedSelection.applicationTokens.count
-            + frame.restrictedSelection.categoryTokens.count
+        frame.restrictedSelection.targetCount
     }
 
     private var selectionBinding: Binding<FamilyActivitySelection> {

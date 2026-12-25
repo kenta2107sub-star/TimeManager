@@ -28,14 +28,7 @@ protocol ScheduledLockShieldControlling {
 
 struct ManagedSettingsScheduledLockShieldController: ScheduledLockShieldControlling {
     func apply(frame: ScheduledLockFrame) {
-        let store = ManagedSettingsStore(named: frame.storeName)
-        let selection = frame.restrictedSelection
-        store.shield.applications = selection.applicationTokens.isEmpty
-            ? nil
-            : selection.applicationTokens
-        store.shield.applicationCategories = selection.categoryTokens.isEmpty
-            ? nil
-            : .specific(selection.categoryTokens)
+        ManagedSettingsStore(named: frame.storeName).shield(frame.restrictedSelection)
     }
 
     func clear(frameID: UUID) {

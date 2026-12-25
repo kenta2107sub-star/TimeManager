@@ -61,7 +61,7 @@ final class ScreenTimeService: ObservableObject {
         deviceActivityCenter = DeviceActivityCenter()
         shieldController = ManagedSettingsAppLockShieldController()
         monitoringStore = AppLockMonitoringStore()
-        hasTargets = { !$0.restrictedSelection.applicationTokens.isEmpty || !$0.restrictedSelection.categoryTokens.isEmpty }
+        hasTargets = { $0.restrictedSelection.hasTargets }
         now = Date.init
         settings = ScreenTimeSettings.loadFromAppGroup() ?? .default
         authorizationStatus = AuthorizationCenter.shared.authorizationStatus
@@ -151,7 +151,11 @@ final class ScreenTimeService: ObservableObject {
         let otherCategories = otherFrames.reduce(into: Set<ActivityCategoryToken>()) {
             $0.formUnion($1.restrictedSelection.categoryTokens)
         }
-        return !selection.applicationTokens.isDisjoint(with: otherApps)
+        let otherWebsites = otherFrames.reduce(into: Set<WebDomainToken>()) {
+            $0.formUnion($1.restrictedSelection.webDomainTokens)
+        }
+        return !selection.webDomainTokens.isDisjoint(with: otherWebsites)
+            || !selection.applicationTokens.isDisjoint(with: otherApps)
             || !selection.categoryTokens.isDisjoint(with: otherCategories)
     }
 
@@ -360,8 +364,18 @@ final class ScreenTimeService: ObservableObject {
             reached: monitoringStore.reached(frame.id), today: today
         )
         switch action {
-        case .keep, .keepLocked:
+        case .keep:
+            // 0時の開始の通知が届かなかった日も、前日のロックを残さない。監視は続くため数え直しは起きない
+            if todayAllowanceMinutes > 0 { shieldController.clear(frameID: frame.id) }
+        case .keepLocked:
             return
+        case .lockForToday(let threshold):
+            shieldController.clear(frameID: frame.id)
+            shieldController.apply(frame.restrictedSelection, frameID: frame.id)
+            // 今日達した記録は残す。登録の直後に届く開始の通知でも、ロックが保たれる
+            try startMonitoring(frame, registration: AppLockRegistration(
+                thresholdMinutes: threshold, consumedMinutes: 0, dateKey: today
+            ))
         case .register(let threshold, let consumed):
             shieldController.clear(frameID: frame.id)
             monitoringStore.clearReached(frame.id)
@@ -385,6 +399,7 @@ final class ScreenTimeService: ObservableObject {
             (DeviceActivityEvent.Name.budgetExceeded(offset: $0), DeviceActivityEvent(
                 applications: frame.restrictedSelection.applicationTokens,
                 categories: frame.restrictedSelection.categoryTokens,
+                webDomains: frame.restrictedSelection.webDomainTokens,
                 threshold: DateComponents(minute: registration.thresholdMinutes + $0)
             ))
         })
@@ -464,9 +479,7 @@ protocol AppLockShieldControlling {
 
 struct ManagedSettingsAppLockShieldController: AppLockShieldControlling {
     func apply(_ selection: FamilyActivitySelection, frameID: UUID) {
-        let store = ManagedSettingsStore(named: .forFrame(frameID))
-        store.shield.applications = selection.applicationTokens.isEmpty ? nil : selection.applicationTokens
-        store.shield.applicationCategories = selection.categoryTokens.isEmpty ? nil : .specific(selection.categoryTokens)
+        ManagedSettingsStore(named: .forFrame(frameID)).shield(selection)
     }
 
     func clear(frameID: UUID) {

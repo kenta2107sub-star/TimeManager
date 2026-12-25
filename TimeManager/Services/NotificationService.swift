@@ -58,7 +58,7 @@ final class NotificationService: NSObject, ObservableObject, UNUserNotificationC
             await previous?.value
             guard !Task.isCancelled, store.activeRecordOwnerID == owner else { return }
             let pending = await center.pendingNotificationRequests()
-            let desired = Self.requests(now: Date(), records: store.records, ownerID: owner) { store.schedules(on: $0) }
+            let desired = Self.requests(now: Date(), records: store.recordsIncludingUnsent, ownerID: owner) { store.schedules(on: $0) }
             if !desired.isEmpty { await requestAuthorizationIfNeeded() }
             let authorized = Self.isAuthorized(await authorizationStatus)
             guard !Task.isCancelled, store.activeRecordOwnerID == owner else { return }

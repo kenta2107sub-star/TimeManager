@@ -49,6 +49,22 @@ struct ScreenTimeSettings: Codable {
     }
 }
 
+extension FamilyActivitySelection {
+    /// ロックの対象が1件以上あるか。ウェブサイトだけの選択も対象になる（2026-12-26）
+    var hasTargets: Bool { targetCount > 0 }
+    var targetCount: Int { applicationTokens.count + categoryTokens.count + webDomainTokens.count }
+}
+
+extension ManagedSettingsStore {
+    /// 選んだアプリ・カテゴリ・ウェブサイトをロックする。カテゴリは、そこに含まれるサイトも対象にする
+    func shield(_ selection: FamilyActivitySelection) {
+        shield.applications = selection.applicationTokens.isEmpty ? nil : selection.applicationTokens
+        shield.applicationCategories = selection.categoryTokens.isEmpty ? nil : .specific(selection.categoryTokens)
+        shield.webDomains = selection.webDomainTokens.isEmpty ? nil : selection.webDomainTokens
+        shield.webDomainCategories = selection.categoryTokens.isEmpty ? nil : .specific(selection.categoryTokens)
+    }
+}
+
 /// 「1. 時間制限のみ」「2. 時間制限−遅れ時間」（2026-08-05新設）
 enum AppLockMode: String, Codable {
     case timeLimitOnly

@@ -24,6 +24,7 @@ extension Schedule {
 
     /// 指定した開始日に有効だった内容。削除後の日は`nil`
     func effective(on dayKey: String) -> Schedule? {
+        if let endedFrom, endedFrom <= dayKey { return nil }
         if let past = pastVersions?.first(where: { dayKey < $0.until }) {
             var result = self
             result.startTime = past.startTime
@@ -37,7 +38,6 @@ extension Schedule {
             result.recurrenceStartDay = past.recurrenceStartDay
             return result
         }
-        if let endedFrom, endedFrom <= dayKey { return nil }
         return self
     }
 
@@ -45,7 +45,14 @@ extension Schedule {
     private func mayHaveOccurrences(before boundary: String, createdDay: String?) -> Bool {
         if pastVersions?.isEmpty == false { return true }
         if repeatType == .once { return date.map { $0 < boundary } ?? false }
-        return (recurrenceStartDay ?? createdDay).map { $0 < boundary } ?? true
+        guard let first = recurrenceStartDay ?? createdDay else { return true }
+        guard repeatType == .weekly else { return first < boundary }
+        // 毎週は、選んだ曜日が境界までに1度も来ていないことがある。最初の7日を見れば分かる
+        guard let start = Date.mockDateFormatter.date(from: first) else { return true }
+        return (0..<7).contains { offset in
+            guard let day = Calendar.current.date(byAdding: .day, value: offset, to: start) else { return true }
+            return day.dateKey < boundary && repeatDays.contains(day.weekday)
+        }
     }
 
     private func hasSameResultFields(as other: Schedule) -> Bool {
@@ -101,7 +108,8 @@ extension Schedule {
         if repeatType == .once && pastVersions?.isEmpty != false { return nil }
         guard mayHaveOccurrences(before: boundary, createdDay: createdDay) else { return nil }
         var result = self
-        result.endedFrom = boundary
+        // 削除済みの予定を過去の日からもう一度削除しても、終わりの日を後ろへ動かさない
+        result.endedFrom = min(endedFrom ?? boundary, boundary)
         return result
     }
 }

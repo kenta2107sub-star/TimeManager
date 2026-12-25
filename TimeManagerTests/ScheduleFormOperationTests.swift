@@ -59,6 +59,36 @@ final class ScheduleFormOperationTests: XCTestCase {
         XCTAssertEqual(store.categoryReferences()?["study"], [.history])
     }
 
+    func testSingleEventBeforeTheChangeTakesEffectIsRejectedWithAReason() async throws {
+        var schedule = try dailySchedule()
+        schedule.startTime = "00:00"
+        schedule.endTime = "00:01"
+        let store = FirestoreService(schedules: [schedule], categories: [], records: [], savedScheduleUserID: owner)
+        let form = ScheduleFormViewModel(editing: schedule, firestoreService: store, targetDate: Date())
+        form.repeatsEnabled = false
+        form.startTime = ScheduleFormViewModel.date(fromHHmm: "20:00")
+        form.endTime = ScheduleFormViewModel.date(fromHHmm: "20:30")
+        let saved = await form.save()
+        XCTAssertFalse(saved)
+        XCTAssertTrue(form.saveErrorMessage?.contains("以降の日付を選んでください") == true)
+        XCTAssertEqual(store.schedules, [schedule], "断った変更で予定を消さない")
+        form.onceDate = try day(1)
+        let retried = await form.save()
+        XCTAssertTrue(retried)
+        XCTAssertEqual(store.schedules(on: try day(1)).first?.startTime, "20:00")
+    }
+
+    func testDeletedScheduleCannotBeDeletedOrChangedAgainFromThePast() async throws {
+        let schedule = try dailySchedule()
+        let store = FirestoreService(schedules: [schedule], categories: [], records: [], savedScheduleUserID: owner)
+        try await store.deleteSchedule(id: schedule.id)
+        let opened = try XCTUnwrap(store.schedules(on: try day(-3)).first)
+        let form = ScheduleFormViewModel(editing: opened, firestoreService: store, targetDate: try day(-3))
+        let deleted = await form.delete(scope: .all)
+        XCTAssertFalse(deleted)
+        XCTAssertTrue(form.showDocumentNotFoundAlert)
+    }
+
     func testChangingTheWeekdayOrPeriodIsNotOfferedForASingleOccurrence() throws {
         var schedule = try dailySchedule()
         schedule.repeatType = .weekly

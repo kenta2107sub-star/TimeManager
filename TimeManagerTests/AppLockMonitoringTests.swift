@@ -63,7 +63,10 @@ final class AppLockMonitoringTests: XCTestCase {
         let used = AppLockReached(dateKey: today, usedMinutes: 60)
         XCTAssertEqual(action(60, nil), expected)
         XCTAssertEqual(action(60, registered(60), monitored: false), expected)
-        XCTAssertEqual(action(60, registered(60), reached: used, sameSelection: false), expected)
+        XCTAssertEqual(action(60, registered(60), sameSelection: false), expected)
+        XCTAssertEqual(action(60, registered(60), reached: used, sameSelection: false), .lockForToday(thresholdMinutes: 60),
+                       "対象を変えても、今日使い切った枠はロックする")
+        XCTAssertEqual(action(90, registered(60), reached: used, sameSelection: false), .register(thresholdMinutes: 30, consumedMinutes: 60))
     }
 
     func testDayStartUnlocksOnlyWhenTodayWasNotUsedUp() {
@@ -158,6 +161,19 @@ final class ScreenTimeServiceMonitoringTests: XCTestCase {
         try await refresh(service)
         XCTAssertEqual(center.started.count, 1, "同じ上限なら登録し直さない")
         XCTAssertTrue(shield.locked.contains(frame.id), "開いただけでロックを外さない")
+    }
+
+    func testYesterdaysLockIsRemovedEvenIfTheDayStartWasNotDelivered() async throws {
+        let frame = AppLockFrame.makeNew(mode: .timeLimitOnly)
+        let store = try makeStore()
+        let service = makeService([frame], store: store)
+        try await refresh(service)
+        store.setReached(AppLockReached(dateKey: today, usedMinutes: 60), for: frame.id)
+        shield.locked.insert(frame.id)
+        now = try XCTUnwrap(Calendar.current.date(byAdding: .day, value: 1, to: now))
+        try await refresh(service)
+        XCTAssertFalse(shield.locked.contains(frame.id))
+        XCTAssertEqual(center.started.count, 1, "数え直しは起こさない")
     }
 
     func testFailedRegistrationIsReportedAndRetried() async throws {

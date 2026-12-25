@@ -53,8 +53,7 @@ struct ScheduledLockFrame: Codable, Identifiable, Equatable {
     }
 
     var validationError: ScheduledLockValidationError? {
-        let hasTargets = !restrictedSelection.applicationTokens.isEmpty
-            || !restrictedSelection.categoryTokens.isEmpty
+        let hasTargets = restrictedSelection.hasTargets
         if let dateRange {
             guard hasTargets else { return .missingTargets }
             return dateRange.hasValidDuration ? nil : .invalidDateRange
@@ -106,7 +105,7 @@ enum ScheduledLockValidationError: Error, Equatable, Identifiable {
     var message: String {
         switch self {
         case .missingTargets:
-            return "対象アプリまたはカテゴリを1件以上選択してください"
+            return "対象のアプリ・カテゴリ・ウェブサイトを1件以上選択してください"
         case .missingWeekdays:
             return "対象曜日を1日以上選択してください"
         case .invalidInterval:

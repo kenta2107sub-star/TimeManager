@@ -8,6 +8,8 @@ enum FirestoreServiceError: Error {
     /// 更新・削除対象のドキュメントが存在しない（同時編集等で既に削除されている）
     case documentNotFound
     case unauthenticated
+    /// 単発へ変えた日付が、変更の効き始める日より前。保存しても、どの日にも表示されない
+    case dateBeforeChangeTakesEffect(String)
 }
 
 /// schedules/categories/records/scheduleExceptionsのCRUD共通処理。
@@ -333,9 +335,8 @@ final class FirestoreService: ObservableObject {
 
     @MainActor
     private func updateDataReadiness() {
-        let failed = scheduleLoadFailed || recordLoadFailed || exceptionLoadFailed || appliedScheduleLoadFailed
-        let value: DataReadiness = scheduleNotificationsReady ? .server
-            : (localSnapshots.count == 4 && !failed ? .local : .waiting)
+        // 読めない文書が1件あっても、読めた分で進める。止めると、ロックの上限も前日のままになる
+        let value: DataReadiness = scheduleNotificationsReady ? .server : (localSnapshots.count == 4 ? .local : .waiting)
         if value != dataReadiness { dataReadiness = value }
         seedMissingDefaultCategories()
     }
@@ -496,8 +497,9 @@ final class FirestoreService: ObservableObject {
             ("睡眠", "#9775FA"),
             ("その他", "#CED4DA")
         ]
-        for entry in defaults {
-            let ref = user.collection("categories").document()
+        // IDを固定し、時間切れ後の再試行などで2回作っても増えないようにする
+        for (index, entry) in defaults.enumerated() {
+            let ref = user.collection("categories").document("default_\(index + 1)")
             batch.setData([
                 "id": ref.documentID,
                 "name": entry.name,
@@ -743,11 +745,17 @@ final class FirestoreService: ObservableObject {
             try await changeAppliedSchedule(id: schedule.id, replacement: schedule, context: context)
             return
         }
-        guard let stored = schedules.first(where: { $0.id == schedule.id }) else { throw FirestoreServiceError.documentNotFound }
+        // 「今後すべて」で削除した予定は、過去の回だけを残している。この先の変更は受け付けない
+        guard let stored = schedules.first(where: { $0.id == schedule.id }), stored.endedFrom == nil else {
+            throw FirestoreServiceError.documentNotFound
+        }
         let boundary = futureBoundary(of: stored, now: now, calendar: calendar)
         let restoring = context?.restoring ?? []
         let saved = stored.changingFuture(to: schedule, from: boundary, createdDay: createdDay(of: stored, calendar: calendar),
                                           restoring: restoring)
+        if saved.repeatType == .once, let date = saved.date, let start = saved.pastVersions?.last?.until, date < start {
+            throw FirestoreServiceError.dateBeforeChangeTakesEffect(start)
+        }
         let exceptionChange = exceptionsAfterFutureEdit(scheduleID: saved.id, repeatType: saved.repeatType, date: saved.date,
                                                         context: context, boundary: boundary)
         if isMemoryOnly {
@@ -795,6 +803,7 @@ final class FirestoreService: ObservableObject {
             try await changeAppliedSchedule(id: id, replacement: nil)
             return
         }
+        if schedules.first(where: { $0.id == id })?.endedFrom != nil { throw FirestoreServiceError.documentNotFound }
         let ended = schedules.first { $0.id == id }.flatMap { stored in
             stored.endingFuture(from: futureBoundary(of: stored, now: now, calendar: calendar),
                                 createdDay: createdDay(of: stored, calendar: calendar))
@@ -1073,6 +1082,9 @@ final class FirestoreService: ObservableObject {
         let scheduleId = pending.scheduleId
         let date = pending.dateKey
         let ownerID = pending.ownerID
+        // 開始が記録済みなら書き直さない。購読が追いつく前に、別の端末の完了を「計測中」へ戻さないため
+        if pending.actualEndAt == nil, let current = record(scheduleId: scheduleId, date: date), current.status == .inProgress,
+           let start = current.actualStartAt, abs(start.timeIntervalSince(pending.actualStartAt)) < 1 { return }
         let generation = listenerGeneration
         try await logged("reconcileWidgetRecord") {
             do {

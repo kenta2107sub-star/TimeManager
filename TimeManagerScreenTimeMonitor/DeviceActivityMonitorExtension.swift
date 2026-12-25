@@ -97,10 +97,7 @@ final class DeviceActivityMonitorExtension: DeviceActivityMonitor {
     }
 
     private func applyShield(for selection: FamilyActivitySelection, storeName: ManagedSettingsStore.Name) {
-        let store = ManagedSettingsStore(named: storeName)
-        store.shield.applications = selection.applicationTokens.isEmpty ? nil : selection.applicationTokens
-        store.shield.applicationCategories = selection.categoryTokens.isEmpty
-            ? nil : .specific(selection.categoryTokens)
+        ManagedSettingsStore(named: storeName).shield(selection)
     }
 
     private func removeShield(storeName: ManagedSettingsStore.Name) {

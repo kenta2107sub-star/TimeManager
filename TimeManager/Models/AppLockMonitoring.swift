@@ -27,6 +27,8 @@ enum AppLockMonitoring {
         case keepLocked
         /// ロックを外し、残りの分数で登録する
         case register(thresholdMinutes: Int, consumedMinutes: Int)
+        /// 今日の分を使い切った後で、対象が変わった。新しい対象をロックし、明日からの監視を登録する
+        case lockForToday(thresholdMinutes: Int)
         /// 許容時間が0分。終日ロックする
         case lockAllDay
     }
@@ -35,11 +37,13 @@ enum AppLockMonitoring {
                        isSameSelection: Bool, reached: AppLockReached?, today: String) -> Action {
         let current = isMonitored && isSameSelection ? registration : nil
         guard allowanceMinutes > 0 else { return current?.thresholdMinutes == 0 ? .keep : .lockAllDay }
-        if let current, let reached, reached.dateKey == today {
+        // 対象を変えた枠でも、同じ枠で今日使った分は差し引く
+        if isMonitored, let registration, let reached, reached.dateKey == today {
             // 終日ロックの記録は使用時間を表さないため、差し引かない
-            let used = current.thresholdMinutes == 0 ? 0 : reached.usedMinutes
+            let used = registration.thresholdMinutes == 0 ? 0 : reached.usedMinutes
             let remaining = allowanceMinutes - used
-            return remaining > 0 ? .register(thresholdMinutes: remaining, consumedMinutes: used) : .keepLocked
+            if remaining > 0 { return .register(thresholdMinutes: remaining, consumedMinutes: used) }
+            return isSameSelection ? .keepLocked : .lockForToday(thresholdMinutes: allowanceMinutes)
         }
         // 前日に残りの分数で登録した監視は、今日の上限と一致しないため登録し直す
         if let current, current.thresholdMinutes == allowanceMinutes,

@@ -97,6 +97,23 @@ final class ScheduleHistoryTests: XCTestCase {
         XCTAssertNil(make(.once, on: "2026-12-20").endingFuture(from: boundary, createdDay: "2026-12-10"))
     }
 
+    func testDeletingAgainFromAPastDayDoesNotBringDaysBack() throws {
+        let ended = try XCTUnwrap(make().endingFuture(from: "2026-12-01", createdDay: "2026-11-26"))
+        let again = try XCTUnwrap(ended.endingFuture(from: "2026-12-26", createdDay: "2026-11-26"))
+        XCTAssertEqual(again.endedFrom, "2026-12-01")
+        XCTAssertNil(try occurrence(again, on: "2026-12-10"))
+        XCTAssertNotNil(try occurrence(again, on: "2026-11-30"))
+        let changed = change(ended, now: date("2026-12-26", 5)) { $0.startTime = "06:00" }
+        XCTAssertNil(try occurrence(changed, on: "2026-12-10"), "版を足しても、終わった期間を復活させない")
+    }
+
+    func testWeeklyScheduleDeletedBeforeItsFirstDayLeavesNothing() {
+        // 2026-12-23は水曜、28日は最初の月曜
+        let weekly = make(.weekly, days: [.mon], created: "2026-12-23")
+        XCTAssertNil(weekly.endingFuture(from: "2026-12-24", createdDay: "2026-12-23"))
+        XCTAssertNotNil(weekly.endingFuture(from: "2026-12-29", createdDay: "2026-12-23"))
+    }
+
     func testOnlyChangedFieldsReachOtherDays() throws {
         let stored = make()
         let exception = ScheduleException(originalScheduleId: "s", date: "2026-12-28",

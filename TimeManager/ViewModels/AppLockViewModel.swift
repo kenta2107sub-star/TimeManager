@@ -113,9 +113,7 @@ final class AppLockViewModel: ObservableObject {
     /// ERR-17（重複）・ERR-19（対象曜日未選択。2026-08-07追加）のいずれにも該当しない場合のみtrue
     var canConfirmEditingFrame: Bool {
         guard let frame = editingFrame else { return false }
-        let hasTargets = !frame.restrictedSelection.applicationTokens.isEmpty
-            || !frame.restrictedSelection.categoryTokens.isEmpty
-        return hasTargets && !frame.activeWeekdays.isEmpty && !hasDuplicateSelectionError
+        return frame.restrictedSelection.hasTargets && !frame.activeWeekdays.isEmpty && !hasDuplicateSelectionError
     }
 
     /// この枠が今日ロック対象の曜日かどうか（2026-08-07新設）。`Date.weekday`
