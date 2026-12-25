@@ -384,6 +384,7 @@ struct AppLockView: View {
         TimelineView(.periodic(from: .now, by: 60)) { context in
             DeviceActivityReport(.remainingScreenTime, filter: makeFilter(now: context.date))
         }
+        .id(viewModel.usageLimitErrors.keys.map(\.uuidString).sorted())
         .frame(maxWidth: .infinity)
         .frame(height: totalFrameListHeight)
     }

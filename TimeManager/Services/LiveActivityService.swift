@@ -108,6 +108,11 @@ final class LiveActivityService {
         guard let activity = activeActivity(for: schedule.id, ownerID: ownerID, dateKey: dateKey) else { return }
         let recordState = Self.currentRecordState(ownerID: ownerID, scheduleId: schedule.id, dateKey: activity.attributes.dateKey)
         var state = activity.content.state
+        if let interval = ScheduleTiming.interval(startDate: startDate ?? now, startTime: schedule.startTime, endTime: schedule.endTime) {
+            state.scheduledStartAt = interval.start
+            state.scheduledEndAt = interval.end
+        }
+        state.pledge = schedule.pledge
         state.recordStatus = recordState.status
         state.actualStartAt = recordState.start
         state.actualEndAt = recordState.end
@@ -170,8 +175,19 @@ final class LiveActivityService {
         // 終了後も記録中の回は、表示日の抽出から外れても元の開始日で同期する。
         for activity in Activity<TimeManagerActivityAttributes>.activities
         where activity.attributes.ownerID == ownerID && activity.activityState == .active {
-            guard let origin = Date.mockDateFormatter.date(from: activity.attributes.dateKey),
-                  let schedule = FirestoreService.shared.schedules(on: origin).first(where: { $0.id == activity.attributes.scheduleId }) else { continue }
+            guard let origin = Date.mockDateFormatter.date(from: activity.attributes.dateKey) else { continue }
+            let schedule = FirestoreService.shared.schedules(on: origin).first { $0.id == activity.attributes.scheduleId }
+            let isRunning = Self.currentRecordState(ownerID: ownerID, scheduleId: activity.attributes.scheduleId,
+                                                    dateKey: activity.attributes.dateKey).status == .inProgress
+            let interval = schedule.flatMap { ScheduleTiming.interval(startDate: origin, startTime: $0.startTime, endTime: $0.endTime) }
+            // 予定の削除・「約束の時間」の解除・後ろへの移動・名前の変更で合わなくなった表示は終える。
+            // 名前は表示の途中で変えられないため、時間帯の中なら新しい表示を作り直す
+            let isObsolete = schedule.map { !$0.isProtectedTime || interval.map { now < $0.start } != false } ?? true
+            if (isObsolete && !isRunning) || schedule == nil || schedule?.title != activity.attributes.title {
+                activities[activity.attributes.scheduleId + "_" + activity.attributes.dateKey] = nil
+                await activity.end(activity.content, dismissalPolicy: .immediate)
+            }
+            guard let schedule, !isObsolete || isRunning else { continue }
             await syncActivity(for: schedule, ownerID: ownerID, startDate: origin, now: now)
         }
     }
@@ -184,7 +200,11 @@ final class LiveActivityService {
     /// さらに`.ended`のActivityへの`update()`は反映されない〔本節末尾ノート参照〕ため、
     /// 単に次回のreconcile任せにするだけでは解決しない不具合だった。ユーザー報告により発覚）
     func syncAfterRecordChange(for schedule: Schedule, ownerID: String, now: Date = Date(), startDate: Date? = nil) async {
-        guard schedule.isProtectedTime else { return }
+        guard schedule.isProtectedTime else {
+            // 計測中に「約束の時間」を外した回：新しい表示は作らず、残っている表示だけを合わせる
+            await refreshRecordState(for: schedule, ownerID: ownerID, now: now, startDate: startDate)
+            return
+        }
         await syncActivity(for: schedule, ownerID: ownerID, startDate: startDate ?? now, now: now)
     }
 

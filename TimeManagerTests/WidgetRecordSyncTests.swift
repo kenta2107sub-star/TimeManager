@@ -246,3 +246,62 @@ final class WidgetRecordSyncTests: XCTestCase {
         XCTAssertTrue(store.markStop(ownerID: ownerID, scheduleId: schedule, dateKey: day, at: timestamp.addingTimeInterval(90)))
     }
 }
+
+/// ウィジェットとLive Activityが、別の表示での操作や日付の変化に気づかないまま記録を壊さないことを確かめる
+/// （詳細設計13-7）。
+@MainActor
+final class WidgetRecordProtectionTests: XCTestCase {
+    private let start = Date(timeIntervalSince1970: 1_795_126_400)
+
+    private func makeStore() throws -> WidgetRecordStore {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        addTeardownBlock { try FileManager.default.removeItem(at: directory) }
+        let store = WidgetRecordStore(directory: directory)
+        store.setActiveOwner("o")
+        return store
+    }
+
+    private func entry(_ day: String, _ from: String, _ to: String, status: RecordStatus = .notStarted) -> WidgetScheduleEntry {
+        WidgetScheduleEntry(scheduleId: "s", dateKey: day, startTime: from, endTime: to, title: "朝活", isProtectedTime: true,
+                            recordStatus: status, actualStartAt: nil, actualEndAt: nil, ownerID: "o")
+    }
+
+    private func date(_ day: String, _ hour: Int) throws -> Date {
+        let base = try XCTUnwrap(Date.mockDateFormatter.date(from: day))
+        return try XCTUnwrap(Calendar.current.date(byAdding: .hour, value: hour, to: base))
+    }
+
+    func testASecondStopAndAStaleStartKeepTheFinishedRecord() throws {
+        let store = try makeStore()
+        XCTAssertTrue(store.upsertStart(ownerID: "o", scheduleId: "s", dateKey: "d", at: start, replacingExisting: false))
+        XCTAssertTrue(store.markStop(ownerID: "o", scheduleId: "s", dateKey: "d", at: start.addingTimeInterval(1800)))
+        XCTAssertFalse(store.markStop(ownerID: "o", scheduleId: "s", dateKey: "d", at: start.addingTimeInterval(2400)))
+        XCTAssertFalse(store.upsertStart(ownerID: "o", scheduleId: "s", dateKey: "d", at: start.addingTimeInterval(3000), replacingExisting: false))
+        XCTAssertEqual(store.pendingRecords(ownerID: "o").map(\.actualEndAt), [start.addingTimeInterval(1800)])
+        XCTAssertTrue(store.upsertStart(ownerID: "o", scheduleId: "s", dateKey: "d", at: start.addingTimeInterval(3600)), "アプリ内の記録し直しは置き換える")
+    }
+
+    func testYesterdaysOccurrenceIsHiddenAndCannotBeStarted() throws {
+        let yesterday = entry("2026-12-25", "07:00", "07:30")
+        let overnight = entry("2026-12-25", "23:00", "02:00")
+        let running = entry("2026-12-25", "07:00", "07:30", status: .inProgress)
+        let morning = try date("2026-12-26", 8), night = try date("2026-12-26", 1)
+        XCTAssertFalse(yesterday.isShown(at: morning))
+        XCTAssertTrue(overnight.isShown(at: night))
+        XCTAssertTrue(running.isShown(at: morning), "計測中の回は終えられるように残す")
+        XCTAssertFalse(WidgetScheduleEntry.canStart(dateKey: "2026-12-25", interval: yesterday.interval, now: morning))
+        XCTAssertTrue(WidgetScheduleEntry.canStart(dateKey: "2026-12-25", interval: overnight.interval, now: night))
+        XCTAssertTrue(WidgetScheduleEntry.canStart(dateKey: "2026-12-26", interval: nil, now: morning))
+    }
+
+    func testTimelineSwitchesAtMidnightAndWhenEventsEnd() throws {
+        let now = try date("2026-12-26", 6)
+        let dates = WidgetScheduleEntry.timelineDates(for: [entry("2026-12-26", "07:00", "08:00"), entry("2026-12-27", "07:00", "08:00")], now: now)
+        XCTAssertEqual(dates.first, now)
+        XCTAssertTrue(dates.contains(try date("2026-12-26", 8)))
+        XCTAssertTrue(dates.contains(try date("2026-12-27", 0)))
+        XCTAssertEqual(dates, dates.sorted())
+        XCTAssertEqual(dates.count, 8)
+    }
+}

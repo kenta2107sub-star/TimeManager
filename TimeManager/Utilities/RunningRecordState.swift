@@ -31,8 +31,9 @@ struct RunningRecordSelection {
 enum RecordOperationPolicy {
     static func allows(_ operation: RecordStatus, occurrence: ScheduleOccurrence, record: Record?,
                        isDisplayingToday: Bool, isMemoryOnly: Bool) -> Bool {
-        guard !isMemoryOnly, occurrence.schedule.isProtectedTime else { return false }
-        if operation == .inProgress { return isDisplayingToday }
+        guard !isMemoryOnly else { return false }
+        // 「約束の時間」は新しい計測の条件。計測中に外しても、止める・取り消すことはできる
+        if operation == .inProgress { return occurrence.schedule.isProtectedTime && isDisplayingToday }
         return record?.scheduleId == occurrence.schedule.id
             && record?.date == occurrence.startDateKey && record?.status == .inProgress
     }

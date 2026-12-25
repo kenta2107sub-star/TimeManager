@@ -117,7 +117,7 @@ struct RunningRecordDockView: View {
             }
             .accessibilityLabel("\(occurrence.schedule.title)、元開始日\(occurrence.startDateKey)、キャンセル")
         }
-        .buttonStyle(.plain).disabled(!allowsRecording || !occurrence.schedule.isProtectedTime)
+        .buttonStyle(.plain).disabled(!allowsRecording)
     }
 
     private func move(from index: Int, by offset: Int) {

@@ -83,6 +83,8 @@ final class FirestoreService: ObservableObject {
     @MainActor private var categoryDeletionWaiters: [CheckedContinuation<Void, Never>] = []
     private var notificationSnapshots: Set<String> = []
     private var localSnapshots: Set<String> = []
+    private var hasServerCategories = false
+    private var hasCheckedMissingCategories = false
     /// 予定・適用行・例外・記録の読込み状況（詳細設計13-4）
     @Published private(set) var dataReadiness: DataReadiness = .waiting
     var scheduleNotificationsReady: Bool {
@@ -192,6 +194,8 @@ final class FirestoreService: ObservableObject {
             self?.categories = snapshot.documents.compactMap { try? $0.data(as: Category.self) }
             self?.categoryLoadFailed = self?.categories.count != snapshot.documents.count
             self?.categoryIsFromCache = snapshot.metadata.isFromCache
+            if !snapshot.metadata.isFromCache { self?.hasServerCategories = true }
+            self?.seedMissingDefaultCategories()
             self?.updateOfflineState()
             self?.updateLoadErrorState()
         }
@@ -327,11 +331,13 @@ final class FirestoreService: ObservableObject {
         if dataReadiness >= .local { NotificationService.shared.refreshSchedules() }
     }
 
+    @MainActor
     private func updateDataReadiness() {
         let failed = scheduleLoadFailed || recordLoadFailed || exceptionLoadFailed || appliedScheduleLoadFailed
         let value: DataReadiness = scheduleNotificationsReady ? .server
             : (localSnapshots.count == 4 && !failed ? .local : .waiting)
         if value != dataReadiness { dataReadiness = value }
+        seedMissingDefaultCategories()
     }
 
     /// まだ記録一覧に届いていないウィジェット・Live Activityの操作を重ねた記録
@@ -354,7 +360,12 @@ final class FirestoreService: ObservableObject {
     @MainActor
     func updateWidgetData() {
         guard let ownerID = activeRecordOwnerID else { return }
-        WidgetDataBridge.updateTodayOccurrences(occurrences(overlapping: Date()), records: records, ownerID: ownerID)
+        // アプリを開かずに日付が変わっても正しい日の予定を出せるよう、通知と同じ7日分を渡す
+        let calendar = Calendar.current
+        var ids = Set<String>()
+        let upcoming = (0..<7).compactMap { calendar.date(byAdding: .day, value: $0, to: Date()) }
+            .flatMap { occurrences(overlapping: $0) }.filter { ids.insert($0.id).inserted }
+        WidgetDataBridge.updateOccurrences(upcoming, records: records, ownerID: ownerID)
     }
 
     /// FR-19共通ルール#5：リスナーのエラーはエラー種別・匿名化uidのみを記録する
@@ -422,6 +433,8 @@ final class FirestoreService: ObservableObject {
         listenerGeneration = UUID()
         notificationSnapshots.removeAll()
         localSnapshots.removeAll()
+        hasServerCategories = false
+        hasCheckedMissingCategories = false
         dataReadiness = .waiting
         if !isMemoryOnly {
             if reloadingSameOwner {
@@ -474,29 +487,38 @@ final class FirestoreService: ObservableObject {
         if privateEventWrite == nil { WidgetDataBridge.clear() }
     }
 
-    /// FR-11 Step1：初回ログイン時（FR-01 Step4）にデフォルト5件をWriteBatchで一括作成する
-    func seedDefaultCategories(uid: String) async throws {
-        try await logged("seedDefaultCategories") {
-            let defaults: [(name: String, colorHex: String)] = [
-                ("読書", "#FF6B6B"),
-                ("運動", "#51CF66"),
-                ("仕事", "#4DABF7"),
-                ("睡眠", "#9775FA"),
-                ("その他", "#CED4DA")
-            ]
-            let categoriesRef = db.collection("users").document(uid).collection("categories")
-            let batch = db.batch()
-            for entry in defaults {
-                let ref = categoriesRef.document()
-                batch.setData([
-                    "id": ref.documentID,
-                    "name": entry.name,
-                    "colorHex": entry.colorHex,
-                    "isDefault": true
-                ], forDocument: ref)
-            }
-            try await batch.commit()
+    /// FR-11 Step1：初回ログイン時（FR-01 Step4）のデフォルト5件を、渡されたバッチへ加える
+    static func addDefaultCategories(to batch: WriteBatch, user: DocumentReference) {
+        let defaults: [(name: String, colorHex: String)] = [
+            ("読書", "#FF6B6B"),
+            ("運動", "#51CF66"),
+            ("仕事", "#4DABF7"),
+            ("睡眠", "#9775FA"),
+            ("その他", "#CED4DA")
+        ]
+        for entry in defaults {
+            let ref = user.collection("categories").document()
+            batch.setData([
+                "id": ref.documentID,
+                "name": entry.name,
+                "colorHex": entry.colorHex,
+                "isDefault": true
+            ], forDocument: ref)
         }
+    }
+
+    /// 以前の初回ログインの不具合で初期カテゴリが作られなかった利用者を補う。
+    /// サーバーでカテゴリと予定がどちらも0件と確かめられた場合に限る（詳細設計13-7）
+    @MainActor
+    private func seedMissingDefaultCategories() {
+        guard !hasCheckedMissingCategories, let uid = activeRecordOwnerID, dataReadiness == .server,
+              hasServerCategories, !categoryIsFromCache else { return }
+        hasCheckedMissingCategories = true
+        guard categories.isEmpty, schedules.isEmpty, appliedScheduleRows.isEmpty, !categoryLoadFailed else { return }
+        let user = db.collection("users").document(uid)
+        let batch = db.batch()
+        Self.addDefaultCategories(to: batch, user: user)
+        Task { _ = try? await accept("seedMissingDefaultCategories") { batch.commit(completion: $0) } }
     }
 
     // MARK: - Private events (date only)

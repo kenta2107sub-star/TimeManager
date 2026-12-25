@@ -5,11 +5,18 @@ import Combine
 final class PrivateEventFormViewModel: ObservableObject {
     @Published var title: String
     @Published var date: String {
-        didSet { if !hasExplicitEndDate { endDate = date } }
+        didSet {
+            if !hasExplicitEndDate { endDate = date }
+            // 曜日を触るまでは、開始日の曜日に合わせる。合わせないと、選んだ日に予定が出ない
+            if !isSeries, !hasExplicitWeekdays, let weekday = try? PrivateEventDay(date).weekday {
+                repeatWeekdays = Self.selectableDays([weekday], condition: weekdayCondition)
+            }
+        }
     }
     @Published private(set) var endDate: String
     @Published var colorHex: String
     private var hasExplicitEndDate: Bool
+    private var hasExplicitWeekdays = false
     @Published var memo: String
     @Published var frequency: PrivateEventRule.Frequency
     @Published var repeatWeekdays: [Int]
@@ -76,6 +83,7 @@ final class PrivateEventFormViewModel: ObservableObject {
 
     func toggleWeekday(_ day: Int) {
         guard let weekday = Weekday(calendarWeekday: day), weekdayCondition.allowsSelection(of: weekday) else { return }
+        hasExplicitWeekdays = true
         if repeatWeekdays.contains(day) { repeatWeekdays.removeAll { $0 == day } }
         else { repeatWeekdays.append(day) }
         validationErrors.removeValue(forKey: "repeat")
@@ -176,7 +184,9 @@ final class PrivateEventFormViewModel: ObservableObject {
             } else if frequency != .once {
                 saved.privateRecurrence = PrivateEventRecurrence(rule: rule, originAnchor: start)
             }
-            if saved.privateRecurrence != nil, saved != event, try !saved.hasOccurrence() {
+            // 「以降すべて」では、過去の回が残っていても、変えた区間に回がなければ保存しない
+            let checkedFrom = scope == .future ? openedOccurrence?.originalStart : nil
+            if saved.privateRecurrence != nil, saved != event, try !saved.hasOccurrence(from: checkedFrom) {
                 throw PrivateEventRecurrenceError.noOccurrences
             }
             if saved.privateRecurrence != nil, saved != event, scope != .thisOnly {
@@ -217,6 +227,10 @@ final class PrivateEventFormViewModel: ObservableObject {
             let message = "この設定では表示される回がありません。開始日・曜日・繰返し終了日を確認してください。"
             if frequency != .once && endsOnDate { validationErrors["repeatUntil"] = message }
             else { errorMessage = message }
+        } catch PrivateEventRecurrenceError.dateShiftToWeekend {
+            validationErrors["date"] = "「平日のみ」の曜日が土日に当たります。曜日か条件を変更してください"
+        } catch PrivateEventRecurrenceError.dateShiftWithIndividualChanges {
+            validationErrors["date"] = "1回だけの変更や削除がある毎月・毎年の予定は、全体の日付を動かせません。「今回だけ」を選んでください"
         } catch PrivateEventRecurrenceError.displayLimitExceeded {
             errorMessage = "1週間の表示に必要な繰返しの候補が多すぎます。期間を短くするか、周期や繰返し終了日を変更してください。入力は残っています。"
         } catch FirestoreServiceError.documentNotFound {

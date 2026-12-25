@@ -26,6 +26,27 @@ struct WidgetScheduleEntry: Codable {
         guard let origin = Date.mockDateFormatter.date(from: dateKey) else { return nil }
         return ScheduleTiming.interval(startDate: origin, startTime: startTime, endTime: endTime)
     }
+
+    /// 指定した時刻の「今日の予定」に出すか。計測中の回は、日付が変わっても終えられるように残す
+    func isShown(at date: Date, calendar: Calendar = .current) -> Bool {
+        if recordStatus == .inProgress { return true }
+        guard let interval, let day = calendar.dateInterval(of: .day, for: date) else { return false }
+        return interval.start < day.end && interval.end > day.start
+    }
+
+    /// 古い表示から、終わった日の回を新しく記録させない（日をまたいで続く回は終わるまで許す）
+    static func canStart(dateKey: String, interval: DateInterval?, now: Date) -> Bool {
+        dateKey == now.dateKey || interval.map { $0.start <= now && now < $0.end } == true
+    }
+
+    /// ウィジェットの表示を切り替える時刻：いま、7日分の0時、今日の予定が終わる時刻
+    static func timelineDates(for entries: [WidgetScheduleEntry], now: Date, calendar: Calendar = .current) -> [Date] {
+        let today = calendar.startOfDay(for: now)
+        let midnights = (1..<7).compactMap { calendar.date(byAdding: .day, value: $0, to: today) }
+        let ends = entries.filter { $0.isShown(at: now, calendar: calendar) }.compactMap { $0.interval?.end }
+            .filter { $0 > now && $0 < (midnights.first ?? now) }
+        return [now] + Set(midnights + ends).sorted()
+    }
 }
 
 /// ウィジェット内でスタート/ストップをタップした際、実際にタップされた時刻のまま端末内に
@@ -94,11 +115,15 @@ struct WidgetRecordStore {
         return pendingRecords(ownerID: ownerID).first { $0.scheduleId == scheduleId && $0.dateKey == dateKey }
     }
 
+    /// - Parameter replacingExisting: アプリ内の「記録し直し」だけが、同じ回の保留を置き換えてよい。
+    ///   ウィジェットとLive Activityの古い表示から押された開始で、済んだ記録を消さない
     @discardableResult
-    func upsertStart(ownerID: String?, scheduleId: String, dateKey: String, at date: Date) -> Bool {
+    func upsertStart(ownerID: String?, scheduleId: String, dateKey: String, at date: Date, replacingExisting: Bool = true) -> Bool {
         guard let ownerID, !ownerID.isEmpty else { return false }
         return access { state in
-            guard state.activeOwnerID == ownerID else { return false }
+            guard state.activeOwnerID == ownerID, replacingExisting || !state.records.contains(where: {
+                $0.ownerID == ownerID && $0.scheduleId == scheduleId && $0.dateKey == dateKey
+            }) else { return false }
             state.records.removeAll { $0.ownerID == ownerID && $0.scheduleId == scheduleId && $0.dateKey == dateKey }
             state.records.append(WidgetPendingRecord(
                 id: UUID(), ownerID: ownerID, scheduleId: scheduleId, dateKey: dateKey, actualStartAt: date
@@ -112,8 +137,9 @@ struct WidgetRecordStore {
         guard let ownerID, !ownerID.isEmpty else { return false }
         return access { state in
             guard state.activeOwnerID == ownerID,
+                  // 終了済みの記録は、別の表示からもう一度押されても時刻を変えない
                   let index = state.records.firstIndex(where: {
-                      $0.ownerID == ownerID && $0.scheduleId == scheduleId && $0.dateKey == dateKey
+                      $0.ownerID == ownerID && $0.scheduleId == scheduleId && $0.dateKey == dateKey && $0.actualEndAt == nil
                   })
             else { return false }
             state.records[index].actualEndAt = date

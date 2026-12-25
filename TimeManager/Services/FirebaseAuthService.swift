@@ -33,9 +33,10 @@ final class FirebaseAuthService: NSObject {
     /// → Auth.auth().signIn(with:) → users/{uid}の存在確認までを一貫して行う。
     /// - Returns: uid と、users/{uid}が存在しなかった（＝初回ログイン）かどうか
     func signInWithApple() async throws -> (uid: String, isNewUser: Bool) {
-        try await withTimeout(seconds: 10) {
-            let appleCredential = try await self.requestAppleIDCredential()
-
+        // 10秒はFirebaseとの通信だけに使う。Appleの画面を操作している時間を含めると、成功しても
+        // 「失敗」と表示され、初期カテゴリも作られなかった（2026-12-26）
+        let appleCredential = try await requestAppleIDCredential()
+        return try await withTimeout(seconds: 10) {
             guard let identityToken = appleCredential.identityToken,
                   let idTokenString = String(data: identityToken, encoding: .utf8),
                   let nonce = self.currentNonce else {
@@ -97,10 +98,11 @@ final class FirebaseAuthService: NSObject {
             if snapshot.exists {
                 return false
             }
-            try await userRef.setData([
-                "id": uid,
-                "createdAt": FieldValue.serverTimestamp()
-            ])
+            // 途中で終わっても片方だけが残らないよう、利用者と初期カテゴリを一緒に作る
+            let batch = Firestore.firestore().batch()
+            batch.setData(["id": uid, "createdAt": FieldValue.serverTimestamp()], forDocument: userRef)
+            FirestoreService.addDefaultCategories(to: batch, user: userRef)
+            try await batch.commit()
             return true
         } catch {
             throw AuthServiceError.firebaseSignInFailed(error)
@@ -158,18 +160,35 @@ extension FirebaseAuthService: ASAuthorizationControllerPresentationContextProvi
     }
 }
 
-/// 指定秒数以内に完了しなければ`AuthServiceError.timeout`を投げる（NF-01：10秒）
-private func withTimeout<T: Sendable>(seconds: TimeInterval, operation: @escaping @Sendable () async throws -> T) async throws -> T {
-    try await withThrowingTaskGroup(of: T.self) { group in
-        group.addTask { try await operation() }
-        group.addTask {
-            try await Task.sleep(nanoseconds: UInt64(seconds * 1_000_000_000))
-            throw AuthServiceError.timeout
+/// 指定秒数以内に完了しなければ`AuthServiceError.timeout`を投げる（NF-01：10秒）。
+/// 中断できない通信でも時間どおりに戻る。時間切れの後に届いた結果は捨てる
+private func withTimeout<T>(seconds: TimeInterval, operation: @escaping () async throws -> T) async throws -> T {
+    let race = TimeoutRace<T>()
+    return try await withCheckedThrowingContinuation { continuation in
+        race.start(continuation)
+        Task {
+            do { race.finish(.success(try await operation())) } catch { race.finish(.failure(error)) }
         }
-        guard let result = try await group.next() else {
-            throw AuthServiceError.timeout
+        Task {
+            try? await Task.sleep(nanoseconds: UInt64(seconds * 1_000_000_000))
+            race.finish(.failure(AuthServiceError.timeout))
         }
-        group.cancelAll()
-        return result
+    }
+}
+
+private final class TimeoutRace<T> {
+    private let lock = NSLock()
+    private var continuation: CheckedContinuation<T, Error>?
+
+    func start(_ continuation: CheckedContinuation<T, Error>) {
+        lock.withLock { self.continuation = continuation }
+    }
+
+    func finish(_ result: Result<T, Error>) {
+        let waiting = lock.withLock { () -> CheckedContinuation<T, Error>? in
+            defer { continuation = nil }
+            return continuation
+        }
+        waiting?.resume(with: result)
     }
 }

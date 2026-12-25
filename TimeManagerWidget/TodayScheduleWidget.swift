@@ -29,13 +29,18 @@ struct TodayScheduleProvider: TimelineProvider {
     }
 
     func getSnapshot(in context: Context, completion: @escaping (TodayScheduleEntry) -> Void) {
-        completion(TodayScheduleEntry(date: Date(), schedules: Self.loadSchedules()))
+        let now = Date()
+        completion(TodayScheduleEntry(date: now, schedules: Self.loadSchedules().filter { $0.isShown(at: now) }))
     }
 
     func getTimeline(in context: Context, completion: @escaping (Timeline<TodayScheduleEntry>) -> Void) {
-        let entry = TodayScheduleEntry(date: Date(), schedules: Self.loadSchedules())
-        // 更新はメインアプリからのWidgetCenter.reloadTimelines呼び出しにのみ依存する（detailed_design.md 6-3）
-        completion(Timeline(entries: [entry], policy: .never))
+        // 0時と予定の終わりに表示を切り替える。中身の更新は、メインアプリと記録ボタンからの
+        // WidgetCenter.reloadTimelines呼び出しに依存する（detailed_design.md 6-3・13-7）
+        let schedules = Self.loadSchedules()
+        let entries = WidgetScheduleEntry.timelineDates(for: schedules, now: Date()).map { date in
+            TodayScheduleEntry(date: date, schedules: schedules.filter { $0.isShown(at: date) })
+        }
+        completion(Timeline(entries: entries, policy: .never))
     }
 
     private static func loadSchedules() -> [WidgetScheduleEntry] {

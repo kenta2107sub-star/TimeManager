@@ -163,9 +163,7 @@ final class NotificationService: NSObject, ObservableObject, UNUserNotificationC
 
     /// FR-08 Step3・FR-09 Step5：statusがdoneになった際、当日分の未発火followUp通知をキャンセルする
     func cancelFollowUpNotifications(scheduleId: String, date: String) async {
-        let pending = await center.pendingNotificationRequests()
-        let prefix = "\(scheduleId)_\(date)_followUp"
-        center.removePendingNotificationRequests(withIdentifiers: pending.map(\.identifier).filter { $0.hasPrefix(prefix) })
+        await WidgetRecordActions.cancelFollowUpNotifications(scheduleId: scheduleId, dateKey: date)
     }
 
     private static func isAuthorized(_ status: UNAuthorizationStatus) -> Bool {

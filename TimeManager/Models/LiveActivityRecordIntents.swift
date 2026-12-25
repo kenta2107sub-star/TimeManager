@@ -11,13 +11,15 @@ import Foundation
 /// Live Activityを直接更新できない。同じ`AppIntent`型をメインアプリのターゲットにも含めることで、
 /// iOSが`perform()`をメインアプリのプロセスで実行するようにする（これによって
 /// `LiveActivityRecordUpdater`が正しく該当のActivityを見つけられる）。
+/// 2026-12-26：Appleの資料では、通常の`AppIntent`は拡張のプロセスで動き、Live Activityの操作には
+/// `LiveActivityIntent`を使う。準拠先をこちらへ変更した（実機での動作は未確認）。
 ///
 /// FR-20（ウィジェット内実施記録）と同じくiOS17限定（アプリ全体の対応OSは16.2のまま）。
 /// Firestoreへは直接書き込まず、`WidgetRecordStore`（`WidgetScheduleEntry.swift`参照）へ
 /// 実際にタップされた時刻を即座に保存する。実際のFirestoreへの反映は、メインアプリを次に
 /// 開いた時に`WidgetRecordSyncService`が行う（FR-20と共通の同期経路）。
 @available(iOS 17.0, *)
-struct StartLiveActivityRecordIntent: AppIntent {
+struct StartLiveActivityRecordIntent: LiveActivityIntent {
     static var title: LocalizedStringResource = "記録を開始"
 
     @Parameter(title: "scheduleId")
@@ -37,7 +39,7 @@ struct StartLiveActivityRecordIntent: AppIntent {
 
     func perform() async throws -> some IntentResult {
         let now = Date()
-        guard let ownerID, WidgetRecordStore.shared.upsertStart(
+        guard let ownerID, WidgetRecordActions.start(
             ownerID: ownerID, scheduleId: scheduleId, dateKey: dateKey, at: now
         ) else { return .result() }
         await LiveActivityRecordUpdater.applyStart(ownerID: ownerID, scheduleId: scheduleId, dateKey: dateKey, at: now)
@@ -46,7 +48,7 @@ struct StartLiveActivityRecordIntent: AppIntent {
 }
 
 @available(iOS 17.0, *)
-struct StopLiveActivityRecordIntent: AppIntent {
+struct StopLiveActivityRecordIntent: LiveActivityIntent {
     static var title: LocalizedStringResource = "記録を終了"
 
     @Parameter(title: "scheduleId")
@@ -66,7 +68,7 @@ struct StopLiveActivityRecordIntent: AppIntent {
 
     func perform() async throws -> some IntentResult {
         let now = Date()
-        guard let ownerID, WidgetRecordStore.shared.markStop(
+        guard let ownerID, await WidgetRecordActions.stop(
             ownerID: ownerID, scheduleId: scheduleId, dateKey: dateKey, at: now
         ) else { return .result() }
         await LiveActivityRecordUpdater.applyStop(ownerID: ownerID, scheduleId: scheduleId, dateKey: dateKey, at: now)

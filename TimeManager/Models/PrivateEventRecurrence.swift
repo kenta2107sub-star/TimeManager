@@ -1,6 +1,12 @@
 import Foundation
 
-enum PrivateEventRecurrenceError: Error { case invalidData, invalidScope, noOccurrences, displayLimitExceeded }
+enum PrivateEventRecurrenceError: Error {
+    case invalidData, invalidScope, noOccurrences, displayLimitExceeded
+    /// 毎月・毎年で、個別の変更や削除がある系列の日付は動かせない（該当する回を取り違えるため）
+    case dateShiftWithIndividualChanges
+    /// 「平日のみ」の曜日が、日付の移動で土日に当たる
+    case dateShiftToWeekend
+}
 
 struct PrivateEventDay: Codable, Hashable, Comparable {
     let raw: String
@@ -335,10 +341,11 @@ extension PrivateEvent {
         return context
     }
 
-    func hasOccurrence() throws -> Bool {
+    /// - Parameter from: 指定した元日以降の回だけを調べる
+    func hasOccurrence(from lower: PrivateEventDay? = nil) throws -> Bool {
         let exceptions = privateRecurrence?.exceptions ?? []
         let all = try segments
-        for exception in exceptions where !exception.deleted {
+        for exception in exceptions where !exception.deleted && lower.map({ $0 <= exception.originalStart }) != false {
             let original = exception.originalStart
             if privateRecurrence?.deletedFrom.map({ original < $0 }) ?? true,
                let segment = Self.segment(at: original, in: all),
@@ -350,7 +357,8 @@ extension PrivateEvent {
         for (index, segment) in all.enumerated() {
             let nextBoundary = index + 1 < all.count ? all[index + 1].from : nil
             let template = segment.template
-            var search = max(template.start, try segment.from.adding(segment.shiftDays))
+            if let lower, let nextBoundary, nextBoundary <= lower { continue }
+            var search = max(template.start, try max(segment.from, lower ?? segment.from).adding(segment.shiftDays))
             while let start = template.firstStart(onOrAfter: search) {
                 guard let original = try? start.adding(-segment.shiftDays), original >= segment.from,
                       nextBoundary.map({ original < $0 }) ?? true,
@@ -396,10 +404,12 @@ extension PrivateEvent {
         let shiftBefore = scope == .all ? values[0].shiftDays : containing.shiftDays
         let rephase = change.frequency != nil || change.weekdays != nil || (scope == .future && change.start != nil)
         let anchorAfter = try anchorBefore.adding(delta)
+        let movesOnlyTheDate = delta != 0 && change.frequency == nil && change.weekdays == nil
         for index in values.indices where values[index].from >= cut {
             var fields = change
             fields.start = nil
             values[index].template = fields.applying(to: values[index].template)
+            if movesOnlyTheDate { try Self.shiftDate(of: &values[index].template.rule, by: delta, in: state, from: cut) }
             values[index].shiftDays += delta
             if rephase {
                 values[index].template.start = try anchorAfter.adding(values[index].shiftDays - (shiftBefore + delta))
@@ -418,6 +428,25 @@ extension PrivateEvent {
         state.future = values
         copy.privateRecurrence = state
         return copy
+    }
+
+    /// 日付だけを動かしたとき、周期を同じ日数だけずらす（要件定義書「2026-12-26 バグ修正に伴う仕様変更」2）。
+    /// 以前は毎週の曜日が元のまま残り、動かした回が消えたり、削除した回が復活したりしていた。
+    private static func shiftDate(of rule: inout PrivateEventRule, by days: Int, in state: PrivateEventRecurrence,
+                                  from cut: PrivateEventDay) throws {
+        switch rule.frequency {
+        case .once, .daily:
+            return
+        case .weekly:
+            rule.weekdays = rule.weekdays.map { (($0 - 1 + days) % 7 + 7) % 7 + 1 }.sorted()
+            if rule.weekdayCondition == .businessDaysOnly, rule.weekdays.contains(where: { $0 == 1 || $0 == 7 }) {
+                throw PrivateEventRecurrenceError.dateShiftToWeekend
+            }
+        case .monthly, .yearly:
+            // 月の日数が違うため、元日で覚えた個別の変更・削除・境界を、同じ日数の移動では引き継げない
+            guard !state.exceptions.contains(where: { $0.originalStart >= cut }), !state.future.contains(where: { $0.from > cut }),
+                  state.deletedFrom == nil else { throw PrivateEventRecurrenceError.dateShiftWithIndividualChanges }
+        }
     }
 
     func deleting(_ opened: PrivateEventOccurrence, scope: PrivateEventEditScope) throws -> PrivateEvent? {

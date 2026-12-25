@@ -94,7 +94,9 @@ final class CompactStopwatchTests: XCTestCase {
                 let occurrence = try XCTUnwrap(ScheduleOccurrence(schedule: value, startDate: day("2026-10-31")))
                 XCTAssertFalse(RecordOperationPolicy.allows(operation, occurrence: occurrence, record: record, isDisplayingToday: true, isMemoryOnly: true))
                 if !value.isProtectedTime {
-                    XCTAssertFalse(RecordOperationPolicy.allows(operation, occurrence: occurrence, record: record, isDisplayingToday: true, isMemoryOnly: false))
+                    // 計測中に「約束の時間」を外しても、停止と取消はできる
+                    XCTAssertEqual(RecordOperationPolicy.allows(operation, occurrence: occurrence, record: record, isDisplayingToday: true, isMemoryOnly: false),
+                                   operation != .inProgress)
                 }
             }
         }

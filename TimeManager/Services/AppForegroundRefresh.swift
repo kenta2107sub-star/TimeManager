@@ -32,10 +32,20 @@ extension ForegroundRefresh {
             .removeDuplicates()
             .receive(on: DispatchQueue.main)
             .sink { _ in refresh.readinessChanged() }
+        // 予定を消したり時刻を変えたりした後も、次の復帰を待たずにLive Activityを合わせる
+        scheduleCancellable = store.$schedules
+            .combineLatest(store.$scheduleExceptions, store.$appliedScheduleRows)
+            .dropFirst()
+            .debounce(for: .seconds(1), scheduler: DispatchQueue.main)
+            .sink { _ in
+                guard store.activeRecordOwnerID != nil, store.dataReadiness >= .local else { return }
+                Task { await LiveActivityService.shared.reconcile(occurrences: store.occurrences(overlapping: Date())) }
+            }
         return refresh
     }()
 
     private static var readinessCancellable: AnyCancellable?
+    private static var scheduleCancellable: AnyCancellable?
 
     /// FR-22 Step3：前日の遅れ合計から今日の許容時間を確定し、Screen Timeの監視を登録する
     private static func updateScreenTime() async {

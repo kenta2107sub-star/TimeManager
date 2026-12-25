@@ -27,7 +27,7 @@ enum WidgetDataBridge {
             }
     }
 
-    static func updateTodayOccurrences(_ occurrences: [ScheduleOccurrence], records: [Record], ownerID: String) {
+    static func updateOccurrences(_ occurrences: [ScheduleOccurrence], records: [Record], ownerID: String) {
         let entries = entries(for: occurrences, records: records, ownerID: ownerID)
 
         guard let defaults = UserDefaults(suiteName: WidgetSharedStorage.appGroupID),

@@ -30,8 +30,10 @@ struct StartWidgetRecordIntent: AppIntent {
     }
 
     func perform() async throws -> some IntentResult {
-        WidgetRecordStore.shared.upsertStart(ownerID: ownerID, scheduleId: scheduleId, dateKey: dateKey, at: Date())
-        WidgetCenter.shared.reloadTimelines(ofKind: WidgetSharedStorage.widgetKind)
+        let now = Date()
+        if let ownerID, WidgetRecordActions.start(ownerID: ownerID, scheduleId: scheduleId, dateKey: dateKey, at: now) {
+            await LiveActivityRecordUpdater.applyStart(ownerID: ownerID, scheduleId: scheduleId, dateKey: dateKey, at: now)
+        }
         return .result()
     }
 }
@@ -56,8 +58,10 @@ struct StopWidgetRecordIntent: AppIntent {
     }
 
     func perform() async throws -> some IntentResult {
-        WidgetRecordStore.shared.markStop(ownerID: ownerID, scheduleId: scheduleId, dateKey: dateKey, at: Date())
-        WidgetCenter.shared.reloadTimelines(ofKind: WidgetSharedStorage.widgetKind)
+        let now = Date()
+        if let ownerID, await WidgetRecordActions.stop(ownerID: ownerID, scheduleId: scheduleId, dateKey: dateKey, at: now) {
+            await LiveActivityRecordUpdater.applyStop(ownerID: ownerID, scheduleId: scheduleId, dateKey: dateKey, at: now)
+        }
         return .result()
     }
 }

@@ -30,13 +30,11 @@ final class AuthViewModel: ObservableObject {
     }
 
     func signInWithApple() async {
+        guard !isSigningIn else { return }
         isSigningIn = true
         errorMessage = nil
         do {
             let (uid, isNewUser) = try await FirebaseAuthService.shared.signInWithApple()
-            if isNewUser {
-                try? await FirestoreService.shared.seedDefaultCategories(uid: uid)
-            }
             FirestoreService.shared.startListening(uid: uid)
             self.isNewUser = isNewUser
             isSignedIn = true
