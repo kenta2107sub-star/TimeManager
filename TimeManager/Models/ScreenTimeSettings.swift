@@ -104,6 +104,7 @@ struct AppLockMonitoringStore {
 
     private func registeredKey(_ id: UUID) -> String { "appLockRegistered_\(id.uuidString)" }
     private func reachedKey(_ id: UUID) -> String { "appLockReached_\(id.uuidString)" }
+    private func failedKey(_ id: UUID) -> String { "appLockFailed_\(id.uuidString)" }
 
     private func load<Value: Decodable>(_ type: Value.Type, _ key: String) -> Value? {
         defaults?.data(forKey: key).flatMap { try? JSONDecoder().decode(type, from: $0) }
@@ -124,7 +125,14 @@ struct AppLockMonitoringStore {
     func setReached(_ reached: AppLockReached, for id: UUID) { save(reached, reachedKey(id)) }
     func clearReached(_ id: UUID) { defaults?.removeObject(forKey: reachedKey(id)) }
 
+    /// 監視を登録できていない枠。残り時間の拡張が、ゲージの代わりに知らせを出すために読む
+    func hasFailed(_ id: UUID) -> Bool { defaults?.bool(forKey: failedKey(id)) ?? false }
+    func setFailed(_ failed: Bool, for id: UUID) {
+        if failed { defaults?.set(true, forKey: failedKey(id)) } else { defaults?.removeObject(forKey: failedKey(id)) }
+    }
+
     func clear(_ id: UUID) {
+        setFailed(false, for: id)
         defaults?.removeObject(forKey: registeredKey(id))
         clearReached(id)
     }
@@ -144,7 +152,9 @@ extension DeviceActivityName {
 
 extension DeviceActivityEvent.Name {
     /// 枠をまたいで共通のイベント名でよい（発火元の枠は`DeviceActivityName`側で判別できる）
-    static let budgetExceeded = Self("budgetExceeded")
+    static let budgetExceeded = budgetExceeded(offset: 0)
+    /// 上限の`offset`分後に届く予備（`AppLockMonitoring.eventOffsets`）
+    static func budgetExceeded(offset: Int) -> Self { Self(AppLockMonitoring.eventName(offset: offset)) }
 }
 
 extension ManagedSettingsStore.Name {

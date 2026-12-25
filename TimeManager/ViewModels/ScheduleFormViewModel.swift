@@ -60,6 +60,10 @@ final class ScheduleFormViewModel: ObservableObject {
     private var manualSwitch: (draft: Schedule, replacement: Schedule, confirmedAt: Date)?
     /// 画面を開いた時点の内容。変えた項目だけを「今後すべて」へ反映するために使う（詳細設計13-2）
     private var openedDraft: Schedule?
+    /// 保存スケジュールの上書きで、この先ずっと外れている曜日（FR-27）
+    let excludedWeekdays: Set<Weekday>
+    /// 「毎日」の予定で、戻すと選んだ曜日
+    @Published private(set) var restoredDailyWeekdays: Set<Weekday> = []
     private lazy var newScheduleID = "sch_\(UUID().uuidString.prefix(8))"
 
     private enum Operation {
@@ -81,6 +85,8 @@ final class ScheduleFormViewModel: ObservableObject {
         self.targetDate = targetDate
         isPersonalizableAppliedSchedule = allowsAppliedPersonalization && (schedule.map { firestoreService.isAppliedSchedule(id: $0.id) } ?? false)
         openedOwnerID = firestoreService.privateEventOwnerID
+        excludedWeekdays = schedule.flatMap { opened in firestoreService.schedules.first { $0.id == opened.id } }?
+            .indefinitelyExcludedWeekdays ?? []
         onceDate = targetDate
         if let schedule {
             title = schedule.title
@@ -91,7 +97,7 @@ final class ScheduleFormViewModel: ObservableObject {
             let condition = schedule.repeatType == .weekly ? (schedule.weekdayCondition ?? .includeHolidays) : .includeHolidays
             weekdayCondition = condition
             weekdayConditionNotice = condition.legacyDaysNotice(for: schedule.repeatDays)
-            repeatDays = Set(schedule.repeatDays.filter(condition.allowsSelection(of:)))
+            repeatDays = Set(schedule.repeatDays.filter(condition.allowsSelection(of:))).subtracting(excludedWeekdays)
             if let dateString = schedule.date, let parsedDate = Date.mockDateFormatter.date(from: dateString) {
                 onceDate = parsedDate
             }
@@ -183,7 +189,34 @@ final class ScheduleFormViewModel: ObservableObject {
     var allowsSingleOccurrenceEdit: Bool {
         // 周期・曜日・祝日の条件の変更は、1回だけの変更に含めない（FR-04）
         guard let openedDraft, repeatsEnabled else { return true }
+        guard restoredWeekdays.isEmpty else { return false }
         return ScheduleEdit.hasSameRecurrence(openedDraft, buildSchedule(pledge: nil))
+    }
+
+    /// 上書きで外れていて、選び直した曜日
+    private var restoredWeekdays: Set<Weekday> {
+        guard repeatsEnabled else { return [] }
+        return repeatType == .weekly ? repeatDays.intersection(excludedWeekdays) : restoredDailyWeekdays
+    }
+
+    /// 上書きで外れたままの曜日
+    var stillExcludedWeekdays: [Weekday] {
+        guard repeatsEnabled else { return [] }
+        return Weekday.allCases.filter { excludedWeekdays.contains($0) && !restoredWeekdays.contains($0) }
+    }
+
+    var excludedWeekdayNotice: String? {
+        func names(_ days: [Weekday]) -> String { days.map(\.shortLabel).joined(separator: "・") + "曜" }
+        if !stillExcludedWeekdays.isEmpty {
+            let guide = repeatType == .weekly ? "選ぶと、保存した日から戻ります。" : ""
+            return "\(names(stillExcludedWeekdays))は、保存スケジュールの上書きで外れています。\(guide)"
+        }
+        let restored = Weekday.allCases.filter(restoredWeekdays.contains)
+        return restored.isEmpty ? nil : "\(names(restored))は、保存した日から戻ります。"
+    }
+
+    func restoreExcludedWeekdays() {
+        restoredDailyWeekdays = excludedWeekdays
     }
 
     /// 開いた回の個別変更を除いた保存済みの内容に、今回変えた項目だけを載せる
@@ -290,7 +323,7 @@ final class ScheduleFormViewModel: ObservableObject {
                 case .all:
                     let edit = futureEdit(of: editingSchedule, draft: schedule)
                     try await firestoreService.updateSchedule(edit.schedule, context: .init(
-                        openedDay: targetDate.dateKey, changedKeys: edit.changedKeys
+                        openedDay: targetDate.dateKey, changedKeys: edit.changedKeys, restoring: restoredWeekdays
                     ))
                 }
             } else {

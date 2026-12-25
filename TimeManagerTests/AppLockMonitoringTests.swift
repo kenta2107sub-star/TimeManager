@@ -47,6 +47,17 @@ final class AppLockMonitoringTests: XCTestCase {
                        .register(thresholdMinutes: 60, consumedMinutes: 0))
     }
 
+    func testBackupEventsLockEvenIfTheFirstCallbackIsLost() {
+        let offsets = AppLockMonitoring.eventOffsets(thresholdMinutes: 60)
+        XCTAssertEqual(offsets.first, 0)
+        XCTAssertTrue(offsets.contains(5))
+        XCTAssertEqual(offsets.map { AppLockMonitoring.eventOffset(name: AppLockMonitoring.eventName(offset: $0)) }, offsets)
+        XCTAssertNil(AppLockMonitoring.eventOffset(name: "other"))
+        XCTAssertEqual(AppLockMonitoring.reached(registration: registered(60), offset: 5, today: today).usedMinutes, 65)
+        XCTAssertTrue(AppLockMonitoring.eventOffsets(thresholdMinutes: 0).isEmpty)
+        XCTAssertEqual(AppLockMonitoring.eventOffsets(thresholdMinutes: 24 * 60 - 1), [0], "1日を超えるしきい値は登録しない")
+    }
+
     func testMissingOrDifferentMonitoringIsRegistered() {
         let expected = AppLockMonitoring.Action.register(thresholdMinutes: 60, consumedMinutes: 0)
         let used = AppLockReached(dateKey: today, usedMinutes: 60)

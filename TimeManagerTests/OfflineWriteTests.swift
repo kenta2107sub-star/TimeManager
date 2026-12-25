@@ -117,6 +117,13 @@ final class OfflineWriteTests: XCTestCase {
         XCTAssertEqual(try JSONDecoder().decode(Record.self, from: JSONEncoder().encode(done)), done)
     }
 
+    func testLateFailureNamesTheChangeAndWhatItReturnedTo() {
+        XCTAssertEqual(LateFailureMessage.edited("朝活", restoredTime: "07:00"),
+                       "「朝活」の変更を保存できず、07:00に戻りました。もう一度変更してください")
+        XCTAssertTrue(LateFailureMessage.edited("朝活", restoredTime: nil).contains("元の内容に戻りました"))
+        XCTAssertTrue(LateFailureMessage.recorded(nil).hasPrefix("記録を保存できませんでした"))
+    }
+
     // MARK: - バックグラウンドの猶予
 
     func testExpiredBackgroundTimeIsReturnedExactlyOnce() {

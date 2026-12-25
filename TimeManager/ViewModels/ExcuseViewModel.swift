@@ -62,6 +62,13 @@ final class ExcuseViewModel: ObservableObject {
         pendingTargets = targets
     }
 
+    /// 保存に失敗したときの「あとで」。画面を閉じ、次の起動・復帰でもう一度対象を選ぶ（FR-15）
+    func postpone() {
+        guard !isSaving else { return }
+        savedPrevious = false
+        setTargets([])
+    }
+
     func scheduleTitle(for target: Target) -> String {
         if let day = Date.mockDateFormatter.date(from: target.date),
            let occurrence = firestoreService.schedules(on: day).first(where: { $0.id == target.scheduleId }) {

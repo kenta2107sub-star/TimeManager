@@ -17,7 +17,7 @@ final class DeviceActivityMonitorExtension: DeviceActivityMonitor {
     /// 名前付きManagedSettingsStoreでシールドを適用する
     override func eventDidReachThreshold(_ event: DeviceActivityEvent.Name, activity: DeviceActivityName) {
         super.eventDidReachThreshold(event, activity: activity)
-        guard event == .budgetExceeded,
+        guard let offset = AppLockMonitoring.eventOffset(name: event.rawValue),
               let frameId = activity.frameId,
               let settings = ScreenTimeSettings.loadFromAppGroup(),
               let frame = settings.active.first(where: { $0.id == frameId })
@@ -25,7 +25,7 @@ final class DeviceActivityMonitorExtension: DeviceActivityMonitor {
         applyShield(for: frame.restrictedSelection, storeName: .forFrame(frameId))
         // アプリ本体が、当日の使い切った分を差し引いて登録し直せるように残す
         let store = AppLockMonitoringStore()
-        store.setReached(AppLockMonitoring.reached(registration: store.registration(frameId), today: todayKey), for: frameId)
+        store.setReached(AppLockMonitoring.reached(registration: store.registration(frameId), offset: offset, today: todayKey), for: frameId)
     }
 
     private var todayKey: String {

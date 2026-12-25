@@ -52,10 +52,32 @@ enum AppLockMonitoring {
         registration?.thresholdMinutes == 0 || reached?.dateKey == today
     }
 
-    static func reached(registration: AppLockRegistration?, today: String) -> AppLockReached {
+    /// - Parameter offset: 届いた知らせが、上限の何分後のものか（`eventOffsets`）
+    static func reached(registration: AppLockRegistration?, offset: Int = 0, today: String) -> AppLockReached {
         guard let registration else { return AppLockReached(dateKey: today, usedMinutes: 0) }
         let consumed = registration.dateKey == today ? registration.consumedMinutes : 0
-        return AppLockReached(dateKey: today, usedMinutes: consumed + registration.thresholdMinutes)
+        return AppLockReached(dateKey: today, usedMinutes: consumed + registration.thresholdMinutes + offset)
+    }
+
+    /// 上限と、その後に登録する予備の知らせ（分）。
+    ///
+    /// OSが上限の知らせを届け損ねることがあり、1件だけの登録では、その日はロックされないまま終わる。
+    /// 使い続けている間に次の知らせが届けば、そこでロックできる（2026-12-26）。
+    static func eventOffsets(thresholdMinutes: Int) -> [Int] {
+        guard thresholdMinutes > 0 else { return [] }
+        return [0, 1, 2, 3, 5, 10, 15, 20, 30, 45, 60, 90, 120].filter { thresholdMinutes + $0 < 24 * 60 }
+    }
+
+    private static let eventPrefix = "budgetExceeded"
+
+    static func eventName(offset: Int) -> String {
+        offset == 0 ? eventPrefix : "\(eventPrefix)_\(offset)"
+    }
+
+    static func eventOffset(name: String) -> Int? {
+        if name == eventPrefix { return 0 }
+        guard name.hasPrefix(eventPrefix + "_") else { return nil }
+        return Int(name.dropFirst(eventPrefix.count + 1))
     }
 
     /// 枠ごとの使用秒数。1つのアプリが、アプリの枠とカテゴリの枠の両方に入ることがある

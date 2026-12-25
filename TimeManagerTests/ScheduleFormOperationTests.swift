@@ -73,6 +73,51 @@ final class ScheduleFormOperationTests: XCTestCase {
         XCTAssertFalse(form.allowsSingleOccurrenceEdit)
     }
 
+    func testExcludedWeekdayIsShownUnselectedAndReturnsWhenReselected() async throws {
+        var schedule = try dailySchedule()
+        schedule.repeatType = .weekly
+        schedule.repeatDays = Weekday.allCases
+        let excluded = try day(2)
+        schedule.occurrenceExclusions = [
+            ScheduleOccurrenceExclusion(from: try day(-7).dateKey, until: nil, weekday: excluded.weekday, holidayScope: .any)
+        ]
+        let store = FirestoreService(schedules: [schedule], categories: [], records: [], savedScheduleUserID: owner)
+        XCTAssertTrue(store.schedules(on: excluded).isEmpty)
+        let form = ScheduleFormViewModel(editing: schedule, firestoreService: store, targetDate: try day(1))
+        XCTAssertFalse(form.repeatDays.contains(excluded.weekday))
+        XCTAssertTrue(form.excludedWeekdayNotice?.contains("上書きで外れています") == true)
+
+        form.title = "読書"
+        let renamed = await form.save(scope: .all)
+        XCTAssertTrue(renamed)
+        XCTAssertTrue(store.schedules(on: excluded).isEmpty, "選び直すまでは戻さない")
+
+        let again = ScheduleFormViewModel(editing: try XCTUnwrap(store.storedSchedule(id: schedule.id)), firestoreService: store,
+                                          targetDate: try day(1))
+        again.repeatDays.insert(excluded.weekday)
+        XCTAssertFalse(again.allowsSingleOccurrenceEdit)
+        let restored = await again.save(scope: .all)
+        XCTAssertTrue(restored)
+        XCTAssertEqual(store.schedules(on: excluded).first?.title, "読書")
+        XCTAssertTrue(store.schedules(on: try day(-5)).isEmpty, "過去の回は変えない")
+    }
+
+    func testExcludedWeekdayOfADailyScheduleReturnsWithTheButton() async throws {
+        var schedule = try dailySchedule()
+        let excluded = try day(2)
+        schedule.occurrenceExclusions = [
+            ScheduleOccurrenceExclusion(from: try day(-7).dateKey, until: nil, weekday: excluded.weekday, holidayScope: .any)
+        ]
+        let store = FirestoreService(schedules: [schedule], categories: [], records: [], savedScheduleUserID: owner)
+        let form = ScheduleFormViewModel(editing: schedule, firestoreService: store, targetDate: try day(1))
+        XCTAssertEqual(form.stillExcludedWeekdays, [excluded.weekday])
+        form.restoreExcludedWeekdays()
+        XCTAssertTrue(form.stillExcludedWeekdays.isEmpty)
+        let saved = await form.save(scope: .all)
+        XCTAssertTrue(saved)
+        XCTAssertNotNil(store.schedules(on: excluded).first)
+    }
+
     func testDeletedCategoryMustBeReselected() throws {
         let schedule = try dailySchedule()
         let store = FirestoreService(schedules: [schedule], categories: [Category(id: "work", name: "仕事", colorHex: "#4DABF7", isDefault: true)],

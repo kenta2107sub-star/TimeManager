@@ -374,25 +374,30 @@ final class FirestoreService: ObservableObject {
     }
 
     /// 端末に保存できる書込みを受け付ける。圏外では応答を待たず、通信できるときだけ短く待つ
-    /// （詳細設計13-3）。戻った後に届いた応答は`onLateAnswer`、指定がなければ失敗だけを記録する。
+    /// （詳細設計13-3）。戻った後に断られたら匿名ログへ残し、`lateFailure`を画面へ出す。
+    /// `onLateAnswer`を渡した場合は、戻った後の応答の扱いを呼出し元に任せる。
     @MainActor
     @discardableResult
-    private func accept(_ operation: String, onLateAnswer: (@MainActor (Error?) -> Void)? = nil,
+    private func accept(_ operation: String, lateFailure: String? = nil, onLateAnswer: (@MainActor (Error?) -> Void)? = nil,
                         start: (@escaping (Error?) -> Void) -> Void) async throws -> Bool {
         let uid = currentUserId
         return try await ServerWrite.submit(
             grace: isOffline ? 0 : ServerWrite.onlineGrace,
-            onLateAnswer: { error in
+            onLateAnswer: { [weak self] error in
                 if let onLateAnswer { return onLateAnswer(error) }
-                Self.logLateFailure(error, operation: operation, uid: uid)
+                self?.reportLateFailure(error, operation: operation, uid: uid, message: lateFailure)
             },
             start: start
         )
     }
 
-    private static func logLateFailure(_ error: Error?, operation: String, uid: String?) {
+    @MainActor
+    private func reportLateFailure(_ error: Error?, operation: String, uid: String?, message: String?) {
         guard let error else { return }
         AppLogger.firestore.error("\(operation, privacy: .public) rejected later: \((error as NSError).code, privacy: .public) uid=\(AppLogger.hashedUid(uid), privacy: .public)")
+        // 利用者が替わった後に、前の利用者の予定名を出さない
+        guard uid == currentUserId, let message else { return }
+        OperationBanner.failure(message)
     }
 
     private func updateOfflineState() {
@@ -577,7 +582,7 @@ final class FirestoreService: ObservableObject {
         data["createdAt"] = FieldValue.serverTimestamp()
         data["updatedAt"] = FieldValue.serverTimestamp()
         let ref = db.collection("users").document(uid).collection("privateEvents").document(event.id)
-        try await accept("addPrivateEvent") { ref.setData(data, completion: $0) }
+        try await accept("addPrivateEvent", lateFailure: LateFailureMessage.added(event.title)) { ref.setData(data, completion: $0) }
         _ = try requirePrivateEventOwner(uid)
     }
 
@@ -602,7 +607,7 @@ final class FirestoreService: ObservableObject {
         data["updatedAt"] = FieldValue.serverTimestamp()
         do {
             let update = data
-            try await accept("updatePrivateEvent") { ref.updateData(update, completion: $0) }
+            try await accept("updatePrivateEvent", lateFailure: LateFailureMessage.edited(event.title, restoredTime: nil)) { ref.updateData(update, completion: $0) }
             _ = try requirePrivateEventOwner(uid)
         } catch let error as NSError where error.domain == FirestoreErrorDomain && error.code == FirestoreErrorCode.notFound.rawValue {
             throw FirestoreServiceError.documentNotFound
@@ -621,7 +626,8 @@ final class FirestoreService: ObservableObject {
         let ref = db.collection("users").document(uid).collection("privateEvents").document(id)
         guard try await ref.getDocument(source: isOffline ? .cache : .default).exists else { throw FirestoreServiceError.documentNotFound }
         guard currentUserId == uid else { throw FirestoreServiceError.unauthenticated }
-        try await accept("deletePrivateEvent") { ref.delete(completion: $0) }
+        let title = privateEvents.first { $0.id == id }?.title ?? "プライベートの予定"
+        try await accept("deletePrivateEvent", lateFailure: LateFailureMessage.deleted(title)) { ref.delete(completion: $0) }
         _ = try requirePrivateEventOwner(uid)
     }
 
@@ -651,7 +657,7 @@ final class FirestoreService: ObservableObject {
             batch.setData(data, forDocument: user.collection("schedules").document(schedule.id))
             try Self.requireCategory(schedule.categoryId, in: batch, user: user)
             Self.advanceScheduleRevision(in: batch, user: user)
-            try await accept("addSchedule") { batch.commit(completion: $0) }
+            try await accept("addSchedule", lateFailure: LateFailureMessage.added(schedule.title)) { batch.commit(completion: $0) }
         }
     }
 
@@ -751,7 +757,9 @@ final class FirestoreService: ObservableObject {
             for id in exceptionChange.deleted { batch.deleteDocument(user.collection("scheduleExceptions").document(id)) }
             Self.advanceScheduleRevision(in: batch, user: user)
             do {
-                try await accept("updateSchedule") { batch.commit(completion: $0) }
+                try await accept("updateSchedule", lateFailure: LateFailureMessage.edited(
+                    saved.title, restoredTime: stored.startTime == saved.startTime ? nil : stored.startTime
+                )) { batch.commit(completion: $0) }
             } catch let error as NSError where error.domain == FirestoreErrorDomain && error.code == FirestoreErrorCode.notFound.rawValue {
                 throw FirestoreServiceError.documentNotFound
             }
@@ -786,7 +794,8 @@ final class FirestoreService: ObservableObject {
                 batch.deleteDocument(ref)
             }
             Self.advanceScheduleRevision(in: batch, user: user)
-            try await accept("deleteSchedule") { batch.commit(completion: $0) }
+            let title = schedules.first { $0.id == id }?.title ?? "予定"
+            try await accept("deleteSchedule", lateFailure: LateFailureMessage.deleted(title)) { batch.commit(completion: $0) }
         }
     }
 
@@ -808,7 +817,11 @@ final class FirestoreService: ObservableObject {
                 try Self.requireCategory(categoryID, in: batch, user: user)
             }
             Self.advanceScheduleRevision(in: batch, user: user)
-            try await accept("addScheduleException") { batch.commit(completion: $0) }
+            let stored = storedSchedule(id: exception.originalScheduleId)
+            let title = exception.overrideFields["title"] ?? stored?.title ?? "予定"
+            let message = exception.overrideFields["isDeleted"] == "true" ? LateFailureMessage.deleted(title)
+                : LateFailureMessage.edited(title, restoredTime: exception.overrideFields["startTime"] == stored?.startTime ? nil : stored?.startTime)
+            try await accept("addScheduleException", lateFailure: message) { batch.commit(completion: $0) }
         }
     }
 
@@ -827,7 +840,7 @@ final class FirestoreService: ObservableObject {
         try await logged("addCategory") {
             let ref = db.collection("users").document(uid).collection("categories").document(category.id)
             let data = try Firestore.Encoder().encode(category)
-            try await accept("addCategory") { ref.setData(data, completion: $0) }
+            try await accept("addCategory", lateFailure: LateFailureMessage.added(category.name)) { ref.setData(data, completion: $0) }
         }
         try requireSameSavedScheduleSession(uid, generation: generation)
     }
@@ -847,7 +860,7 @@ final class FirestoreService: ObservableObject {
         try await logged("updateCategory") {
             let ref = db.collection("users").document(uid).collection("categories").document(category.id)
             let data = try Firestore.Encoder().encode(category)
-            try await accept("updateCategory") { ref.updateData(data, completion: $0) }
+            try await accept("updateCategory", lateFailure: LateFailureMessage.edited(category.name, restoredTime: nil)) { ref.updateData(data, completion: $0) }
         }
         try requireSameSavedScheduleSession(uid, generation: generation)
     }
@@ -1023,7 +1036,7 @@ final class FirestoreService: ObservableObject {
                 "actualStartAt": FieldValue.delete()
             ], forDocument: ref, merge: true)
             Self.advanceScheduleRevision(in: batch, user: user)
-            try await accept("cancelRecord") { batch.commit(completion: $0) }
+            try await accept("cancelRecord", lateFailure: LateFailureMessage.recorded(storedSchedule(id: scheduleId)?.title)) { batch.commit(completion: $0) }
         }
     }
 
@@ -1146,15 +1159,19 @@ final class FirestoreService: ObservableObject {
                     }
                     guard let error = error as NSError? else { return }
                     guard error.domain == FirestoreErrorDomain, error.code == FirestoreErrorCode.notFound.rawValue else {
-                        Self.logLateFailure(error, operation: "writeRecordedActivity", uid: ownerID)
+                        self?.reportLateFailure(error, operation: "writeRecordedActivity", uid: ownerID,
+                                                message: LateFailureMessage.recorded(self?.storedSchedule(id: scheduleId)?.title))
                         return
                     }
                     Task { @MainActor in
-                        try? await self?.logged("writeRecordedActivity.retry") {
+                        do {
                             try await self?.writeRecordInTransaction(
                                 ref: ref, user: user, scheduleId: scheduleId, ownerID: ownerID,
                                 generation: generation, isWidgetSync: false, data: recordData
                             )
+                        } catch {
+                            self?.reportLateFailure(error, operation: "writeRecordedActivity.retry", uid: ownerID,
+                                                    message: LateFailureMessage.recorded(self?.storedSchedule(id: scheduleId)?.title))
                         }
                     }
                 }) { batch.commit(completion: $0) }

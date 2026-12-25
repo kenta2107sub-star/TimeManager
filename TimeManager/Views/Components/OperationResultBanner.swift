@@ -3,11 +3,17 @@ import UIKit
 
 extension Notification.Name {
     static let timeManagerOperationSucceeded = Notification.Name("timeManager.operationSucceeded")
+    static let timeManagerOperationFailed = Notification.Name("timeManager.operationFailed")
 }
 
 enum OperationBanner {
     static func success(_ message: String) {
         NotificationCenter.default.post(name: .timeManagerOperationSucceeded, object: message)
+    }
+
+    /// 画面を閉じた後にサーバーから断られた保存を知らせる。「閉じる」を押すまで残す（詳細設計13-3）
+    static func failure(_ message: String) {
+        NotificationCenter.default.post(name: .timeManagerOperationFailed, object: message)
     }
 }
 
@@ -35,6 +41,7 @@ struct OperationResultBanner: View {
     var isError = false
     var retry: (() -> Void)? = nil
     var dismiss: (() -> Void)? = nil
+    var dismissTitle = "閉じる"
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
@@ -44,7 +51,7 @@ struct OperationResultBanner: View {
             if retry != nil || dismiss != nil {
                 HStack {
                     if let retry { Button("再試行", action: retry).frame(minHeight: 44) }
-                    if let dismiss { Button("閉じる", action: dismiss).frame(minHeight: 44) }
+                    if let dismiss { Button(dismissTitle, action: dismiss).frame(minHeight: 44) }
                 }.buttonStyle(.borderless)
             }
         }
@@ -69,9 +76,17 @@ struct OperationBannerHost: ViewModifier {
         let text: String
     }
     @State private var notice: Notice?
+    @State private var failures: [Notice] = []
 
     func body(content: Content) -> some View {
         VStack(spacing: 0) {
+            if let failure = failures.first {
+                OperationResultBanner(message: failure.text, isError: true, dismiss: { failures.removeFirst() })
+                    .id(failure.id)
+                    .padding(.horizontal).padding(.vertical, 4)
+                    .background(Color.appPaper)
+                    .layoutPriority(1)
+            }
             if let notice {
                 OperationResultBanner(message: notice.text)
                     .id(notice.id)
@@ -89,6 +104,11 @@ struct OperationBannerHost: ViewModifier {
             guard let text = notification.object as? String else { return }
             notice = Notice(text: text)
             UIAccessibility.post(notification: .announcement, argument: text)
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .timeManagerOperationFailed)
+            .receive(on: RunLoop.main)) { notification in
+            guard let text = notification.object as? String, !failures.contains(where: { $0.text == text }) else { return }
+            failures.append(Notice(text: text))
         }
         .task(id: notice?.id) {
             guard notice != nil else { return }

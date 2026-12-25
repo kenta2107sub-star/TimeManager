@@ -291,6 +291,7 @@ final class ScreenTimeService: ObservableObject {
             }
             do { try registerMonitoring(for: frame, todayAllowanceMinutes: allowance) }
             catch { errors[frame.id] = ScheduledLockRegistrationError(monitoringError: error) }
+            monitoringStore.setFailed(errors[frame.id] != nil, for: frame.id)
         }
 
         registrationErrors = errors
@@ -379,13 +380,14 @@ final class ScreenTimeService: ObservableObject {
         deviceActivityCenter.stopMonitoring([.forFrame(frame.id)])
         // 開始の通知は登録の直後に届くため、拡張が読む内容を先に書く
         monitoringStore.setRegistration(registration, selection: frame.restrictedSelection, for: frame.id)
-        let events: [DeviceActivityEvent.Name: DeviceActivityEvent] = registration.thresholdMinutes == 0 ? [:] : [
-            .budgetExceeded: DeviceActivityEvent(
+        // 1件だけでは、OSが届け損ねた日にロックされないまま終わるため、予備も登録する
+        let events = Dictionary(uniqueKeysWithValues: AppLockMonitoring.eventOffsets(thresholdMinutes: registration.thresholdMinutes).map {
+            (DeviceActivityEvent.Name.budgetExceeded(offset: $0), DeviceActivityEvent(
                 applications: frame.restrictedSelection.applicationTokens,
                 categories: frame.restrictedSelection.categoryTokens,
-                threshold: DateComponents(minute: registration.thresholdMinutes)
-            )
-        ]
+                threshold: DateComponents(minute: registration.thresholdMinutes + $0)
+            ))
+        })
         do {
             try deviceActivityCenter.startMonitoring(.forFrame(frame.id), during: DeviceActivitySchedule(
                 intervalStart: DateComponents(hour: 0, minute: 0),
@@ -429,6 +431,7 @@ final class ScreenTimeService: ObservableObject {
             return true
         } catch {
             registrationErrors[frame.id] = ScheduledLockRegistrationError(monitoringError: error)
+            monitoringStore.setFailed(true, for: frame.id)
             // 次の復帰時に再試行する。登録済みの枠は内容が同じなので数え直しは起きない
             settings.monitoringRegisteredDateKey = nil
             save()

@@ -299,7 +299,7 @@ struct ScheduleFormView: View {
                                 viewModel.repeatDays = $0
                                 viewModel.validationErrors.removeValue(forKey: .weekdays)
                             }
-                        ), condition: viewModel.weekdayCondition)
+                        ), condition: viewModel.weekdayCondition, excludedDays: viewModel.excludedWeekdays)
                             .padding(.top, 4)
                         WeeklyDayConditionPicker(selection: Binding(
                             get: { viewModel.weekdayCondition }, set: { viewModel.setWeekdayCondition($0) }
@@ -312,6 +312,19 @@ struct ScheduleFormView: View {
                         }
                         if let error = viewModel.businessDaysError ?? viewModel.validationErrors[.weekdays] {
                             errorText(error)
+                        }
+                    }
+                    if let notice = viewModel.excludedWeekdayNotice {
+                        Text(notice).font(.footnote).foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                        if viewModel.repeatType == .daily, !viewModel.stillExcludedWeekdays.isEmpty {
+                            Button("\(viewModel.stillExcludedWeekdays.map(\.shortLabel).joined(separator: "・"))曜を戻す") {
+                                viewModel.restoreExcludedWeekdays()
+                            }
+                            .font(.appFont(.footnote, weight: .bold))
+                            .foregroundStyle(Color.appLeafText)
+                            .frame(minHeight: 44)
+                            .buttonStyle(.borderless)
                         }
                     }
                 }

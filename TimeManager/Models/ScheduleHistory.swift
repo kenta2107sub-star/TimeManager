@@ -17,6 +17,11 @@ struct SchedulePastVersion: Codable, Hashable {
 }
 
 extension Schedule {
+    /// 保存スケジュールの「毎週」の上書きで、終わりを決めずに外れた曜日。祝日だけの除外は含めない
+    var indefinitelyExcludedWeekdays: Set<Weekday> {
+        Set((occurrenceExclusions ?? []).filter { $0.until == nil && $0.holidayScope != .holiday }.map(\.weekday))
+    }
+
     /// 指定した開始日に有効だった内容。削除後の日は`nil`
     func effective(on dayKey: String) -> Schedule? {
         if let past = pastVersions?.first(where: { dayKey < $0.until }) {

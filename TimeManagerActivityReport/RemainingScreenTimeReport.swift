@@ -70,9 +70,14 @@ struct RemainingScreenTimeReport: DeviceActivityReportScene {
         // 一覧だけ行数が減ってしまい、それ以降のゲージが1行分ずつ上にズレてホスト側の別のカードと
         // 重なってしまう不具合になる。行数・並び順を必ずactive枠と一致させるため、`map`に変更し
         // 該当なしの枠は`.offDay`状態として同じ高さの行を維持する）
+        let monitoringStore = AppLockMonitoringStore()
         let frames = settings.active.map { frame -> FrameGaugeConfiguration in
             guard let allowance = settings.todayAllowanceByFrameId.first(where: { $0.frameId == frame.id }) else {
                 return FrameGaugeConfiguration(id: frame.id, state: .offDay)
+            }
+            // ロックされない枠に残り時間を出すと、制限が効いていると誤解させる
+            if monitoringStore.hasFailed(frame.id) {
+                return FrameGaugeConfiguration(id: frame.id, state: .notRegistered(todayAllowanceMinutes: allowance.todayAllowanceMinutes))
             }
             let usedMinutes = usedMinutesByFrameId[frame.id] ?? 0
             return FrameGaugeConfiguration(
@@ -99,6 +104,8 @@ struct FrameGaugeConfiguration: Identifiable {
     enum State {
         case gauge(remainingMinutes: Int, todayAllowanceMinutes: Int)
         case offDay
+        /// 監視を登録できていない（ERR-24〜ERR-27）
+        case notRegistered(todayAllowanceMinutes: Int)
     }
     let id: UUID
     let state: State
@@ -159,6 +166,14 @@ private struct FrameGaugeRow: View {
                 Text("本日は対象曜日ではありません")
                     .font(.appFont(.footnote, weight: .regular))
                     .foregroundStyle(Color.appInkMuted)
+            case .notRegistered(let minutes):
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("上限 \(minutes)分")
+                        .foregroundStyle(Color.appInkMuted)
+                    Text("まだロックされません。監視を登録できていません")
+                        .foregroundStyle(Color.appDuskText)
+                }
+                .font(.appFont(.footnote, weight: .semibold))
             }
         }
         .padding(.bottom, 16)

@@ -8,6 +8,7 @@ struct ExcuseRecordView: View {
 
     var body: some View {
         if let target = viewModel.currentTarget {
+            ScrollView {
             VStack(alignment: .leading, spacing: DesignTokens.spacingL) {
                 Text("\(viewModel.scheduleTitle(for: target))（\(viewModel.displayDate(for: target))）ができなかった理由を教えてください")
                     .font(.appFont(.body))
@@ -55,20 +56,25 @@ struct ExcuseRecordView: View {
                 }
 
                 if viewModel.selectedReason == .other {
+                    // エラーは入力欄の上に置く。下に置くとキーボードと「記録する」に隠れる
                     VStack(alignment: .leading, spacing: 4) {
+                        if let errorMessage = viewModel.validationErrorMessage {
+                            Text(errorMessage)
+                                .font(.appFont(.footnote, weight: .semibold))
+                                .foregroundStyle(Color.appDuskText)
+                        }
                         TextField("理由を入力してください", text: $viewModel.reasonNote, axis: .vertical)
                             .lineLimit(3...6)
                             .textFieldStyle(InkUnderlineTextFieldStyle())
-                        if let errorMessage = viewModel.validationErrorMessage {
-                            Text(errorMessage)
-                                .font(.appFont(.footnote, weight: .regular))
-                                .foregroundStyle(Color.appDuskText)
-                        }
                     }
                 }
-
-                Spacer()
-
+            }
+            .padding()
+            .frame(maxWidth: .infinity, alignment: .topLeading)
+            }
+            .scrollDismissesKeyboard(.interactively)
+            .background(Color.appPaper.ignoresSafeArea())
+            .safeAreaInset(edge: .bottom) {
                 Button {
                     Haptics.impact()
                     viewModel.recordCurrent()
@@ -78,15 +84,15 @@ struct ExcuseRecordView: View {
                 .buttonStyle(PrimaryButtonStyle())
                 .disabled(viewModel.selectedReason == nil)
                 .opacity(viewModel.selectedReason == nil ? 0.5 : 1)
+                .padding(.horizontal).padding(.vertical, 10)
+                .background(Color.appPaper)
             }
-            .padding()
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-            .background(Color.appPaper.ignoresSafeArea())
             .navigationTitle("未達成の記録")
             .disabled(viewModel.isSaving)
             .safeAreaInset(edge: .top) {
                 if viewModel.saveFailed {
-                    OperationResultBanner(message: "理由を記録できませんでした", isError: true, retry: { viewModel.recordCurrent() })
+                    OperationResultBanner(message: "理由を記録できませんでした", isError: true, retry: { viewModel.recordCurrent() },
+                                          dismiss: { viewModel.postpone() }, dismissTitle: "あとで")
                         .padding(.horizontal)
                 } else if viewModel.savedPrevious {
                     OperationResultBanner(message: "前の予定の理由を記録しました")

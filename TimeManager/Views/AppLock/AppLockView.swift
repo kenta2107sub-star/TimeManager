@@ -147,6 +147,13 @@ struct AppLockView: View {
             switch viewModel.selectedTab {
             case .usageLimit:
                 List {
+                    if let message = viewModel.usageLimitErrorMessage {
+                        Section {
+                            OperationResultBanner(message: message, isError: true,
+                                                  retry: { viewModel.retryUsageLimitRegistration() })
+                        }
+                        .listRowBackground(Color.appDestructive.opacity(0.08))
+                    }
                     frameListSection
                     if viewModel.canAddFrame {
                         addFrameSection

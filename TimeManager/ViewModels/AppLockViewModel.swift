@@ -44,6 +44,7 @@ final class AppLockViewModel: ObservableObject {
         screenTimeService.$authorizationStatus.assign(to: &$authorizationStatus)
         screenTimeService.$settings.assign(to: &$settings)
         screenTimeService.$yesterdayDelayBreakdownByFrameId.assign(to: &$yesterdayDelayBreakdownByFrameId)
+        screenTimeService.$registrationErrors.assign(to: &$usageLimitErrors)
         scheduledLockService.$settings.assign(to: &$scheduledLockSettings)
         scheduledLockService.$registrationError.assign(to: &$scheduledLockRegistrationError)
         scheduledLockService.$validationError.assign(to: &$scheduledLockValidationError)
@@ -53,6 +54,8 @@ final class AppLockViewModel: ObservableObject {
     @Published private(set) var settings: ScreenTimeSettings = .default
     /// SCR-12の各枠カードが表示する前日の遅れ内訳（2026-08-05：単一配列から辞書に変更）
     @Published private(set) var yesterdayDelayBreakdownByFrameId: [UUID: [DelayBreakdownItem]] = [:]
+    /// 監視を登録できず、ロックされない利用上限の枠
+    @Published private(set) var usageLimitErrors: [UUID: ScheduledLockRegistrationError] = [:]
     @Published var selectedTab: LockTab = .usageLimit
     @Published private(set) var scheduledLockRepeat: ScheduledLockRepeat = .weekdays
     @Published private(set) var scheduledLockSettings: ScheduledLockSettings = .default
@@ -119,6 +122,15 @@ final class AppLockViewModel: ObservableObject {
     /// （`Date+TimeManager.swift`拡張）が`frame.activeWeekdays`に含まれるかで判定する
     func isActiveToday(_ frame: AppLockFrame) -> Bool {
         frame.activeWeekdays.contains(Date().weekday)
+    }
+
+    /// 原因が複数あっても、直し方を1つずつ案内する
+    var usageLimitErrorMessage: String? {
+        activeFrames.lazy.compactMap { self.usageLimitErrors[$0.id] }.first?.usageLimitMessage
+    }
+
+    func retryUsageLimitRegistration() {
+        screenTimeService.retryRegistration()
     }
 
     func requestAuthorization() {

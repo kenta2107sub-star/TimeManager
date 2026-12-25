@@ -7,6 +7,8 @@ import SwiftUI
 struct WeekdaySelector: View {
     @Binding var selectedDays: Set<Weekday>
     var condition: WeeklyDayCondition = .includeHolidays
+    /// 保存スケジュールの上書きで外れている曜日。選ばれていない間は点線の丸で示す
+    var excludedDays: Set<Weekday> = []
 
     var body: some View {
         HStack(spacing: 6) {
@@ -35,9 +37,13 @@ struct WeekdaySelector: View {
                             }
                         }
                         .foregroundStyle(isSelected ? Color.white : Color.appInkMuted)
-                        .overlay(
-                            Circle().stroke(Color.appInkFaint, lineWidth: isSelected ? 0 : 1)
-                        )
+                        .overlay {
+                            if !isSelected && excludedDays.contains(day) {
+                                Circle().strokeBorder(Color.appInkMuted, style: StrokeStyle(lineWidth: 1.5, dash: [3, 2.5]))
+                            } else {
+                                Circle().stroke(Color.appInkFaint, lineWidth: isSelected ? 0 : 1)
+                            }
+                        }
                         .clipShape(Circle())
                         .appShadow(.raised, isPressed: !isSelected)
                         .animation(DesignTokens.completionAnimation, value: isSelected)
@@ -45,9 +51,14 @@ struct WeekdaySelector: View {
                 .buttonStyle(.plain)
                 .disabled(!isEnabled)
                 .opacity(isEnabled ? 1 : 0.45)
-                .accessibilityLabel(isEnabled ? "\(day.shortLabel)曜日" : "\(day.shortLabel)曜日、平日のみでは選択できません")
+                .accessibilityLabel(accessibilityLabel(for: day, isSelected: isSelected, isEnabled: isEnabled))
                 .accessibilityAddTraits(isSelected ? .isSelected : [])
             }
         }
+    }
+
+    private func accessibilityLabel(for day: Weekday, isSelected: Bool, isEnabled: Bool) -> String {
+        if !isEnabled { return "\(day.shortLabel)曜日、平日のみでは選択できません" }
+        return !isSelected && excludedDays.contains(day) ? "\(day.shortLabel)曜日、上書きで外れています" : "\(day.shortLabel)曜日"
     }
 }
