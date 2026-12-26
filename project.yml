@@ -97,6 +97,7 @@ targets:
       - path: TimeManager/Models/ScreenTimeSettings.swift
       # 2026-12-26：ロックを引き継ぐ判断を、監視の拡張とアプリ本体で共有する
       - path: TimeManager/Models/AppLockMonitoring.swift
+      - path: TimeManager/Utilities/DelayPenalty.swift
       - path: TimeManager/Models/ScheduledLockSettings.swift
       # 2026-08-08：AppLockFrame.activeWeekdaysがWeekday型を参照するため追加（Weekday.swift参照）
       - path: TimeManager/Models/Weekday.swift
@@ -118,6 +119,7 @@ targets:
           - Info.plist
       - path: TimeManager/Models/ScreenTimeSettings.swift
       - path: TimeManager/Models/AppLockMonitoring.swift
+      - path: TimeManager/Utilities/DelayPenalty.swift
       # 2026-08-08：AppLockFrame.activeWeekdaysがWeekday型を参照するため追加（Weekday.swift参照）
       - path: TimeManager/Models/Weekday.swift
       # 2026-08-01：残り時間ゲージのデザイン刷新（円相`EnsoShape`の再利用）のため共有を追加

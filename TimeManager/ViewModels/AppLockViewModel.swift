@@ -123,6 +123,39 @@ final class AppLockViewModel: ObservableObject {
     }
 
     /// 原因が複数あっても、直し方を1つずつ案内する
+    /// 「いまのロック」の1行
+    struct NowLock: Identifiable {
+        let id: UUID
+        let selection: FamilyActivitySelection
+        let text: String
+        let isLocked: Bool
+    }
+
+    /// 今日に関わる枠だけを、ロック中のものから並べる。残り時間はAppleの制限で本体から読めないため、上限を書く
+    func nowLocks(at date: Date, calendar: Calendar = .current) -> [NowLock] {
+        guard isAuthorized else { return [] }
+        let limits = activeFrames.filter { $0.activeWeekdays.contains(date.weekday) }.map { frame -> NowLock in
+            let allowance = todayAllowance(for: frame)
+            let isReached = screenTimeService.isReachedToday(frame.id)
+            return NowLock(id: frame.id, selection: frame.restrictedSelection,
+                           text: AppLockStatusText.usageLimit(allowance: allowance, isReached: isReached,
+                                                              subtractsDelay: frame.mode == .timeLimitWithDelay),
+                           isLocked: allowance == 0 || isReached)
+        }
+        let schedules = scheduledLockActiveFrames.compactMap { frame in
+            frame.statusText(at: date, calendar: calendar).map {
+                NowLock(id: frame.id, selection: frame.restrictedSelection, text: $0,
+                        isLocked: shouldShield(frame: frame, now: date, calendar: calendar))
+            }
+        }
+        let all = limits + schedules
+        return all.filter(\.isLocked) + all.filter { !$0.isLocked }
+    }
+
+    func todayAllowance(for frame: AppLockFrame) -> Int? {
+        settings.todayAllowanceByFrameId.first { $0.frameId == frame.id }?.todayAllowanceMinutes
+    }
+
     var usageLimitErrorMessage: String? {
         activeFrames.lazy.compactMap { self.usageLimitErrors[$0.id] }.first?.usageLimitMessage
     }
@@ -316,6 +349,16 @@ final class AppLockViewModel: ObservableObject {
             try scheduledLockService.deleteDraft(id: frame.id)
             closeScheduledLockEditor()
             OperationBanner.success("時間帯ロックの削除を保存しました")
+        } catch {
+            return
+        }
+    }
+
+    /// 翌日に消える予定の枠を、元のまま残す
+    func restoreScheduledLockFrame(_ frame: ScheduledLockFrame) {
+        do {
+            try scheduledLockService.updateDraft(frame)
+            OperationBanner.success("時間帯ロックの削除を取りやめました")
         } catch {
             return
         }

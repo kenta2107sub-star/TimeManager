@@ -13,7 +13,8 @@
 # 写しでだけ変えること: Claude のサンドボックスで失敗する .atomic を外す、一時フォルダと Bundle.main を差し替える。
 # テストか製品のファイルが増えたら、下の組に足す。終了コードは、失敗があるか0件なら1。
 set -u
-HERE="$(cd "$(dirname "$0")" && pwd)"; REPO="$(cd "$HERE/../.." && pwd)"
+# 日本語のパスは、呼び方で内部の文字の表し方が変わる。変わるとモジュールの控えが使えなくなるので、OSの返す形にそろえる
+HERE="$(cd "$(dirname "$0")" && /bin/pwd -P)"; REPO="$(cd "$HERE/../.." && /bin/pwd -P)"
 [ "$(uname)" = Darwin ] || { echo "Mac でだけ動きます"; exit 2; }
 BASE="$REPO/DerivedData/checks/mac"
 DEV=/Applications/Xcode.app/Contents/Developer
@@ -48,8 +49,8 @@ case "$NAME" in
     TESTS=(AppLockMonitoringTests)
     SOURCES=(Models/AppLockMonitoring) ;;
   guidance)
-    TESTS=(RecordGuidanceTests)
-    SOURCES=("${COMMON[@]}" Models/WidgetScheduleEntry Utilities/RemainingTime) ;;
+    TESTS=(RecordGuidanceTests DelayPenaltyTests)
+    SOURCES=("${COMMON[@]}" Models/WidgetScheduleEntry Utilities/RemainingTime Utilities/DelayPenalty) ;;
   *) echo "組の名前が違います: $NAME"; exit 2 ;;
 esac
 

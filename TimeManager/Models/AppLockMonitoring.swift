@@ -37,13 +37,14 @@ enum AppLockMonitoring {
                        isSameSelection: Bool, reached: AppLockReached?, today: String) -> Action {
         let current = isMonitored && isSameSelection ? registration : nil
         guard allowanceMinutes > 0 else { return current?.thresholdMinutes == 0 ? .keep : .lockAllDay }
-        // 対象を変えた枠でも、同じ枠で今日使った分は差し引く
-        if isMonitored, let registration, let reached, reached.dateKey == today {
+        // 対象を変えた枠でも、監視が消えた枠でも、同じ枠で今日使った分は差し引く。監視が消えていることを条件にすると、
+        // 使い切った後に許可を外して戻すだけで、その日の上限が元に戻ってしまう（2026-12-26）
+        if let registration, let reached, reached.dateKey == today {
             // 終日ロックの記録は使用時間を表さないため、差し引かない
             let used = registration.thresholdMinutes == 0 ? 0 : reached.usedMinutes
             let remaining = allowanceMinutes - used
             if remaining > 0 { return .register(thresholdMinutes: remaining, consumedMinutes: used) }
-            return isSameSelection ? .keepLocked : .lockForToday(thresholdMinutes: allowanceMinutes)
+            return isMonitored && isSameSelection ? .keepLocked : .lockForToday(thresholdMinutes: allowanceMinutes)
         }
         // 前日に残りの分数で登録した監視は、今日の上限と一致しないため登録し直す
         if let current, current.thresholdMinutes == allowanceMinutes,

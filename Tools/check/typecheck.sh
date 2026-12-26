@@ -9,7 +9,8 @@
 # #Preview は Claude のサンドボックスでマクロを展開できないため、外した写しを検査する。
 # 途中のファイルとログは DerivedData/checks/types に置く。
 set -u
-HERE="$(cd "$(dirname "$0")" && pwd)"; REPO="$(cd "$HERE/../.." && pwd)"
+# 日本語のパスは、呼び方で内部の文字の表し方が変わる。変わるとモジュールの控えが使えなくなるので、OSの返す形にそろえる
+HERE="$(cd "$(dirname "$0")" && /bin/pwd -P)"; REPO="$(cd "$HERE/../.." && /bin/pwd -P)"
 [ "$(uname)" = Darwin ] || { echo "Mac でだけ動きます"; exit 2; }
 B="${TM_BUILD:-$REPO/DerivedData/FR28Device-1215.WGmC1k/SimData/Build}"
 P="$B/Products/Debug-iphonesimulator"

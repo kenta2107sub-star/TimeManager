@@ -39,6 +39,11 @@ final class ScreenTimeService: ObservableObject {
     private let hasTargets: (AppLockFrame) -> Bool
     private let now: () -> Date
     private var authorizationStatusCancellable: AnyCancellable?
+    /// 許可を外した日と戻した日（詳細設計14-5）
+    @Published private(set) var revocationLog = AppLockRevocationLog()
+    private let revocationDefaults: UserDefaults?
+    private let readAuthorizationStatus: () -> AuthorizationStatus
+    private static let revocationLogKey = "appLockRevocationLog"
 
     /// 過去に一度でも「権限をリクエスト」を実行済みかどうか（2026-07-30追加。下記の既知の不具合
     /// 対応でのみ使う。App Groupではなく端末ローカルのUserDefaultsでよい）
@@ -47,8 +52,11 @@ final class ScreenTimeService: ObservableObject {
     /// テスト用。OSの権限の状態は購読しない
     init(settings: ScreenTimeSettings, authorizationStatus: AuthorizationStatus, activityCenter: DeviceActivityCenterControlling,
          shieldController: AppLockShieldControlling, monitoringStore: AppLockMonitoringStore,
-         hasTargets: @escaping (AppLockFrame) -> Bool, now: @escaping () -> Date) {
+         hasTargets: @escaping (AppLockFrame) -> Bool, now: @escaping () -> Date,
+         readAuthorizationStatus: (() -> AuthorizationStatus)? = nil) {
         self.settings = settings
+        revocationDefaults = nil
+        self.readAuthorizationStatus = readAuthorizationStatus ?? { authorizationStatus }
         self.authorizationStatus = authorizationStatus
         deviceActivityCenter = activityCenter
         self.shieldController = shieldController
@@ -63,8 +71,12 @@ final class ScreenTimeService: ObservableObject {
         monitoringStore = AppLockMonitoringStore()
         hasTargets = { $0.restrictedSelection.hasTargets }
         now = Date.init
+        revocationDefaults = .standard
+        readAuthorizationStatus = { AuthorizationCenter.shared.authorizationStatus }
         settings = ScreenTimeSettings.loadFromAppGroup() ?? .default
         authorizationStatus = AuthorizationCenter.shared.authorizationStatus
+        if let data = revocationDefaults?.data(forKey: Self.revocationLogKey),
+           let log = try? JSONDecoder().decode(AppLockRevocationLog.self, from: data) { revocationLog = log }
 
         // 2026-07-30追加：`AuthorizationCenter.shared.authorizationStatus`を一度だけ読む方式では、
         // 「許可済みなのに再起動するとnotDeterminedに戻る」「拒否してもnotDeterminedのまま」という
@@ -90,6 +102,7 @@ final class ScreenTimeService: ObservableObject {
             // `AuthorizationCenter.shared.authorizationStatus`の再読み込みが`.notDetermined`の
             // ままになることがあるため、成功したという事実そのものを正として`.approved`を直接設定する
             authorizationStatus = .approved
+            recordAuthorization()
             registerTodayIfNeeded()
         } catch {
             // 利用者の拒否と、端末の制限で使えない場合だけを`.denied`にする（`AuthorizationCenter.shared.
@@ -101,6 +114,23 @@ final class ScreenTimeService: ObservableObject {
             }
         }
     }
+
+    /// 許可を外したこと、戻したことを記録する。戻したときは、外れている間に消えた監視とロックを登録し直す
+    private func recordAuthorization() {
+        var log = revocationLog
+        let isRestored = log.update(isApproved: authorizationStatus == .approved, isDenied: authorizationStatus == .denied, today: now().dateKey)
+        if log != revocationLog {
+            revocationLog = log
+            if let data = try? JSONEncoder().encode(log) { revocationDefaults?.set(data, forKey: Self.revocationLogKey) }
+        }
+        guard isRestored else { return }
+        settings.monitoringRegisteredDateKey = nil
+        save()
+        registerTodayIfNeeded()
+    }
+
+    /// 今日の上限に達した枠か（「いまのロック」の表示用）
+    func isReachedToday(_ frameID: UUID) -> Bool { monitoringStore.reached(frameID)?.dateKey == now().dateKey }
 
     /// 権限が後から確定したとき、当日の上限を計算済みなら監視を登録する。計算前なら何もしない
     /// （2026-12-26：以前は次の復帰まで前日の設定のままだった）
@@ -115,6 +145,9 @@ final class ScreenTimeService: ObservableObject {
     /// 自己修復を試みる。初回ユーザーには絶対に自動でシステムダイアログを表示しないよう、
     /// 「過去に一度でもリクエスト済みか」のフラグで確実にガードする
     func refreshAuthorizationStatusIfNeeded() async {
+        let status = readAuthorizationStatus()
+        if status != .notDetermined { authorizationStatus = status }
+        recordAuthorization()
         guard UserDefaults.standard.bool(forKey: Self.hasRequestedAuthorizationKey),
               authorizationStatus == .notDetermined else { return }
         await requestAuthorizationIfNeeded()
@@ -173,6 +206,8 @@ final class ScreenTimeService: ObservableObject {
     /// 新規追加した枠を即座にactiveへ反映する際（`addFrameImmediately`）、RootViewから
     /// Firestoreデータを再度受け取らずに同じ「前日の遅れ」計算を再利用するためのキャッシュ
     private var yesterdayScheduleOutcomes: [YesterdayScheduleOutcome] = []
+    /// 前日に許可を戻したため、今日の上限から1回分を引くか
+    private var penalizesRevocation = false
 
     /// FR-22 Step4：RootViewのscenePhase復帰時に呼び出す。Step4.0のdraft→active昇格判定 →
     /// 前日の実施結果をキャッシュ → 枠ごとに今日の許容時間・内訳を算出 →
@@ -210,6 +245,8 @@ final class ScreenTimeService: ObservableObject {
             return YesterdayScheduleOutcome(scheduleId: schedule.id, title: schedule.title, completedDelayMinutes: minutes)
         }
 
+        penalizesRevocation = revocationLog.isPenalized(yesterday: yesterdayDateKey)
+
         // その日の上限は1回だけ確定する。監視の登録後に画面の値だけを変えると、ロックと食い違う
         let isConfirmed = settings.monitoringRegisteredDateKey == todayDateKey
         var allowances: [FrameAllowance] = []
@@ -239,12 +276,8 @@ final class ScreenTimeService: ObservableObject {
             // 前日の遅れは一切参照しない
             return frame.baseBudgetMinutes
         case .timeLimitWithDelay:
-            let penalty = frame.missedPenaltyMinutes ?? 0
-            let totalDelayMinutes = yesterdayScheduleOutcomes.reduce(0) { sum, outcome in
-                // status: doneでない回（未実施）はこの枠自身のmissedPenaltyMinutesを計上する
-                sum + (outcome.completedDelayMinutes ?? penalty)
-            }
-            return max(0, frame.baseBudgetMinutes - totalDelayMinutes)
+            // 内訳と同じ値から計算する。別々に数えると、画面の計算とロックが食い違う
+            return max(0, frame.baseBudgetMinutes - computeDelayBreakdown(for: frame).reduce(0) { $0 + $1.delayMinutes })
         }
     }
 
@@ -252,15 +285,20 @@ final class ScreenTimeService: ObservableObject {
     /// 内訳がないため空配列を返す）
     private func computeDelayBreakdown(for frame: AppLockFrame) -> [DelayBreakdownItem] {
         guard frame.mode == .timeLimitWithDelay else { return [] }
-        let penalty = frame.missedPenaltyMinutes ?? 0
-        return yesterdayScheduleOutcomes.map { outcome in
+        let configured = frame.missedPenaltyMinutes ?? 0
+        let missed = DelayPenalty.missedMinutes(configured: configured, completedDelays: yesterdayScheduleOutcomes.compactMap(\.completedDelayMinutes))
+        var items = yesterdayScheduleOutcomes.map { outcome in
             DelayBreakdownItem(
                 scheduleId: outcome.scheduleId,
                 title: outcome.title,
-                isCompleted: outcome.completedDelayMinutes != nil,
-                delayMinutes: outcome.completedDelayMinutes ?? penalty
+                kind: outcome.completedDelayMinutes == nil ? .missed : .delay,
+                delayMinutes: outcome.completedDelayMinutes ?? missed
             )
         }
+        if penalizesRevocation {
+            items.append(DelayBreakdownItem(scheduleId: "app-lock-revocation", title: "ロックを外した", kind: .revocation, delayMinutes: configured))
+        }
+        return items
     }
 
     /// 枠ごとに算出済みの今日の許容時間に基づき、DeviceActivityCenterへの監視登録を枠ごとに
@@ -492,7 +530,16 @@ struct DelayBreakdownItem: Identifiable {
     var id: String { scheduleId }
     var scheduleId: String
     var title: String
-    var isCompleted: Bool
-    /// 完了時：実際の遅れ分数（0以上）。未完了時：計上されたmissedPenaltyMinutes
+    enum Kind { case delay, missed, revocation }
+    var kind: Kind
+    /// 完了時：実際の遅れ分数（0以上）。未実施・ロックを外した：引いた分数
     var delayMinutes: Int
+
+    var label: String {
+        switch kind {
+        case .delay: return delayMinutes == 0 ? "遅れなし" : "遅れ \(delayMinutes)分"
+        case .missed: return "未実施 \(delayMinutes)分"
+        case .revocation: return "\(delayMinutes)分"
+        }
+    }
 }

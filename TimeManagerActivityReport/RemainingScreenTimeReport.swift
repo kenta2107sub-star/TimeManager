@@ -81,15 +81,16 @@ struct RemainingScreenTimeReport: DeviceActivityReportScene {
         let monitoringStore = AppLockMonitoringStore()
         let frames = settings.active.map { frame -> FrameGaugeConfiguration in
             guard let allowance = settings.todayAllowanceByFrameId.first(where: { $0.frameId == frame.id }) else {
-                return FrameGaugeConfiguration(id: frame.id, state: .offDay)
+                return FrameGaugeConfiguration(id: frame.id, mode: frame.mode, state: .offDay)
             }
             // ロックされない枠に残り時間を出すと、制限が効いていると誤解させる
             if monitoringStore.hasFailed(frame.id) {
-                return FrameGaugeConfiguration(id: frame.id, state: .notRegistered(todayAllowanceMinutes: allowance.todayAllowanceMinutes))
+                return FrameGaugeConfiguration(id: frame.id, mode: frame.mode, state: .notRegistered(todayAllowanceMinutes: allowance.todayAllowanceMinutes))
             }
             let usedMinutes = usedMinutesByFrameId[frame.id] ?? 0
             return FrameGaugeConfiguration(
                 id: frame.id,
+                mode: frame.mode,
                 state: .gauge(
                     remainingMinutes: max(0, allowance.todayAllowanceMinutes - usedMinutes),
                     todayAllowanceMinutes: allowance.todayAllowanceMinutes
@@ -116,6 +117,7 @@ struct FrameGaugeConfiguration: Identifiable {
         case notRegistered(todayAllowanceMinutes: Int)
     }
     let id: UUID
+    let mode: AppLockMode
     let state: State
 }
 
@@ -152,7 +154,7 @@ struct RemainingGaugeListView: View {
         VStack(alignment: .leading, spacing: AppLockLayoutMetrics.frameCardSpacing) {
             ForEach(configuration.frames) { frame in
                 FrameGaugeRow(frame: frame)
-                    .frame(height: AppLockLayoutMetrics.frameCardHeight, alignment: .bottomLeading)
+                    .frame(height: AppLockLayoutMetrics.cardHeight(for: frame.mode), alignment: .bottomLeading)
             }
         }
         .padding(.leading, 16)
@@ -167,7 +169,7 @@ private struct FrameGaugeRow: View {
         Group {
             switch frame.state {
             case .gauge(let remainingMinutes, let todayAllowanceMinutes):
-                GaugeContent(remainingMinutes: remainingMinutes, todayAllowanceMinutes: todayAllowanceMinutes)
+                GaugeContent(remainingMinutes: remainingMinutes, todayAllowanceMinutes: todayAllowanceMinutes, subtractsDelay: frame.mode == .timeLimitWithDelay)
             case .offDay:
                 // 2026-08-07新設：曜日指定機能。今日が対象曜日でない枠はゲージのかわりに
                 // このテキストを表示する（ホスト側カードの「本日は対象外」バッジと対になる表示）
@@ -184,7 +186,7 @@ private struct FrameGaugeRow: View {
                 .font(.appFont(.footnote, weight: .semibold))
             }
         }
-        .padding(.bottom, 16)
+        .padding(.bottom, 16 + AppLockLayoutMetrics.formulaSpace(for: frame.mode))
     }
 }
 
@@ -192,6 +194,7 @@ private struct FrameGaugeRow: View {
 private struct GaugeContent: View {
     let remainingMinutes: Int
     let todayAllowanceMinutes: Int
+    let subtractsDelay: Bool
 
     private var remainingFraction: Double {
         guard todayAllowanceMinutes > 0 else { return 0 }
@@ -232,7 +235,7 @@ private struct GaugeContent: View {
             // 2026-07-30追加：残り0分時のロック中バナー（requirements.md Step8.5。2026-08-05：枠ごとに表示）。
             // 2026-08-07：カードの高さを固定に揃えるため、表示の有無に関わらず常に同じ高さを
             // 確保する（テキストの`opacity`だけを切り替え、レイアウトの高さは変えない）
-            Text("🔒本日の利用時間を使い切りました")
+            Text(AppLockStatusText.usageLimit(allowance: todayAllowanceMinutes, isReached: true, subtractsDelay: subtractsDelay))
                 .font(.appFont(.caption2, weight: .bold))
                 .foregroundStyle(Color.appDuskText)
                 .opacity(remainingMinutes == 0 ? 1 : 0)

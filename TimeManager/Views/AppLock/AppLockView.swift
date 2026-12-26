@@ -87,7 +87,13 @@ struct AppLockView: View {
     private var notDeterminedView: some View {
         VStack {
             Spacer()
-            Button("権限をリクエスト") {
+            Text("選んだアプリの使いすぎを、時間で止めます。使うには、スクリーンタイムの許可が必要です")
+                .font(.appFont(.body, weight: .regular))
+                .foregroundStyle(Color.appInk)
+                .multilineTextAlignment(.center)
+                .padding(.horizontal, 32)
+                .padding(.bottom, 20)
+            Button("許可に進む") {
                 viewModel.requestAuthorization()
             }
             .font(.appFont(.body, weight: .bold))
@@ -105,7 +111,7 @@ struct AppLockView: View {
     private var deniedView: some View {
         VStack(spacing: 16) {
             Spacer()
-            Text("権限が許可されていないため、この機能は利用できません。設定アプリの「TimeManager」からスクリーンタイムのアクセスを許可してください")
+            Text("スクリーンタイムの許可がオフのため、ロックが効きません。「設定を開く」から、スクリーンタイムの項目をオンにしてください")
                 .font(.appFont(.footnote, weight: .regular))
                 .foregroundStyle(Color.appDuskText)
                 .multilineTextAlignment(.center)
@@ -147,6 +153,7 @@ struct AppLockView: View {
             switch viewModel.selectedTab {
             case .usageLimit:
                 List {
+                    nowSection
                     if let message = viewModel.usageLimitErrorMessage {
                         Section {
                             OperationResultBanner(message: message, isError: true,
@@ -193,6 +200,7 @@ struct AppLockView: View {
     private var scheduledLockList: some View {
         let isDated = viewModel.scheduledLockRepeat == .date
         return List {
+            nowSection
             scheduledLockRepeatMenu
             if let error = viewModel.scheduledLockRegistrationError {
                 Section {
@@ -219,6 +227,12 @@ struct AppLockView: View {
                                 pendingChange: viewModel.scheduledLockPendingChange(for: frame)
                             ) {
                                 viewModel.beginEditingScheduledLockFrame(frame)
+                            }
+                            if viewModel.scheduledLockPendingChange(for: frame) == .pendingDeletion {
+                                Button("削除をやめる") { viewModel.restoreScheduledLockFrame(frame) }
+                                    .font(.appFont(.footnote, weight: .bold))
+                                    .foregroundStyle(Color.appLeafText)
+                                    .frame(minHeight: 44)
                             }
                         }
                     }
@@ -255,6 +269,34 @@ struct AppLockView: View {
             }
         }
         .scrollContentBackground(.hidden)
+    }
+
+    /// 今日に関わるロックを、種類に関わらず1か所にまとめる（詳細設計14-5）
+    @ViewBuilder
+    private var nowSection: some View {
+        if !viewModel.activeFrames.isEmpty || !viewModel.scheduledLockActiveFrames.isEmpty {
+            Section("いまのロック") {
+                TimelineView(.everyMinute) { context in
+                    let locks = viewModel.nowLocks(at: context.date)
+                    VStack(alignment: .leading, spacing: 12) {
+                        if locks.isEmpty {
+                            Text("今日のロックはありません").foregroundStyle(Color.appInkMuted)
+                        }
+                        ForEach(locks) { lock in
+                            VStack(alignment: .leading, spacing: 4) {
+                                SelectedAppsIconRow(selection: lock.selection)
+                                Text(lock.text)
+                                    .fontWeight(lock.isLocked ? .bold : .regular)
+                                    .foregroundStyle(lock.isLocked ? Color.appDuskText : Color.appInk)
+                            }
+                            .accessibilityElement(children: .combine)
+                        }
+                    }
+                    .font(.appFont(.subheadline, weight: .regular))
+                }
+            }
+            .listRowBackground(Color.appCard)
+        }
     }
 
     private var scheduledLockRepeatMenu: some View {
@@ -326,10 +368,11 @@ struct AppLockView: View {
                             AppLockFrameInfoCard(
                                 frame: frame,
                                 delayBreakdown: viewModel.yesterdayDelayBreakdownByFrameId[frame.id] ?? [],
+                                todayAllowance: viewModel.todayAllowance(for: frame),
                                 pendingChange: viewModel.pendingChange(for: frame),
                                 onTap: { beginEditing(frame) }
                             )
-                            .frame(height: AppLockLayoutMetrics.frameCardHeight)
+                            .frame(height: AppLockLayoutMetrics.cardHeight(for: frame.mode))
                         }
                     }
 
@@ -394,7 +437,7 @@ struct AppLockView: View {
     private var totalFrameListHeight: CGFloat {
         let count = viewModel.activeFrames.count
         guard count > 0 else { return 0 }
-        return CGFloat(count) * AppLockLayoutMetrics.frameCardHeight
+        return viewModel.activeFrames.reduce(0) { $0 + AppLockLayoutMetrics.cardHeight(for: $1.mode) }
             + CGFloat(count - 1) * AppLockLayoutMetrics.frameCardSpacing
     }
 
@@ -470,6 +513,8 @@ struct AppLockView: View {
 private struct AppLockFrameInfoCard: View {
     let frame: AppLockFrame
     let delayBreakdown: [DelayBreakdownItem]
+    /// 今日の上限。今日が対象の曜日でなければ`nil`
+    let todayAllowance: Int?
     /// カードに「翌日反映予定」／「翌日削除予定」バッジを表示するかどうか（2026-08-07新設。
     /// ユーザー要望：編集を確定した後、リスト画面に戻っても見た目が変わらず「保存されたか
     /// 分からない」との指摘を受け、確認ダイアログ〔`AppLockFrameEditSheet`〕とあわせて
@@ -499,6 +544,20 @@ private struct AppLockFrameInfoCard: View {
     /// （左：モード名・アイコン等）」と「`rightSideInfo`（右：対象曜日・前日の遅れ）」を
     /// **そもそも重ならない領域**に分離した。これによりタップ優先度に依存せず確実に分離できる
     var body: some View {
+        VStack(alignment: .leading, spacing: AppLockLayoutMetrics.formulaSpacing) {
+            summary
+                .frame(height: AppLockLayoutMetrics.frameCardHeight - 32)
+            if frame.mode == .timeLimitWithDelay {
+                formula
+                    .frame(height: AppLockLayoutMetrics.formulaHeight)
+            }
+        }
+        .padding(16)
+        .frame(maxWidth: .infinity, alignment: .topLeading)
+        .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(Color.appCard))
+    }
+
+    private var summary: some View {
         HStack(alignment: .center, spacing: 0) {
             VStack(alignment: .leading, spacing: 8) {
                 HStack(spacing: 8) {
@@ -539,9 +598,6 @@ private struct AppLockFrameInfoCard: View {
             rightSideInfo
                 .padding(.trailing, 4)
         }
-        .padding(16)
-        .frame(maxWidth: .infinity, alignment: .topLeading)
-        .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(Color.appCard))
     }
 
     /// ⚠️ 2026-08-13バグ修正（3回目）：`delaySection`（`timeLimitWithDelay`モードのみ）が
@@ -558,9 +614,6 @@ private struct AppLockFrameInfoCard: View {
         VStack(alignment: .leading, spacing: 20) {
             weekdaysIndicator
                 .allowsHitTesting(false)
-            if frame.mode == .timeLimitWithDelay {
-                delaySection
-            }
         }
         .frame(width: 150, alignment: .leading)
     }
@@ -609,8 +662,8 @@ private struct AppLockFrameInfoCard: View {
 
     private var modeLabel: String {
         switch frame.mode {
-        case .timeLimitOnly: return "時間制限のみ"
-        case .timeLimitWithDelay: return "時間制限−遅れ時間"
+        case .timeLimitOnly: return "時間だけで止める"
+        case .timeLimitWithDelay: return "遅れた分を引く"
         }
     }
 
@@ -640,64 +693,54 @@ private struct AppLockFrameInfoCard: View {
             .background(Capsule().fill(Color.appInkFaint.opacity(0.5)))
     }
 
-    /// 前日の「約束の時間」の遅れ内訳への導線（2026-08-01：既定は合計のみ表示し、タップで
-    /// 一覧を展開する方式だった。2026-08-07：カードの高さを固定するため、タップでの
-    /// インライン展開を廃止し、別画面〔`FrameDelayBreakdownDetailView`〕への遷移に変更した）。
-    /// 2026-08-07・2回目：行の上下が窮屈という指摘を受け、`.padding(.vertical, 6)`を追加した。
-    ///
-    /// 2026-08-13改訂：①左側の全幅横並び行から、`weekdaysIndicator`と同じ「見出し＋寄せた内容」の
-    /// 縦積み構成に変更し、ゲージ右側の`rightSideInfo`にまとめた（デザイン統一のためのユーザー
-    /// 要望）。②カード全体を覆っていた`.onTapGesture`（`frameListSection`参照）が、この
-    /// `NavigationLink`のタップを常に奪ってしまい詳細画面に遷移できない不具合があったため、
-    /// `AppLockFrameInfoCard.body`のタップ領域設計自体を変更して解消した（本節冒頭のノート参照。
-    /// ユーザー報告により発覚）。2026-08-13・2回目：`.trailing`→`.leading`寄せに変更（ユーザー
-    /// 要望）。あわせて、`NavigationLink`のlabelが想定外に横幅いっぱいへ広がって「合計◯分」が
-    /// カード左端付近にずれて表示される不具合も実機で報告されたため、`.fixedSize()`でlabelを
-    /// 内容に応じた最小サイズに固定した。2026-08-13・3回目：この`.fixedSize()`が原因で、今度は
-    /// `rightSideInfo`（親の`VStack`）の幅計算が崩れ、`weekdaysIndicator`ごとゲージと重なって
-    /// 表示される別の不具合を引き起こしていたため削除した。幅の安定化は`rightSideInfo`側の
-    /// 固定幅指定（`.frame(width: 150, ...)`）に一本化した。
-    ///
-    /// 2026-08-13・4回目：`NavigationLink`を`Button`＋`.sheet`に変更した（`body`のコメント参照。
-    /// タップ不具合自体は`ZStack`兄弟要素構成の廃止で解消済みだが、あわせてListの入れ子構造や
-    /// `NavigationStack`との相互作用を避けるため、遷移方式自体もシート表示に変更した。ユーザー承認済み）
-    private var delaySection: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Text("前日の遅れ")
-                .font(.appFont(.caption2, weight: .regular))
-                .foregroundStyle(Color.appInkMuted)
-            if delayBreakdown.isEmpty {
-                Text("約束の時間はありませんでした")
-                    .font(.appFont(.footnote, weight: .regular))
-                    .foregroundStyle(Color.appInkMuted)
-            } else {
-                Button {
-                    showingDelayDetail = true
-                } label: {
-                    HStack(spacing: 4) {
-                        Text("合計\(totalDelayMinutes)分")
-                            .font(.appFont(.footnote, weight: .bold).monospacedDigit())
-                            .foregroundStyle(totalDelayMinutes > 0 ? Color.appDuskText : Color.appTeal)
-                        Image(systemName: "chevron.right")
-                            .font(.system(size: 11, weight: .semibold))
-                            .foregroundStyle(Color.appInkFaint)
-                    }
-                    .contentShape(Rectangle())
+    /// 今日の上限を、計算と内訳ごと見せる（詳細設計14-5）。押すと内訳をすべて出す
+    private var formula: some View {
+        Button { showingDelayDetail = true } label: {
+            VStack(alignment: .leading, spacing: 3) {
+                if let todayAllowance {
+                    (Text("今日の上限 ").font(.appFont(.footnote, weight: .regular)) + Text("\(todayAllowance)分").font(.appFont(.body, weight: .bold)))
+                        .foregroundColor(Color.appInk)
+                    Text(AppLockStatusText.formula(base: frame.baseBudgetMinutes, delay: totalDelayMinutes, allowance: todayAllowance))
+                        .foregroundStyle(Color.appInkMuted)
+                } else {
+                    Text("今日は対象の曜日ではありません").foregroundStyle(Color.appInkMuted)
                 }
-                .buttonStyle(.plain)
-                .accessibilityLabel("前日の遅れ、合計\(totalDelayMinutes)分")
-                .accessibilityHint("タップで内訳をシート表示します")
-                .sheet(isPresented: $showingDelayDetail) {
-                    NavigationStack {
-                        FrameDelayBreakdownDetailView(breakdown: delayBreakdown)
-                            .toolbar {
-                                ToolbarItem(placement: .cancellationAction) {
-                                    Button("閉じる") { showingDelayDetail = false }
-                                        .foregroundStyle(Color.appInkMuted)
-                                }
-                            }
+                if delayBreakdown.isEmpty {
+                    Text("前日に約束の時間はありませんでした").foregroundStyle(Color.appInkMuted)
+                }
+                ForEach(delayBreakdown.sorted { $0.delayMinutes > $1.delayMinutes }.prefix(2)) { item in
+                    HStack {
+                        Text(item.title).foregroundStyle(Color.appInk)
+                        Spacer(minLength: 8)
+                        Text(item.label).monospacedDigit().foregroundStyle(item.delayMinutes > 0 ? Color.appDuskText : Color.appInkMuted)
                     }
                 }
+                if delayBreakdown.count > 2 {
+                    Text("ほか\(delayBreakdown.count - 2)件の内訳を見る").fontWeight(.bold).foregroundStyle(Color.appLeafText)
+                }
+            }
+            .font(.appFont(.caption, weight: .regular))
+            .lineLimit(1)
+            .minimumScaleFactor(0.8)
+            .padding(.horizontal, 10)
+            .padding(.vertical, 8)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            .background(Color.appPaper, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .disabled(delayBreakdown.isEmpty)
+        .accessibilityElement(children: .combine)
+        .accessibilityHint(delayBreakdown.isEmpty ? "" : "内訳をすべて表示します")
+        .sheet(isPresented: $showingDelayDetail) {
+            NavigationStack {
+                FrameDelayBreakdownDetailView(breakdown: delayBreakdown, missedPenaltyMinutes: frame.missedPenaltyMinutes ?? 0)
+                    .toolbar {
+                        ToolbarItem(placement: .cancellationAction) {
+                            Button("閉じる") { showingDelayDetail = false }
+                                .foregroundStyle(Color.appInkMuted)
+                        }
+                    }
             }
         }
     }
@@ -709,6 +752,11 @@ private struct AppLockFrameInfoCard: View {
 /// `NavigationStack`に包んで表示する。`navigationTitle`等の指定はこのView自身が持ったままでよい）
 private struct FrameDelayBreakdownDetailView: View {
     let breakdown: [DelayBreakdownItem]
+    let missedPenaltyMinutes: Int
+
+    private var raisedPenalty: Int? {
+        breakdown.first { $0.kind == .missed && $0.delayMinutes > missedPenaltyMinutes }?.delayMinutes
+    }
 
     var body: some View {
         List {
@@ -722,6 +770,11 @@ private struct FrameDelayBreakdownDetailView: View {
                 }
                 .listRowBackground(Color.appCard)
             }
+            if let raisedPenalty {
+                Text("未実施は、この日の一番大きい遅れ（\(raisedPenalty)分）に合わせています")
+                    .font(.appFont(.footnote, weight: .regular)).foregroundStyle(Color.appInkMuted)
+                    .listRowBackground(Color.clear)
+            }
         }
         .scrollContentBackground(.hidden)
         .background(Color.appPaper.ignoresSafeArea())
@@ -731,13 +784,13 @@ private struct FrameDelayBreakdownDetailView: View {
 
     /// SCR-03の遅れバッジ（`StartStopButton.delayBadge`）と表現を揃えた簡潔なバッジ
     private func delayBadge(for item: DelayBreakdownItem) -> some View {
-        let isClean = item.isCompleted && item.delayMinutes == 0
-        return Text(isClean ? "遅れなし" : "\(item.delayMinutes)分")
+        let isClean = item.kind == .delay && item.delayMinutes == 0
+        return Text(item.label)
             .font(.appFont(.caption, weight: .bold).monospacedDigit())
-            .foregroundStyle(isClean ? Color.appTeal : Color.appDuskText)
+            .foregroundStyle(isClean ? Color.appLeafText : Color.appDuskText)
             .padding(.horizontal, 8)
             .padding(.vertical, 3)
-            .background(Capsule().fill((isClean ? Color.appTeal : Color.appDuskText).opacity(0.15)))
+            .background(Capsule().fill((isClean ? Color.appLeafText : Color.appDuskText).opacity(0.15)))
     }
 }
 
@@ -863,8 +916,8 @@ private struct AppLockFrameEditSheet: View {
                 }
             } message: { action in
                 Text(action == .delete
-                    ? "この枠は明日0:00に削除されます。よろしいですか？"
-                    : "この変更は明日0:00から反映されます。よろしいですか？")
+                    ? "明日、アプリを最初に開いたときに消えます。それまではロックが続きます。"
+                    : "明日、アプリを最初に開いたときから変わります。")
             }
         }
     }
@@ -877,12 +930,12 @@ private struct AppLockFrameEditSheet: View {
                 Button {
                     viewModel.selectMode(.timeLimitOnly)
                 } label: {
-                    modeOptionLabel(title: "1. 時間制限のみ", description: "1日の許容時間だけで制限します")
+                    modeOptionLabel(title: "時間だけで止める", description: "1日の許容時間だけで制限します")
                 }
                 Button {
                     viewModel.selectMode(.timeLimitWithDelay)
                 } label: {
-                    modeOptionLabel(title: "2. 時間制限−遅れ時間", description: "前日の約束の時間の遅れ・未実施ぶんを許容時間から差し引きます")
+                    modeOptionLabel(title: "遅れた分を引く", description: "前日の約束の時間の遅れ・未実施ぶんを許容時間から差し引きます")
                 }
             }
             .listRowBackground(Color.appCard)
@@ -908,8 +961,8 @@ private struct AppLockFrameEditSheet: View {
         Form {
             Section("モード") {
                 Picker("モード", selection: modeBinding) {
-                    Text("1. 時間制限のみ").tag(AppLockMode.timeLimitOnly)
-                    Text("2. 時間制限−遅れ時間").tag(AppLockMode.timeLimitWithDelay)
+                    Text("時間だけで止める").tag(AppLockMode.timeLimitOnly)
+                    Text("遅れた分を引く").tag(AppLockMode.timeLimitWithDelay)
                 }
                 .pickerStyle(.segmented)
             }
@@ -1004,7 +1057,7 @@ private struct AppLockFrameEditSheet: View {
             } footer: {
                 // 2026-08-07：新規追加は即座に反映されるため文言を分岐する（既存枠の編集・削除は
                 // 引き続き翌日0:00から反映。requirements.md FR-22 Step2.3/Step3参照）
-                Text(isEditingExistingFrame(frame) ? "変更は翌日0:00から反映されます" : "今すぐ反映されます")
+                Text(isEditingExistingFrame(frame) ? "変更は、明日アプリを最初に開いたときから効きます" : "今すぐ反映されます")
                     .font(.appFont(.caption2, weight: .regular))
                     .foregroundStyle(Color.appInkMuted)
             }
@@ -1151,6 +1204,7 @@ private struct ScheduledLockReservationCard: View {
 private struct ScheduledLockFrameEditSheet: View {
     @ObservedObject var viewModel: AppLockViewModel
     @State private var didSubmit = false
+    @State private var isConfirmingDeletion = false
 
     var body: some View {
         NavigationStack {
@@ -1183,9 +1237,13 @@ private struct ScheduledLockFrameEditSheet: View {
 
                     if isExisting(frame) {
                         Section {
-                            Button("この枠を削除", role: .destructive) {
-                                viewModel.deleteScheduledLockEditingFrame()
-                            }
+                            Button("この枠を削除", role: .destructive) { isConfirmingDeletion = true }
+                                .confirmationDialog("この枠を削除しますか？", isPresented: $isConfirmingDeletion, titleVisibility: .visible) {
+                                    Button("枠を削除", role: .destructive) { viewModel.deleteScheduledLockEditingFrame() }
+                                    Button("やめる", role: .cancel) {}
+                                } message: {
+                                    Text("明日、アプリを最初に開いたときに消えます。それまではロックが続きます。")
+                                }
                         }
                         .listRowBackground(Color.appCard)
                     }
@@ -1193,7 +1251,7 @@ private struct ScheduledLockFrameEditSheet: View {
                     if frame.dateRange == nil {
                         Section {
                         } footer: {
-                            Text(isExisting(frame) ? "変更・削除は翌日の初回起動時に反映されます" : "新規追加は登録成功後に今すぐ反映されます")
+                            Text(isExisting(frame) ? "変更・削除は、明日アプリを最初に開いたときから効きます" : "新規追加は登録成功後に今すぐ反映されます")
                                 .font(.appFont(.caption2, weight: .regular))
                                 .foregroundStyle(Color.appInkMuted)
                         }

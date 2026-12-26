@@ -67,6 +67,28 @@ struct ScheduledLockFrame: Codable, Identifiable, Equatable {
     }
 }
 
+extension ScheduledLockFrame {
+    /// 「いまのロック」の文。今日に関わらない枠は`nil`
+    func statusText(at now: Date, calendar: Calendar) -> String? {
+        if let dateRange {
+            guard dateRange.hasValidDuration, now < dateRange.end else { return nil }
+            func text(_ date: Date) -> String {
+                let time = date.formatted(.dateTime.hour(.twoDigits(amPM: .omitted)).minute(.twoDigits))
+                return calendar.isDate(date, inSameDayAs: now) ? time
+                    : date.formatted(.dateTime.month().day().locale(Locale(identifier: "ja_JP"))) + " " + time
+            }
+            if dateRange.contains(now) { return "\(text(dateRange.end))までロック中です" }
+            return calendar.isDate(dateRange.start, inSameDayAs: now) ? "\(text(dateRange.start))〜\(text(dateRange.end))にロックします" : nil
+        }
+        guard let start = ScheduledLockTime(hhmm: startTime), let end = ScheduledLockTime(hhmm: endTime) else { return nil }
+        if shouldShield(frame: self, now: now, calendar: calendar) { return "\(endTime)までロック中です" }
+        let components = calendar.dateComponents([.hour, .minute], from: now)
+        let minute = (components.hour ?? 0) * 60 + (components.minute ?? 0)
+        guard activeWeekdays.contains(scheduledLockWeekday(for: now, calendar: calendar)), minute < start.minutesFromMidnight else { return nil }
+        return "\(startTime)〜\(end < start ? "翌" : "")\(endTime)にロックします"
+    }
+}
+
 struct ScheduledLockSettings: Codable, Equatable {
     var active: [ScheduledLockFrame]
     var draft: [ScheduledLockFrame]

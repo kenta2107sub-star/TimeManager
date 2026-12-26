@@ -67,6 +67,8 @@ final class AppLockMonitoringTests: XCTestCase {
         XCTAssertEqual(action(60, registered(60), reached: used, sameSelection: false), .lockForToday(thresholdMinutes: 60),
                        "対象を変えても、今日使い切った枠はロックする")
         XCTAssertEqual(action(90, registered(60), reached: used, sameSelection: false), .register(thresholdMinutes: 30, consumedMinutes: 60))
+        XCTAssertEqual(action(60, registered(60), reached: used, monitored: false), .lockForToday(thresholdMinutes: 60),
+                       "許可を外して戻しても、使い切った上限は元に戻らない")
     }
 
     func testDayStartUnlocksOnlyWhenTodayWasNotUsedUp() {
@@ -125,6 +127,8 @@ final class ScreenTimeServiceMonitoringTests: XCTestCase {
         return AppLockMonitoringStore(defaults: defaults)
     }
 
+    private var systemStatus: AuthorizationStatus?
+
     private func makeService(_ frames: [AppLockFrame], store: AppLockMonitoringStore,
                              status: AuthorizationStatus = .approved) -> ScreenTimeService {
         var settings = ScreenTimeSettings.default
@@ -140,7 +144,8 @@ final class ScreenTimeServiceMonitoringTests: XCTestCase {
             }
         }
         return ScreenTimeService(settings: settings, authorizationStatus: status, activityCenter: center, shieldController: shield,
-                                 monitoringStore: store, hasTargets: { _ in true }, now: { self.now })
+                                 monitoringStore: store, hasTargets: { _ in true }, now: { self.now },
+                                 readAuthorizationStatus: { self.systemStatus ?? status })
     }
 
     private func refresh(_ service: ScreenTimeService) async throws {
@@ -212,5 +217,61 @@ final class ScreenTimeServiceMonitoringTests: XCTestCase {
         try await refresh(service)
         XCTAssertTrue(center.started.isEmpty)
         XCTAssertNil(service.settings.monitoringRegisteredDateKey)
+    }
+
+    // MARK: - 許可を外したとき（詳細設計14-5）
+
+    private func refresh(_ service: ScreenTimeService, schedules: [Schedule], records: [Record]) async throws {
+        let yesterday = try XCTUnwrap(Calendar.current.date(byAdding: .day, value: -1, to: now))
+        await service.recalculateAndReschedule(yesterdaysProtectedSchedules: schedules, yesterday: yesterday, records: records, now: now)
+        await service.refreshAuthorizationStatusIfNeeded()
+    }
+
+    func testRestoringAccessLocksAUsedUpFrameAgainAndCostsOnePenaltyTheNextDay() async throws {
+        var frame = AppLockFrame.makeNew(mode: .timeLimitWithDelay)
+        frame.baseBudgetMinutes = 120
+        let store = try makeStore()
+        let service = makeService([frame], store: store)
+        try await refresh(service, schedules: [], records: [])
+        store.setReached(AppLockReached(dateKey: today, usedMinutes: 120), for: frame.id)
+
+        systemStatus = .denied
+        center.activities = []
+        shield.locked = []
+        try await refresh(service, schedules: [], records: [])
+        XCTAssertTrue(service.revocationLog.isRevoked)
+        XCTAssertEqual(service.revocationLog.days, [today])
+
+        systemStatus = .approved
+        try await refresh(service, schedules: [], records: [])
+        XCTAssertFalse(service.revocationLog.isRevoked)
+        XCTAssertTrue(shield.locked.contains(frame.id), "戻しただけで、使い切った上限を使い直せない")
+        XCTAssertEqual(service.settings.todayAllowanceByFrameId.map(\.todayAllowanceMinutes), [120], "戻した日の上限は変えない")
+
+        now = try XCTUnwrap(Calendar.current.date(byAdding: .day, value: 1, to: now))
+        try await refresh(service, schedules: [], records: [])
+        XCTAssertEqual(service.settings.todayAllowanceByFrameId.map(\.todayAllowanceMinutes), [60])
+        XCTAssertEqual(service.yesterdayDelayBreakdownByFrameId[frame.id]?.map(\.label), ["60分"])
+
+        now = try XCTUnwrap(Calendar.current.date(byAdding: .day, value: 1, to: now))
+        try await refresh(service, schedules: [], records: [])
+        XCTAssertEqual(service.settings.todayAllowanceByFrameId.map(\.todayAllowanceMinutes), [120], "引くのは1日だけ")
+    }
+
+    func testMissedPromiseCostsAtLeastTheLargestDelay() async throws {
+        var frame = AppLockFrame.makeNew(mode: .timeLimitWithDelay)
+        frame.baseBudgetMinutes = 300
+        let service = makeService([frame], store: try makeStore())
+        let day = try XCTUnwrap(Calendar.current.date(byAdding: .day, value: -1, to: Calendar.current.startOfDay(for: now)))
+        func schedule(_ id: String) -> Schedule {
+            Schedule(id: id, title: id, startTime: "07:00", endTime: "08:00", repeatType: .daily, repeatDays: [], categoryId: "c",
+                     isProtectedTime: true, preNotifyMinutesList: [], followUpMinutesList: [])
+        }
+        let late = Record(scheduleId: "late", date: day.dateKey, status: .done, actualStartAt: day.addingTimeInterval(7 * 3600),
+                          actualEndAt: day.addingTimeInterval(9.5 * 3600))
+        try await refresh(service, schedules: [schedule("late"), schedule("missed")], records: [late])
+        let items = try XCTUnwrap(service.yesterdayDelayBreakdownByFrameId[frame.id])
+        XCTAssertEqual(items.map(\.label), ["遅れ 90分", "未実施 90分"])
+        XCTAssertEqual(service.settings.todayAllowanceByFrameId.map(\.todayAllowanceMinutes), [120])
     }
 }

@@ -104,6 +104,7 @@ struct HomeView: View {
         return ScrollView {
             VStack(alignment: .leading, spacing: 0) {
                 Color.clear.frame(height: 0).id("home-top")
+                AppLockAccessNotice()
                 header
                     .padding(.bottom, 20)
 
