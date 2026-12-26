@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="color-scheme" content="light dark">
+  <title>TimeManager｜UIUXの改善で変わる8つの場面</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="../bugfix-notices/style.css">
+  <link rel="stylesheet" href="style.css">
+  <script defer src="app.js"></script>
+</head>
+<body>
+  <div class="workspace">
+    <aside class="preview-tools" aria-labelledby="preview-title">
+      <p class="preview-label">TimeManager <span>プレビュー専用</span></p>
+      <h1 id="preview-title">改善で変わる8つの場面</h1>
+      <div class="scenes" id="scenes" role="group" aria-label="場面"></div>
+      <section class="scene-note" aria-live="polite">
+        <h2 id="note-title"></h2>
+        <ul id="note-list"></ul>
+        <p class="hint" id="note-hint"></p>
+        <div class="scene-actions" id="scene-actions"></div>
+      </section>
+    </aside>
+    <div class="stage">
+      <div class="versions" role="group" aria-label="表示する版">
+        <button type="button" data-version="before">いま</button>
+        <button type="button" data-version="after">改善後</button>
+      </div>
+      <div class="device light" id="device" aria-label="TimeManagerの操作画面">
+        <div class="status-bar" aria-hidden="true"><span id="clock">9:48</span><span>100%</span></div>
+        <main class="screen" id="screen"></main>
+        <div class="home-indicator" aria-hidden="true"></div>
+        <div class="sheet-layer" id="sheet-layer" hidden>
+          <div class="sheet" id="dialog" role="dialog" aria-modal="true" aria-labelledby="dialog-title">
+            <h2 id="dialog-title"></h2>
+            <p class="muted" id="dialog-text"></p>
+            <div class="sheet-choices" id="dialog-choices"></div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+  <noscript>操作プレビューを開くにはJavaScriptを有効にしてください。</noscript>
+</body>
+</html>
