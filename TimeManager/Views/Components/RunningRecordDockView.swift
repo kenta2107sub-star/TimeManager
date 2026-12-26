@@ -109,11 +109,12 @@ struct RunningRecordDockView: View {
         HStack(spacing: 8) {
             Text(occurrence.date.formatted(.dateTime.month().day().locale(Locale(identifier: "ja_JP"))))
                 .accessibilityLabel("元開始日 \(occurrence.startDateKey)")
+            Text("〜\(occurrence.schedule.endTime)").monospacedDigit()
             Text("\(index + 1)/\(occurrences.count)").monospacedDigit()
         }
         .font(.caption2).fixedSize()
         .accessibilityElement(children: .combine)
-        .accessibilityLabel("\(occurrence.schedule.title)、元開始日\(occurrence.startDateKey)、\(index + 1)/\(occurrences.count)")
+        .accessibilityLabel("\(occurrence.schedule.title)、元開始日\(occurrence.startDateKey)、\(occurrence.schedule.endTime)まで、\(index + 1)/\(occurrences.count)")
     }
 
     private func elapsed(_ occurrence: ScheduleOccurrence) -> some View {

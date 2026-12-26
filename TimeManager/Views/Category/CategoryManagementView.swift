@@ -110,6 +110,13 @@ private struct CategoryFormSheet: View {
     @State private var saveFailed = false
     @State private var isSaving = false
     @State private var newID = "cat_\(UUID().uuidString.prefix(8))"
+    @State private var isConfirmingDiscard = false
+    private var hasChanges: Bool {
+        switch mode {
+        case .add: return !name.isEmpty || colorHex != Self.colorOptions[0]
+        case .edit(let category): return name != category.name || colorHex != category.colorHex
+        }
+    }
 
     private static let colorOptions = ["#FF6B6B", "#51CF66", "#4DABF7", "#9775FA", "#CED4DA", "#F4A261", "#FFD43B", "#20C997"]
 
@@ -159,7 +166,7 @@ private struct CategoryFormSheet: View {
             }
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("キャンセル") { dismiss() }
+                    Button("キャンセル") { if hasChanges { isConfirmingDiscard = true } else { dismiss() } }
                         .foregroundStyle(Color.appInkMuted)
                 }
                 ToolbarItem(placement: .confirmationAction) {
@@ -167,7 +174,8 @@ private struct CategoryFormSheet: View {
                     .foregroundStyle(Color.appLeafText)
                 }
             }
-        }.disabled(isSaving).interactiveDismissDisabled(isSaving)
+        }.disabled(isSaving)
+            .modifier(DiscardConfirmation(isPresented: $isConfirmingDiscard, hasChanges: hasChanges, isSaving: isSaving) { dismiss() })
     }
 
     @MainActor private func save() {

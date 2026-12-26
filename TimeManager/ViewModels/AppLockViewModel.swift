@@ -122,7 +122,6 @@ final class AppLockViewModel: ObservableObject {
         frame.activeWeekdays.contains(Date().weekday)
     }
 
-    /// 原因が複数あっても、直し方を1つずつ案内する
     /// 「いまのロック」の1行
     struct NowLock: Identifiable {
         let id: UUID
@@ -135,6 +134,13 @@ final class AppLockViewModel: ObservableObject {
     func nowLocks(at date: Date, calendar: Calendar = .current) -> [NowLock] {
         guard isAuthorized else { return [] }
         let limits = activeFrames.filter { $0.activeWeekdays.contains(date.weekday) }.map { frame -> NowLock in
+            // 日付が変わった直後は、今日の上限がまだ決まっていない
+            guard settings.activeDateKey == date.dateKey else {
+                return NowLock(id: frame.id, selection: frame.restrictedSelection, text: "今日の上限を確認しています", isLocked: false)
+            }
+            if usageLimitErrors[frame.id] != nil {
+                return NowLock(id: frame.id, selection: frame.restrictedSelection, text: "まだロックされません。監視を登録できていません", isLocked: false)
+            }
             let allowance = todayAllowance(for: frame)
             let isReached = screenTimeService.isReachedToday(frame.id)
             return NowLock(id: frame.id, selection: frame.restrictedSelection,
@@ -142,11 +148,14 @@ final class AppLockViewModel: ObservableObject {
                                                               subtractsDelay: frame.mode == .timeLimitWithDelay),
                            isLocked: allowance == 0 || isReached)
         }
-        let schedules = scheduledLockActiveFrames.compactMap { frame in
-            frame.statusText(at: date, calendar: calendar).map {
-                NowLock(id: frame.id, selection: frame.restrictedSelection, text: $0,
-                        isLocked: shouldShield(frame: frame, now: date, calendar: calendar))
+        let schedules = scheduledLockActiveFrames.compactMap { frame -> NowLock? in
+            guard let text = frame.statusText(at: date, calendar: calendar) else { return nil }
+            // 許可を外して戻すと、始まっている予約の監視は登録し直せない
+            guard scheduledLockService.isRegistered(frame) else {
+                return NowLock(id: frame.id, selection: frame.restrictedSelection, text: "まだロックされません。監視が外れています", isLocked: false)
             }
+            return NowLock(id: frame.id, selection: frame.restrictedSelection, text: text,
+                           isLocked: shouldShield(frame: frame, now: date, calendar: calendar))
         }
         let all = limits + schedules
         return all.filter(\.isLocked) + all.filter { !$0.isLocked }
@@ -156,6 +165,7 @@ final class AppLockViewModel: ObservableObject {
         settings.todayAllowanceByFrameId.first { $0.frameId == frame.id }?.todayAllowanceMinutes
     }
 
+    /// 原因が複数あっても、直し方を1つずつ案内する
     var usageLimitErrorMessage: String? {
         activeFrames.lazy.compactMap { self.usageLimitErrors[$0.id] }.first?.usageLimitMessage
     }

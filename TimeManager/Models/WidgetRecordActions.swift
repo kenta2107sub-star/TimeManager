@@ -21,6 +21,7 @@ enum WidgetRecordActions {
 
     /// 開始した回の終了後の通知を、「ストップ」のボタン付きに置き換える。アプリを開かずに開始した場合のため
     static func markFollowUpNotificationsRunning(scheduleId: String, dateKey: String) async {
+        await removeDeliveredNotifications(scheduleId: scheduleId, dateKey: dateKey)
         let center = UNUserNotificationCenter.current()
         let prefix = "\(scheduleId)_\(dateKey)_followUp"
         for request in await center.pendingNotificationRequests() where request.identifier.hasPrefix(prefix) {
@@ -34,9 +35,9 @@ enum WidgetRecordActions {
 
     /// - Returns: 記録を始めたら`true`。終わった日の回や、記録済みの回では何もしない
     static func start(ownerID: String?, scheduleId: String, dateKey: String, at now: Date) -> Bool {
-        let interval = storedEntries().first { $0.scheduleId == scheduleId && $0.dateKey == dateKey }?.interval
+        let entry = storedEntries().first { $0.scheduleId == scheduleId && $0.dateKey == dateKey }
         defer { reloadWidget() }
-        guard WidgetScheduleEntry.canStart(dateKey: dateKey, interval: interval, now: now) else { return false }
+        guard WidgetScheduleEntry.canStart(entry, dateKey: dateKey, now: now) else { return false }
         return WidgetRecordStore.shared.upsertStart(ownerID: ownerID, scheduleId: scheduleId, dateKey: dateKey, at: now, replacingExisting: false)
     }
 
@@ -44,7 +45,16 @@ enum WidgetRecordActions {
         defer { reloadWidget() }
         guard WidgetRecordStore.shared.markStop(ownerID: ownerID, scheduleId: scheduleId, dateKey: dateKey, at: now) else { return false }
         await cancelFollowUpNotifications(scheduleId: scheduleId, dateKey: dateKey)
+        await removeDeliveredNotifications(scheduleId: scheduleId, dateKey: dateKey)
         return true
+    }
+
+    /// 開始・終了した回の、届いたまま残っている通知を消す。古いボタンを押させない
+    static func removeDeliveredNotifications(scheduleId: String, dateKey: String) async {
+        let center = UNUserNotificationCenter.current()
+        let prefix = "\(scheduleId)_\(dateKey)_"
+        let identifiers = await center.deliveredNotifications().map(\.request.identifier).filter { $0.hasPrefix(prefix) }
+        center.removeDeliveredNotifications(withIdentifiers: identifiers)
     }
 
     /// 完了した回の「まだ完了していません」を取り消す（FR-08 Step3）

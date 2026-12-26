@@ -35,8 +35,9 @@ struct WidgetScheduleEntry: Codable {
     }
 
     /// 古い表示から、終わった日の回を新しく記録させない（日をまたいで続く回は終わるまで許す）
+    /// 0時をまたいで届く事前の通知からも始められるよう、開始の1時間前からは翌日の回も許す
     static func canStart(dateKey: String, interval: DateInterval?, now: Date) -> Bool {
-        dateKey == now.dateKey || interval.map { $0.start <= now && now < $0.end } == true
+        dateKey == now.dateKey || interval.map { $0.start.addingTimeInterval(-3600) <= now && now < $0.end } == true
     }
 
     /// 表示できる件数に絞る。終了した予定を読み飛ばし、まだ終わっていない最初の予定から出す。
@@ -45,9 +46,15 @@ struct WidgetScheduleEntry: Codable {
         guard entries.count > limit else { return entries }
         let start = entries.firstIndex { $0.interval.map { now < $0.end } ?? true } ?? max(0, entries.count - limit)
         let window = entries[start...].prefix(limit)
-        let hiddenRunning = entries.indices.filter { entries[$0].recordStatus == .inProgress && !window.indices.contains($0) }
-        guard !hiddenRunning.isEmpty else { return Array(window) }
-        return Array((hiddenRunning.map { entries[$0] } + window).prefix(limit))
+        let running = entries.indices.filter { entries[$0].recordStatus == .inProgress }
+        guard running.contains(where: { !window.indices.contains($0) }) else { return Array(window) }
+        let others = window.indices.filter { !running.contains($0) }
+        return (running + others).prefix(limit).map { entries[$0] }
+    }
+
+    /// 通知・ウィジェット・Live Activityの「開始」を受け付けるか。残っていた古い表示から、完了した回を始め直して実績を消さない
+    static func canStart(_ entry: WidgetScheduleEntry?, dateKey: String, now: Date) -> Bool {
+        (entry?.recordStatus ?? .notStarted) == .notStarted && canStart(dateKey: dateKey, interval: entry?.interval, now: now)
     }
 
     /// ウィジェットの表示を切り替える時刻：いま、7日分の0時、今日の予定が終わる時刻

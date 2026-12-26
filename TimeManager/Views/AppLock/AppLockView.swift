@@ -722,6 +722,8 @@ private struct AppLockFrameInfoCard: View {
             .font(.appFont(.caption, weight: .regular))
             .lineLimit(1)
             .minimumScaleFactor(0.8)
+            // カードの高さは円グラフの拡張と合わせて固定のため、文字の拡大に上限を付ける。全部の内訳は押すと読める
+            .dynamicTypeSize(...DynamicTypeSize.xLarge)
             .padding(.horizontal, 10)
             .padding(.vertical, 8)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)

@@ -37,6 +37,14 @@ final class ScheduleFormOperationTests: XCTestCase {
         edit.startTimeDidChange()
         XCTAssertEqual(ScheduleFormViewModel.hhmm(from: edit.endTime), "21:30", "終了を直した後は、その長さを保つ")
 
+        let untouched = ScheduleFormViewModel(editing: schedule, firestoreService: store)
+        let opened = untouched.input
+        XCTAssertEqual(untouched.input, opened, "開いただけでは、変更ありとしない")
+        untouched.title = "ジムと風呂"
+        XCTAssertNotEqual(untouched.input, opened)
+        untouched.title = "ジム"
+        XCTAssertEqual(untouched.input, opened, "元に戻したら、捨てる確認は要らない")
+
         let new = ScheduleFormViewModel(firestoreService: store)
         new.startTime = ScheduleFormViewModel.date(fromHHmm: "19:30")
         new.startTimeDidChange()

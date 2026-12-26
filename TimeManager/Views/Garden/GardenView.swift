@@ -9,6 +9,7 @@ import SwiftUI
 /// SCR-10参照）。旧`GardenSceneView`・`GardenBuilder`の3D庭本体は削除済み（git履歴に残る）。
 struct GardenView: View {
     @StateObject private var viewModel: GardenViewModel
+    @ObservedObject private var screenTimeService = ScreenTimeService.shared
 
     // FR-17（Gemini連携）は環境制約により保留中のため、再開するまで週次レポートUIを非表示にする
     // （2026-07-29：旧ReviewView.swiftから引き継いだフラグ。変更なし）
@@ -44,6 +45,9 @@ struct GardenView: View {
         .background(Color.appPaper.ignoresSafeArea())
         .navigationTitle("振り返り")
         .navigationBarTitleDisplayMode(.inline)
+        .navigationDestination(for: ScheduleOccurrence.self) { occurrence in
+            ScheduleEditDestination(occurrence: occurrence, allowsAppliedPersonalization: true)
+        }
         .task {
             if isAICommentEnabled {
                 await viewModel.loadAIComment()
@@ -60,6 +64,7 @@ struct GardenView: View {
             streakSection
             rateSection
             missedCountSection
+            revocationSection
             worstRankingSection
             averageDelaySection
             excuseTendencySection
@@ -101,6 +106,9 @@ struct GardenView: View {
                 selection: $viewModel.periodType
             )
             .padding(.vertical, 4)
+            Text(viewModel.periodText)
+                .font(.appFont(.footnote, weight: .regular))
+                .foregroundStyle(Color.appInkMuted)
         }
         .listRowBackground(Color.appCard)
     }
@@ -168,9 +176,12 @@ struct GardenView: View {
                 .accessibilityLabel(viewModel.overallRate.map { "全体実施率\($0)パーセント" } ?? "全体実施率 データなし")
 
             VStack(alignment: .leading, spacing: 6) {
-                Text("全体実施率")
-                    .font(.appFont(.headline))
-                    .foregroundStyle(Color.appInk)
+                HStack(spacing: 6) {
+                    Text("全体実施率")
+                        .font(.appFont(.headline))
+                        .foregroundStyle(Color.appInk)
+                    if (viewModel.overallRate ?? 100) < 50 { LowRateTag() }
+                }
                 Text("この\(periodLabel)、決めたことを守れた割合（\(viewModel.rateDefinition.label)）")
                     .font(.appFont(.caption, weight: .regular))
                     .foregroundStyle(Color.appInkMuted)
@@ -187,8 +198,9 @@ struct GardenView: View {
                 ReviewInkRateLine(
                     label: item.label,
                     value: item.rate,
+                    isLow: (item.rate ?? 100) < 50,
                     strokeColor: (item.rate ?? 100) < 50
-                        ? .appLeaf
+                        ? .appDuskText
                         : DesignTokens.playfulPalette[index % DesignTokens.playfulPalette.count],
                     delay: 0.25 + Double(index) * 0.12
                 )
@@ -203,13 +215,52 @@ struct GardenView: View {
 
     private var missedCountSection: some View {
         Section {
-            Text(viewModel.missedCount.map { "\($0)回" } ?? "-")
+            Text(viewModel.missedCount.map { "\(viewModel.countedOccurrences)回中\($0)回" } ?? "-")
                 .font(.appFont(.title2, weight: .bold).monospacedDigit())
                 .foregroundStyle(Color.appInk)
+            ForEach(viewModel.missedSchedules) { entry in
+                if let next = entry.next {
+                    NavigationLink(value: next) {
+                        missedRow(entry) {
+                            Text("次の回を直す").font(.appFont(.footnote, weight: .bold)).foregroundStyle(Color.appLeafText)
+                        }
+                    }
+                } else {
+                    missedRow(entry) { EmptyView() }
+                }
+            }
         } header: {
             Text("未実施")
         }
         .listRowBackground(Color.appCard)
+    }
+
+    private func missedRow<Trailing: View>(_ entry: MissedEntry, @ViewBuilder trailing: () -> Trailing) -> some View {
+        HStack(spacing: 8) {
+            Text(entry.label).font(.appFont(.subheadline, weight: .regular)).foregroundStyle(Color.appInk)
+            Text("\(entry.count)回").font(.appFont(.subheadline, weight: .bold).monospacedDigit()).foregroundStyle(Color.appDuskText)
+            Spacer(minLength: 0)
+            trailing()
+        }
+    }
+
+    // MARK: - ロックを外した日（FR-22。詳細設計14-5）
+
+    @ViewBuilder
+    private var revocationSection: some View {
+        let keys = Set(viewModel.periodDates.map(\.dateKey))
+        let days = screenTimeService.revocationLog.days.filter(keys.contains).sorted()
+        if !days.isEmpty {
+            Section {
+                Text("\(days.count)日").font(.appFont(.title2, weight: .bold).monospacedDigit()).foregroundStyle(Color.appDuskText)
+                Text(days.compactMap { Date.mockDateFormatter.date(from: $0) }
+                    .map { $0.formatted(.dateTime.month().day().weekday(.abbreviated).locale(Locale(identifier: "ja_JP"))) }.joined(separator: "、"))
+                    .font(.appFont(.footnote, weight: .regular)).foregroundStyle(Color.appInkMuted)
+            } header: {
+                Text("ロックを外した日")
+            }
+            .listRowBackground(Color.appCard)
+        }
     }
 
     // MARK: - FR-24② ワーストランキング
@@ -317,12 +368,12 @@ struct GardenView: View {
                     .font(.appFont(.subheadline, weight: .regular))
                     .foregroundStyle(Color.appInk)
             } else {
-                Text("この期間の言い訳の記録はまだありません")
+                Text("この期間の理由の記録はまだありません")
                     .font(.appFont(.footnote, weight: .regular))
                     .foregroundStyle(Color.appInkMuted)
             }
         } header: {
-            Text("言い訳の傾向")
+            Text("できなかった理由")
         }
         .listRowBackground(Color.appCard)
     }
@@ -342,7 +393,7 @@ struct GardenView: View {
     @ViewBuilder
     private var aiCommentSection: some View {
         if !viewModel.hasExcuseRecords {
-            Text("まだ言い訳の記録がありません")
+            Text("まだ理由の記録がありません")
                 .font(.appFont(.subheadline, weight: .regular))
                 .foregroundStyle(Color.appInkMuted)
         } else if viewModel.isLoadingComment {
@@ -447,7 +498,7 @@ struct GardenView: View {
     private var emptyState: some View {
         VStack {
             Spacer()
-            Text("まだ「約束の時間」がありません。スケジュール登録画面で設定してみましょう")
+            Text("まだ「約束の時間」がありません。時間の予定の「約束の時間」をオンにすると、ここに結果が出ます")
                 .font(.appFont(.subheadline, weight: .regular))
                 .foregroundStyle(Color.appInkMuted)
                 .multilineTextAlignment(.center)
@@ -460,6 +511,15 @@ struct GardenView: View {
 
 // MARK: - 振り返りセクションの部品（2026-07-29追加。旧ReviewView.swiftから移動）
 
+/// 50%未満の実施率に付ける印。色だけに頼らない
+private struct LowRateTag: View {
+    var body: some View {
+        Text("要注意").font(.appFont(.caption2, weight: .bold)).foregroundStyle(Color.appDuskText)
+            .padding(.horizontal, 7).padding(.vertical, 1)
+            .background(Capsule().fill(Color.appDuskText.opacity(0.12)))
+    }
+}
+
 /// カテゴリ別の実施率を一筆の墨線で表示する（FR-10）。
 /// 薄い罫線（100%の位置まで）を下地に、実施した分だけ彩りの筆が1本ずつ時間差で走る。
 /// 50%未満は朱で警告する。`value`が`nil`（対象期間に該当予定が1件もない）場合は「-」を表示し、
@@ -467,6 +527,7 @@ struct GardenView: View {
 private struct ReviewInkRateLine: View {
     let label: String
     let value: Int?
+    let isLow: Bool
     let strokeColor: Color
     let delay: Double
 
@@ -480,6 +541,9 @@ private struct ReviewInkRateLine: View {
                 Text(label)
                     .font(.appFont(.subheadline, weight: .regular))
                     .foregroundStyle(Color.appInk)
+                if isLow {
+                    LowRateTag()
+                }
                 Spacer()
                 Text(value.map { "\($0)%" } ?? "-")
                     .font(.appFont(.subheadline).monospacedDigit())
@@ -503,7 +567,7 @@ private struct ReviewInkRateLine: View {
             withAnimation(reduceMotion ? nil : .easeOut(duration: 0.7)) { progress = Double(newValue ?? 0) / 100 }
         }
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(value.map { "\(label) \($0)パーセント" } ?? "\(label) データなし")
+        .accessibilityLabel(value.map { "\(label) \($0)パーセント" + (isLow ? "、要注意" : "") } ?? "\(label) データなし")
     }
 }
 

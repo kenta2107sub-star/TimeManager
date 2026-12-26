@@ -34,6 +34,14 @@ struct RankingEntry: Identifiable {
     let avgDelayMinutes: Int
 }
 
+/// 未実施があった予定。`next`は次の回（この先の回がなければ`nil`）
+struct MissedEntry: Identifiable {
+    let id: String
+    let label: String
+    let count: Int
+    let next: ScheduleOccurrence?
+}
+
 /// SCR-10「振り返り」画面のViewModel。2026-08-01：3Dの庭（FR-21）を全面廃止し、
 /// 「振り返り画面を見た時に『時間を守らなきゃ』と自分に言い聞かせる」という目的の再定義に伴い
 /// FR-14（ストリーク）・FR-10（実施率）・FR-24（追加集計指標。新設）を中心とした
@@ -71,6 +79,18 @@ final class GardenViewModel: ObservableObject {
 
     /// ①未実施回数。対象期間内に該当する約束の時間が1件もない場合は`nil`（「-」表示）
     @Published private(set) var missedCount: Int?
+    /// 未実施を数えた母数（終わった回と完了した回）
+    @Published private(set) var countedOccurrences = 0
+    /// 未実施が多い順に3件まで
+    @Published private(set) var missedSchedules: [MissedEntry] = []
+    /// 集計している期間の日付
+    @Published private(set) var periodDates: [Date] = []
+
+    var periodText: String {
+        guard let first = periodDates.first, let last = periodDates.last else { return "" }
+        let style = Date.FormatStyle.dateTime.month().day().weekday(.abbreviated).locale(Locale(identifier: "ja_JP"))
+        return "\(first.formatted(style))〜\(last.formatted(style))"
+    }
     /// ②カテゴリ別ワースト上位3件（平均遅れ時間が多い順）
     @Published private(set) var worstCategories: [RankingEntry] = []
     /// ②予定別ワースト上位3件（平均遅れ時間が多い順）
@@ -141,6 +161,8 @@ final class GardenViewModel: ObservableObject {
     private func recalculate() {
         let calendar = Self.gardenCalendar
         let days = Self.periodDays(for: periodType, referenceDate: Date(), calendar: calendar)
+
+        periodDates = days
 
         // 適用終了後も過去の振り返りに使うため、毎週適用の全バージョンを確認する。
         hasProtectedSchedule = firestoreService.schedules.contains {
@@ -234,11 +256,26 @@ final class GardenViewModel: ObservableObject {
 
     // MARK: - FR-24 追加集計指標
 
+    /// この先60日の中で、まだ始まっていない最初の回
+    private func nextOccurrences(of ids: Set<String>, now: Date, calendar: Calendar) -> [String: ScheduleOccurrence] {
+        var result: [String: ScheduleOccurrence] = [:]
+        for offset in 0..<60 where result.count < ids.count {
+            guard let day = calendar.date(byAdding: .day, value: offset, to: calendar.startOfDay(for: now)) else { break }
+            for schedule in firestoreService.schedules(on: day) where ids.contains(schedule.id) && result[schedule.id] == nil {
+                if let occurrence = ScheduleOccurrence(schedule: schedule, startDate: day, calendar: calendar), occurrence.interval.start > now {
+                    result[schedule.id] = occurrence
+                }
+            }
+        }
+        return result
+    }
+
     /// ①未実施回数・②ワーストランキング・③平均遅れ時間とその推移・④言い訳の傾向を
     /// まとめて算出する（basic_design.md SCR-10参照）
     private func recalculateAdditionalMetrics(days: [Date], calendar: Calendar, now: Date) {
         var totalProtected = 0
         var missed = 0
+        var missedBySchedule: [String: (label: String, count: Int)] = [:]
         var categoryDelayTotals: [String: (label: String, total: Int, count: Int)] = [:]
         var scheduleDelayTotals: [String: (label: String, total: Int, count: Int)] = [:]
         var doneDelays: [Int] = []
@@ -251,6 +288,7 @@ final class GardenViewModel: ObservableObject {
                 totalProtected += 1
                 if record?.status != .done {
                     missed += 1
+                    missedBySchedule[schedule.id] = (label: schedule.title, count: (missedBySchedule[schedule.id]?.count ?? 0) + 1)
                 }
                 guard let delay = record?.delayMinutes(scheduleStartTime: schedule.startTime, scheduleEndTime: schedule.endTime, calendar: calendar, on: day) else { continue }
 
@@ -270,6 +308,10 @@ final class GardenViewModel: ObservableObject {
         }
 
         missedCount = totalProtected > 0 ? missed : nil
+        countedOccurrences = totalProtected
+        let worstMissed = missedBySchedule.sorted { ($1.value.count, $0.key) < ($0.value.count, $1.key) }.prefix(3)
+        let upcoming = nextOccurrences(of: Set(worstMissed.map(\.key)), now: now, calendar: calendar)
+        missedSchedules = worstMissed.map { MissedEntry(id: $0.key, label: $0.value.label, count: $0.value.count, next: upcoming[$0.key]) }
         worstCategories = Self.topRanking(from: categoryDelayTotals)
         worstSchedules = Self.topRanking(from: scheduleDelayTotals)
         averageDelayMinutes = doneDelays.isEmpty ? nil : Double(doneDelays.reduce(0, +)) / Double(doneDelays.count)

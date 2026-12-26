@@ -202,7 +202,7 @@ struct TodayScheduleWidget: Widget {
             TodayScheduleWidgetView(entry: entry)
         }
         .configurationDisplayName("今日の予定")
-        .description("当日のスケジュール一覧を表示します。")
+        .description("今日の時間の予定を表示します。")
         .supportedFamilies([.systemMedium, .systemLarge])
     }
 }

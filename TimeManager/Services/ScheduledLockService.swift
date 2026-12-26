@@ -416,6 +416,8 @@ final class ScheduledLockService: ObservableObject {
         try activityCenter.startMonitoring(frame.activityName, during: schedule, events: [:])
     }
 
+    func isRegistered(_ frame: ScheduledLockFrame) -> Bool { activityCenter.activities.contains(frame.activityName) }
+
     private func reconcileShields(for frames: [ScheduledLockFrame], at date: Date) {
         for frame in frames { reconcileShield(for: frame, at: date) }
     }

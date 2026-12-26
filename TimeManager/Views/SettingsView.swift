@@ -25,7 +25,7 @@ struct SettingsView: View {
 
     var body: some View {
         List {
-            Section("スケジュール") {
+            Section("時間の予定") {
                 Button {
                     guard let ownerID = service.privateEventOwnerID else { return }
                     savedScheduleApply = SavedScheduleApplyViewModel(service: service, ownerID: ownerID)

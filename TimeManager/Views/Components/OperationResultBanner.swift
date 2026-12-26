@@ -15,8 +15,12 @@ enum OperationBanner {
         let run: () -> Void
     }
 
-    static func success(_ message: String, action: Action? = nil) {
-        NotificationCenter.default.post(name: .timeManagerOperationSucceeded, object: message, userInfo: action.map { [actionKey: $0] })
+    static func success(_ message: String) {
+        NotificationCenter.default.post(name: .timeManagerOperationSucceeded, object: message)
+    }
+
+    static func success(_ message: String, action: Action) {
+        NotificationCenter.default.post(name: .timeManagerOperationSucceeded, object: message, userInfo: [actionKey: action])
     }
 
     /// 画面を閉じた後にサーバーから断られた保存を知らせる。「閉じる」を押すまで残す（詳細設計13-3）

@@ -405,8 +405,10 @@ final class ScreenTimeService: ObservableObject {
         case .keep:
             // 0時の開始の通知が届かなかった日も、前日のロックを残さない。監視は続くため数え直しは起きない
             if todayAllowanceMinutes > 0 { shieldController.clear(frameID: frame.id) }
+            else { shieldController.apply(frame.restrictedSelection, frameID: frame.id) }
         case .keepLocked:
-            return
+            // 許可を外している間に、OSがロックだけを消していることがある。同じ対象の掛け直しは結果を変えない
+            shieldController.apply(frame.restrictedSelection, frameID: frame.id)
         case .lockForToday(let threshold):
             shieldController.clear(frameID: frame.id)
             shieldController.apply(frame.restrictedSelection, frameID: frame.id)
@@ -415,11 +417,18 @@ final class ScreenTimeService: ObservableObject {
                 thresholdMinutes: threshold, consumedMinutes: 0, dateKey: today
             ))
         case .register(let threshold, let consumed):
+            let reached = monitoringStore.reached(frame.id)
             shieldController.clear(frameID: frame.id)
             monitoringStore.clearReached(frame.id)
-            try startMonitoring(frame, registration: AppLockRegistration(
-                thresholdMinutes: threshold, consumedMinutes: consumed, dateKey: today
-            ))
+            do {
+                try startMonitoring(frame, registration: AppLockRegistration(
+                    thresholdMinutes: threshold, consumedMinutes: consumed, dateKey: today
+                ))
+            } catch {
+                // 失敗した登録をやり直すとき、今日使った分を差し引けるように戻す
+                if let reached { monitoringStore.setReached(reached, for: frame.id) }
+                throw error
+            }
         case .lockAllDay:
             monitoringStore.clearReached(frame.id)
             shieldController.apply(frame.restrictedSelection, frameID: frame.id)
@@ -448,7 +457,7 @@ final class ScreenTimeService: ObservableObject {
                 repeats: true
             ), events: events)
         } catch {
-            monitoringStore.clear(frame.id)
+            monitoringStore.clearRegistration(frame.id)
             throw error
         }
     }

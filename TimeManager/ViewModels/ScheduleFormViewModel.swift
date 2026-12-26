@@ -80,6 +80,12 @@ final class ScheduleFormViewModel: ObservableObject {
     private var lastAutoFilledTitle: String?
 
     var isEditMode: Bool { editingSchedule != nil }
+    /// 今の入力。開いたときと比べて、変えたまま閉じようとしているかを調べる
+    var input: Schedule { buildSchedule(pledge: nil) }
+    /// 範囲の選択で、1回だけを選ぶボタンの名前
+    var singleScopeLabel: String {
+        "この回だけ（\(targetDate.formatted(.dateTime.month().day().locale(Locale(identifier: "ja_JP"))))）"
+    }
 
     init(editing schedule: Schedule? = nil, firestoreService: FirestoreService = .shared, targetDate: Date = Date(),
          allowsAppliedPersonalization: Bool = false) {
@@ -179,10 +185,10 @@ final class ScheduleFormViewModel: ObservableObject {
             validationErrors[.category] = "カテゴリを選択してください"
         }
         if title.trimmingCharacters(in: .whitespaces).isEmpty {
-            validationErrors[.title] = "スケジュール名を入力してください"
+            validationErrors[.title] = "予定名を入力してください"
         } else if title.count > 50 {
             // NF-03：スケジュールタイトルは1〜50文字（2026-07-30：上限チェック未実装だった箇所を追加）
-            validationErrors[.title] = "スケジュール名は50文字以内で入力してください"
+            validationErrors[.title] = "予定名は50文字以内で入力してください"
         }
         if Self.hhmm(from: endTime) == Self.hhmm(from: startTime) {
             validationErrors[.endTime] = "開始時刻と終了時刻は別の時刻にしてください"

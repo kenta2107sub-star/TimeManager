@@ -258,6 +258,37 @@ final class ScreenTimeServiceMonitoringTests: XCTestCase {
         XCTAssertEqual(service.settings.todayAllowanceByFrameId.map(\.todayAllowanceMinutes), [120], "引くのは1日だけ")
     }
 
+    func testRestoringAccessReappliesTheLockEvenIfTheMonitoringSurvived() async throws {
+        let frame = AppLockFrame.makeNew(mode: .timeLimitOnly)
+        let store = try makeStore()
+        let service = makeService([frame], store: store)
+        try await refresh(service, schedules: [], records: [])
+        store.setReached(AppLockReached(dateKey: today, usedMinutes: 60), for: frame.id)
+        systemStatus = .denied
+        shield.locked = []
+        try await refresh(service, schedules: [], records: [])
+        systemStatus = .approved
+        try await refresh(service, schedules: [], records: [])
+        XCTAssertTrue(shield.locked.contains(frame.id))
+    }
+
+    func testFailedReregistrationKeepsWhatWasUsedToday() async throws {
+        let frame = AppLockFrame.makeNew(mode: .timeLimitOnly)
+        let store = try makeStore()
+        let service = makeService([frame], store: store)
+        try await refresh(service, schedules: [], records: [])
+        store.setReached(AppLockReached(dateKey: today, usedMinutes: 60), for: frame.id)
+        systemStatus = .denied
+        center.activities = []
+        try await refresh(service, schedules: [], records: [])
+        systemStatus = .approved
+        center.failure = DeviceActivityCenter.MonitoringError.excessiveActivities
+        try await refresh(service, schedules: [], records: [])
+        center.failure = nil
+        try await refresh(service, schedules: [], records: [])
+        XCTAssertTrue(shield.locked.contains(frame.id), "登録に1回失敗しても、使い切った上限は元に戻らない")
+    }
+
     func testMissedPromiseCostsAtLeastTheLargestDelay() async throws {
         var frame = AppLockFrame.makeNew(mode: .timeLimitWithDelay)
         frame.baseBudgetMinutes = 300

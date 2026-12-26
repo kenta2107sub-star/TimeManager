@@ -25,11 +25,23 @@ final class RecordGuidanceTests: XCTestCase {
 
     func testLastMinuteAndFirstMinuteAfterTheEnd() {
         XCTAssertEqual(remaining(59).text, "まもなく終了")
-        XCTAssertNil(remaining(0).text, "終了ちょうどから1分までは、超過と言わない")
-        XCTAssertNil(remaining(-59).text)
+        XCTAssertNil(remaining(0).text)
+        XCTAssertNil(remaining(-29).text)
         XCTAssertEqual(remaining(-60).text, "1分超過")
-        XCTAssertEqual(remaining(-(8 * 60 + 59)).text, "8分超過", "遅れのバッジと同じく切り捨てる")
-        XCTAssertTrue(remaining(-60).isOver)
+    }
+
+    /// 止める直前の超過と、記録後のバッジの分数が食い違わない
+    func testOvertimeMatchesTheDelayRecordedAtTheSameMoment() throws {
+        let day = try XCTUnwrap(Date.mockDateFormatter.date(from: "2026-12-26"))
+        let end = day.addingTimeInterval(10 * 3600)
+        for seconds in [30, 60, 89, 90, 525, 539, 3900] {
+            let stop = end.addingTimeInterval(TimeInterval(seconds))
+            var record = Record(scheduleId: "s", date: "2026-12-26", status: .done)
+            record.actualStartAt = day.addingTimeInterval(9 * 3600)
+            record.actualEndAt = stop
+            let delay = try XCTUnwrap(record.delayMinutes(scheduleStartTime: "09:00", scheduleEndTime: "10:00", mode: .endTimeOnly))
+            XCTAssertEqual(RemainingTime(end: end, now: stop).text, RemainingTime.duration(minutes: delay) + "超過", "\(seconds)秒")
+        }
     }
 
     // MARK: - ウィジェット
@@ -60,6 +72,26 @@ final class RecordGuidanceTests: XCTestCase {
         let entries = [entry("a", "09:00", "11:00"), entry("b", "09:30", "11:00"), entry("c", "10:00", "11:00"),
                        entry("計測中", "10:10", "11:00", .inProgress)]
         XCTAssertEqual(WidgetScheduleEntry.visible(entries, now: try time("10:15"), limit: 3).map(\.scheduleId), ["計測中", "a", "b"])
+    }
+
+    func testEveryRunningEntryIsKept() throws {
+        let entries = [entry("計測1", "06:00", "06:30", .inProgress), entry("a", "09:00", "11:00"), entry("b", "09:30", "11:00"),
+                       entry("計測2", "10:00", "11:00", .inProgress), entry("c", "12:00", "13:00")]
+        XCTAssertEqual(WidgetScheduleEntry.visible(entries, now: try time("10:15"), limit: 3).map(\.scheduleId), ["計測1", "計測2", "a"])
+    }
+
+    func testOldNoticeCannotRestartAFinishedPromise() throws {
+        let now = try time("09:30")
+        XCTAssertFalse(WidgetScheduleEntry.canStart(entry("a", "09:00", "10:00", .done), dateKey: "2026-12-26", now: now))
+        XCTAssertFalse(WidgetScheduleEntry.canStart(entry("a", "09:00", "10:00", .inProgress), dateKey: "2026-12-26", now: now))
+        XCTAssertTrue(WidgetScheduleEntry.canStart(entry("a", "09:00", "10:00"), dateKey: "2026-12-26", now: now))
+    }
+
+    func testNoticeJustBeforeMidnightCanStartTheNextDaysPromise() throws {
+        let next = DateInterval(start: try time("00:05").addingTimeInterval(86400), duration: 1800)
+        XCTAssertTrue(WidgetScheduleEntry.canStart(dateKey: "2026-12-27", interval: next, now: try time("23:55")))
+        XCTAssertFalse(WidgetScheduleEntry.canStart(dateKey: "2026-12-27", interval: next, now: try time("20:00")))
+        XCTAssertFalse(WidgetScheduleEntry.canStart(dateKey: "2026-12-25", interval: nil, now: try time("10:00")))
     }
 
     func testVisibleEntriesWithoutARunningOneKeepTheOldOrder() throws {

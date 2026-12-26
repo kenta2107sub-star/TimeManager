@@ -74,7 +74,7 @@ struct PrivateEventRule: Codable, Hashable {
 }
 
 enum PrivateEventEditScope: Hashable, CaseIterable { case thisOnly, future, all
-    var label: String { switch self { case .thisOnly: return "今回だけ"; case .future: return "以降すべて"; case .all: return "すべて" } }
+    var label: String { switch self { case .thisOnly: return "この回だけ"; case .future: return "この回以降"; case .all: return "過去も含めてすべて" } }
 }
 struct PrivateEventSegment: Codable, Hashable { var from: PrivateEventDay; var template: PrivateEventTemplate; var shiftDays: Int }
 struct PrivateEventException: Codable, Hashable { var originalStart: PrivateEventDay; var change: PrivateEventChange; var deleted: Bool }

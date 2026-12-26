@@ -260,14 +260,10 @@ final class NotificationService: NSObject, ObservableObject, UNUserNotificationC
         case WidgetRecordActions.Notice.startAction:
             guard WidgetRecordActions.start(ownerID: ownerID, scheduleId: scheduleId, dateKey: dateKey, at: now) else { return }
             await WidgetRecordActions.markFollowUpNotificationsRunning(scheduleId: scheduleId, dateKey: dateKey)
-            if #available(iOS 17.0, *) {
-                await LiveActivityRecordUpdater.applyStart(ownerID: ownerID, scheduleId: scheduleId, dateKey: dateKey, at: now)
-            }
+            await LiveActivityRecordUpdater.applyStart(ownerID: ownerID, scheduleId: scheduleId, dateKey: dateKey, at: now)
         case WidgetRecordActions.Notice.stopAction:
             guard await WidgetRecordActions.stop(ownerID: ownerID, scheduleId: scheduleId, dateKey: dateKey, at: now) else { return }
-            if #available(iOS 17.0, *) {
-                await LiveActivityRecordUpdater.applyStop(ownerID: ownerID, scheduleId: scheduleId, dateKey: dateKey, at: now)
-            }
+            await LiveActivityRecordUpdater.applyStop(ownerID: ownerID, scheduleId: scheduleId, dateKey: dateKey, at: now)
         default:
             return
         }

@@ -32,7 +32,7 @@ struct OnboardingView: View {
                 Haptics.impact()
                 showScheduleForm = true
             } label: {
-                Text("スケジュールを登録する")
+                Text("時間の予定を追加する")
             }
             .buttonStyle(PrimaryButtonStyle())
             .padding(.horizontal, DesignTokens.spacingXL)

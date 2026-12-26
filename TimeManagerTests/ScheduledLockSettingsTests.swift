@@ -12,6 +12,26 @@ final class ScheduledLockSettingsTests: XCTestCase {
         return calendar
     }
 
+    func testStatusTextForOvernightAndDatedLocks() throws {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = try XCTUnwrap(TimeZone(identifier: "Asia/Tokyo"))
+        func at(_ day: Int, _ hour: Int) throws -> Date {
+            try XCTUnwrap(calendar.date(from: DateComponents(year: 2026, month: 12, day: day, hour: hour)))
+        }
+        var night = ScheduledLockFrame.makeNew()
+        XCTAssertEqual(night.statusText(at: try at(26, 15), calendar: calendar), "22:00〜翌07:00にロックします")
+        XCTAssertEqual(night.statusText(at: try at(26, 23), calendar: calendar), "07:00までロック中です")
+        night.activeWeekdays = [.mon]
+        XCTAssertNil(night.statusText(at: try at(26, 15), calendar: calendar), "対象の曜日でない日は出さない")
+
+        var dated = ScheduledLockFrame.makeNew()
+        dated.dateRange = ScheduledLockDateRange(start: try at(26, 15), end: try at(27, 9))
+        XCTAssertEqual(dated.statusText(at: try at(26, 10), calendar: calendar), "15:00〜12月27日 09:00にロックします")
+        XCTAssertEqual(dated.statusText(at: try at(26, 16), calendar: calendar), "12月27日 09:00までロック中です")
+        XCTAssertNil(dated.statusText(at: try at(25, 16), calendar: calendar))
+        XCTAssertNil(dated.statusText(at: try at(27, 9), calendar: calendar))
+    }
+
     func testDefaultIsIndependentAndEmpty() {
         let settings = ScheduledLockSettings.default
 

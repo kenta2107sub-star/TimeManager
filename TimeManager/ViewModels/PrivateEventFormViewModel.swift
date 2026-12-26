@@ -38,6 +38,11 @@ final class PrivateEventFormViewModel: ObservableObject {
     }
 
     private var failedOperation: Operation?
+    /// 今の入力。開いたときと比べて、変えたまま閉じようとしているかを調べる
+    var input: [String] {
+        [title, date, endDate, colorHex, memo, "\(frequency)", repeatWeekdays.map(String.init).joined(separator: ","), "\(weekdayCondition)",
+         "\(endsOnDate)", endsOnDate ? repeatUntil : ""]
+    }
     var canRetryOperation: Bool { failedOperation != nil }
     var isSeries: Bool { event.privateRecurrence != nil }
     var isWholeSeriesContext: Bool { openedOccurrence?.isWholeSeriesContext == true }
@@ -222,7 +227,7 @@ final class PrivateEventFormViewModel: ObservableObject {
             return true
         } catch PrivateEventRecurrenceError.invalidScope {
             errorMessage = isWholeSeriesContext ? "この画面ではシリーズ全体を変更できます。入力は残っています。"
-                : "繰返し設定の変更は「以降すべて」または「すべて」を選んでください。入力は残っています。"
+                : "繰返し設定の変更は「この回以降」または「過去も含めてすべて」を選んでください。入力は残っています。"
         } catch PrivateEventRecurrenceError.noOccurrences {
             let message = "この設定では表示される回がありません。開始日・曜日・繰返し終了日を確認してください。"
             if frequency != .once && endsOnDate { validationErrors["repeatUntil"] = message }
@@ -230,11 +235,11 @@ final class PrivateEventFormViewModel: ObservableObject {
         } catch PrivateEventRecurrenceError.dateShiftToWeekend {
             validationErrors["date"] = "「平日のみ」の曜日が土日に当たります。曜日か条件を変更してください"
         } catch PrivateEventRecurrenceError.dateShiftWithIndividualChanges {
-            validationErrors["date"] = "1回だけの変更や削除がある毎月・毎年の予定は、全体の日付を動かせません。「今回だけ」を選んでください"
+            validationErrors["date"] = "1回だけの変更や削除がある毎月・毎年の予定は、全体の日付を動かせません。「この回だけ」を選んでください"
         } catch PrivateEventRecurrenceError.displayLimitExceeded {
             errorMessage = "1週間の表示に必要な繰返しの候補が多すぎます。期間を短くするか、周期や繰返し終了日を変更してください。入力は残っています。"
         } catch FirestoreServiceError.documentNotFound {
-            errorMessage = "このプライベート予定は既に削除されています"
+            errorMessage = "このプライベートの予定は既に削除されています"
         } catch FirestoreServiceError.unauthenticated {
             errorMessage = "サインインしてからもう一度お試しください"
         } catch {

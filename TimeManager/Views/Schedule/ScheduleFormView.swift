@@ -14,6 +14,10 @@ struct ScheduleFormView: View {
 
     @Environment(\.dismiss) private var dismiss
     @State private var showDeleteConfirmation = false
+    @State private var isConfirmingDiscard = false
+    /// 開いたときの入力。変えたまま閉じるときの確認に使う
+    @State private var openedInput: Schedule?
+    private var hasChanges: Bool { openedInput.map { $0 != viewModel.input } ?? false }
 
     init(viewModel: ScheduleFormViewModel, onSaved: @escaping () -> Void) {
         self.viewModel = viewModel
@@ -56,11 +60,13 @@ struct ScheduleFormView: View {
         .overlay(alignment: .bottom) {
             saveButton
         }
-        .navigationTitle(viewModel.isEditMode ? "スケジュール編集" : "スケジュール登録")
+        .navigationTitle(viewModel.isEditMode ? "時間の予定を編集" : "時間の予定を追加")
         .navigationBarTitleDisplayMode(.inline)
+        // 戻るボタンと端からのスワイプは、入力を確認なしで捨ててしまう。閉じる操作は「キャンセル」にまとめる
+        .navigationBarBackButtonHidden(true)
         .toolbar {
             ToolbarItem(placement: .cancellationAction) {
-                Button("キャンセル") { dismiss() }
+                Button("キャンセル") { if hasChanges { isConfirmingDiscard = true } else { dismiss() } }
                     .foregroundStyle(Color.appInkMuted)
                     .disabled(viewModel.isSaving)
             }
@@ -74,17 +80,20 @@ struct ScheduleFormView: View {
                 }
             }
         }
+        .onAppear { if openedInput == nil { openedInput = viewModel.input } }
+        .modifier(DiscardConfirmation(isPresented: $isConfirmingDiscard, hasChanges: hasChanges, isSaving: viewModel.isSaving) { dismiss() })
         .confirmationDialog(
-            "編集の範囲を選択してください",
+            "どの回を変えますか？",
             isPresented: Binding(
                 get: { viewModel.pendingEditScopeSchedule != nil },
                 set: { isPresented in
                     if !isPresented { viewModel.pendingEditScopeSchedule = nil }
                 }
-            )
+            ),
+            titleVisibility: .visible
         ) {
             if viewModel.allowsSingleOccurrenceEdit {
-                Button("この回のみ") {
+                Button(viewModel.singleScopeLabel) {
                     Task {
                         if await viewModel.save(scope: .thisOnly) {
                             onSaved()
@@ -99,14 +108,17 @@ struct ScheduleFormView: View {
                     }
                 }
             }
-            Button("キャンセル", role: .cancel) {}
+            Button("やめる", role: .cancel) {}
+        } message: {
+            Text("「今後すべて」は、今日以降の回が変わります。過去の回と成績は残ります。今日の回が始まっていれば、明日からです。")
         }
         .confirmationDialog(
-            viewModel.editingSchedule?.repeatType == .once ? "この予定を削除しますか？" : "削除の範囲を選択してください",
-            isPresented: $showDeleteConfirmation
+            viewModel.editingSchedule?.repeatType == .once ? "この予定を削除しますか？" : "どの回を削除しますか？",
+            isPresented: $showDeleteConfirmation,
+            titleVisibility: .visible
         ) {
             if viewModel.editingSchedule?.repeatType != .once {
-                Button("この回のみ", role: .destructive) {
+                Button(viewModel.singleScopeLabel, role: .destructive) {
                     Task {
                         if await viewModel.delete(scope: .thisOnly) { onSaved() }
                     }
@@ -117,13 +129,17 @@ struct ScheduleFormView: View {
                     if await viewModel.delete(scope: .all) { onSaved() }
                 }
             }
-            Button("キャンセル", role: .cancel) {}
+            Button("やめる", role: .cancel) {}
+        } message: {
+            if viewModel.editingSchedule?.repeatType != .once {
+                Text("「今後すべて」は、今日以降の回を消します。過去の回と成績は残ります。今日の回が始まっていれば、明日からです。")
+            }
         }
         .onChange(of: viewModel.saveErrorMessage) { message in
             if let message { UIAccessibility.post(notification: .announcement, argument: message) }
         }
         .alert(
-            "このスケジュールは既に削除されています",
+            "この予定は既に削除されています",
             isPresented: $viewModel.showDocumentNotFoundAlert
         ) {
             // FR-04 Step4・ERR-11（2026-07-30追加）：一覧はFirestoreのリスナーで常時同期しているため、
@@ -203,7 +219,7 @@ struct ScheduleFormView: View {
 
             HStack(alignment: .top, spacing: 16) {
                 VStack(alignment: .leading, spacing: 6) {
-                    fieldLabel("タイトル")
+                    fieldLabel("予定名")
                     // 2026-08-04：右隣の「実施時刻」の時刻チップ（システム標準`DatePicker`は下線より
                     // 縦に大きい）と下線の位置が揃わないとの指摘。テキストと見出しの位置は変えずに
                     // 下線だけ下げたいため、`InkUnderlineTextFieldStyle`（テキスト直下に下線が

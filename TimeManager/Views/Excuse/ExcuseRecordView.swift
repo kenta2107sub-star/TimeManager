@@ -10,19 +10,17 @@ struct ExcuseRecordView: View {
         if let target = viewModel.currentTarget {
             ScrollView {
             VStack(alignment: .leading, spacing: DesignTokens.spacingL) {
-                if viewModel.pendingTargets.count > 1 || viewModel.previousTarget != nil {
-                    HStack {
-                        Text(viewModel.pendingTargets.count > 1 ? "あと\(viewModel.pendingTargets.count)件" : "これで最後です")
-                            .foregroundStyle(Color.appDuskText)
-                        Spacer()
-                        if viewModel.previousTarget != nil {
-                            Button("1つ前を選び直す") { viewModel.redoPrevious() }
-                                .foregroundStyle(Color.appLeafText)
-                        }
+                HStack {
+                    Text(viewModel.pendingTargets.count > 1 ? "あと\(viewModel.pendingTargets.count)件" : "これで最後です")
+                        .foregroundStyle(Color.appDuskText)
+                    Spacer()
+                    if viewModel.previousTarget != nil {
+                        Button("1つ前を選び直す") { viewModel.redoPrevious() }
+                            .foregroundStyle(Color.appLeafText)
                     }
-                    .font(.appFont(.subheadline, weight: .bold))
-                    .frame(minHeight: 44)
                 }
+                .font(.appFont(.subheadline, weight: .bold))
+                .frame(minHeight: 44)
                 Text("\(viewModel.scheduleTitle(for: target))（\(viewModel.displayDate(for: target))）ができなかった理由を教えてください")
                     .font(.appFont(.body))
                     .foregroundStyle(Color.appLeafText)

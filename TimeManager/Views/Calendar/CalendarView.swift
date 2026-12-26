@@ -406,7 +406,7 @@ private struct MonthGridView: View {
         let limited = displays.flatMap(\.limited).filter { seenSeries.insert($0.seriesID).inserted }
         return VStack(spacing: 0) {
             HStack(spacing: 0) { ForEach(Array(["月", "火", "水", "木", "金", "土", "日"].enumerated()), id: \.offset) { index, label in
-                Text(label).font(.caption).foregroundStyle(index == 6 ? Color.appSeal : index == 5 ? .appDayText : .appInkMuted).frame(maxWidth: .infinity)
+                Text(label).font(.caption).foregroundStyle(index == 6 ? Color.appDuskText : index == 5 ? .appSaturdayText : .appInkMuted).frame(maxWidth: .infinity)
             } }.padding(.bottom, 8)
             weekRows(weeks, displays: displays)
                 .background {
@@ -489,8 +489,8 @@ private struct MonthGridView: View {
     }
     private func dayColor(_ day: Date) -> Color {
         switch JapaneseHolidayProvider.shared.dayColor(on: day) {
-        case .holiday: return .appSeal
-        case .saturday: return .appDayText
+        case .holiday: return .appDuskText
+        case .saturday: return .appSaturdayText
         case .regular: return calendar.isDate(day, equalTo: displayedDate, toGranularity: .month) ? .appInk : .appInkMuted
         }
     }
@@ -659,7 +659,7 @@ private struct DayListView: View {
         let privateDisplay = service.privateOccurrenceDisplay(from: date, through: date)
         VStack(alignment: .leading, spacing: 16) {
             Text(viewModel.targetDate.formatted(.dateTime.month().day().weekday(.wide).locale(Locale(identifier: "ja_JP")))).font(.title3.bold())
-            if let holiday = JapaneseHolidayProvider.shared.holidayName(on: viewModel.targetDate) { Text(holiday).foregroundStyle(Color.appSeal) }
+            if let holiday = JapaneseHolidayProvider.shared.holidayName(on: viewModel.targetDate) { Text(holiday).foregroundStyle(Color.appDuskText) }
             if privateDisplay.hasUnresolvedHoliday || service.scheduleHolidayStatusUnresolved(on: date) {
                 Text(WeeklyDayCondition.unavailableHolidayMessage)
                     .font(.footnote).foregroundStyle(Color.appInkMuted)

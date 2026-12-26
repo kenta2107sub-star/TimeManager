@@ -46,6 +46,7 @@ final class ExcuseViewModel: ObservableObject {
     func refreshPendingTargets(asOf date: Date = Date()) {
         let targets = firestoreService.unrecordedFollowUpTargets(asOf: date).map { Target(scheduleId: $0.scheduleId, date: $0.date) }
         let redone = pendingTargets.filter { $0.id == redoneTargetID }
+        if (pendingTargets.isEmpty && !targets.isEmpty) || previousOwnerID != firestoreService.privateEventOwnerID { previousTarget = nil }
         setTargets(redone + targets.filter { $0.id != redoneTargetID })
     }
 

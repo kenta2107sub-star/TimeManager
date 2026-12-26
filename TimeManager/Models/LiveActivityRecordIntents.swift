@@ -79,7 +79,6 @@ struct StopLiveActivityRecordIntent: LiveActivityIntent {
 
 /// 表示中のActivityを直接検索し、タップ直後に見た目を即座に更新する（2026-08-11新設）。
 /// Firestoreへの永続化は`WidgetRecordSyncService.reconcilePendingRecords()`が別途行う
-@available(iOS 17.0, *)
 enum LiveActivityRecordUpdater {
     static func applyStart(ownerID: String, scheduleId: String, dateKey: String, at date: Date) async {
         guard let activity = matchingActivity(ownerID: ownerID, scheduleId: scheduleId, dateKey: dateKey) else { return }

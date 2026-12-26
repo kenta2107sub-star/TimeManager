@@ -365,8 +365,12 @@ final class FirestoreService: ObservableObject {
         let calendar = Calendar.current
         var ids = Set<String>()
         let upcoming = (0..<7).compactMap { calendar.date(byAdding: .day, value: $0, to: Date()) }
-            .flatMap { occurrences(overlapping: $0) }.filter { ids.insert($0.id).inserted }
-        WidgetDataBridge.updateOccurrences(upcoming, records: records, ownerID: ownerID)
+            .flatMap { occurrences(overlapping: $0) }
+        // 前の日から計測中の回も、ウィジェットから止められるように渡す
+        let running = RunningRecordOccurrences.resolve(records: records) { schedules(on: $0) }
+        let shown = (running + upcoming).filter { ids.insert($0.id).inserted }
+            .sorted { ($0.interval.start, $0.id) < ($1.interval.start, $1.id) }
+        WidgetDataBridge.updateOccurrences(shown, records: records, ownerID: ownerID)
     }
 
     /// FR-19共通ルール#5：リスナーのエラーはエラー種別・匿名化uidのみを記録する
@@ -1143,7 +1147,7 @@ final class FirestoreService: ObservableObject {
             var updated = record(scheduleId: scheduleId, date: date)
                 ?? Record(scheduleId: scheduleId, date: date, status: .notStarted)
             updated.reason = reason
-            if let reasonNote { updated.reasonNote = reasonNote }
+            updated.reasonNote = reasonNote
             if let index = records.firstIndex(where: { $0.id == id }) {
                 records[index] = updated
             } else {
@@ -1157,7 +1161,8 @@ final class FirestoreService: ObservableObject {
             try await writeRecordedActivity(scheduleId: scheduleId, date: date, ownerID: uid) { exists in
                 var data: [String: Any] = ["reason": reason.rawValue]
                 if exists == false { data["status"] = RecordStatus.notStarted.rawValue }
-                if let reasonNote { data["reasonNote"] = reasonNote }
+                // 「その他」から選び直したとき、前の文を残さない
+                data["reasonNote"] = reasonNote ?? FieldValue.delete()
                 return data
             }
         }

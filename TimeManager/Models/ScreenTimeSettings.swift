@@ -147,9 +147,11 @@ struct AppLockMonitoringStore {
         if failed { defaults?.set(true, forKey: failedKey(id)) } else { defaults?.removeObject(forKey: failedKey(id)) }
     }
 
+    func clearRegistration(_ id: UUID) { defaults?.removeObject(forKey: registeredKey(id)) }
+
     func clear(_ id: UUID) {
         setFailed(false, for: id)
-        defaults?.removeObject(forKey: registeredKey(id))
+        clearRegistration(id)
         clearReached(id)
     }
 }

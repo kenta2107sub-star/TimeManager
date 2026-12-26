@@ -11,6 +11,10 @@ struct PrivateEventFormSheet: View {
         _viewModel = StateObject(wrappedValue: PrivateEventFormViewModel(event: event, occurrence: occurrence, initialDate: initialDate, service: service))
     }
 
+    @State private var isConfirmingDiscard = false
+    @State private var openedInput: [String]?
+    private var hasChanges: Bool { openedInput.map { $0 != viewModel.input } ?? false }
+
     var body: some View {
         NavigationStack {
             Form {
@@ -133,7 +137,7 @@ struct PrivateEventFormSheet: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("キャンセル") { dismiss() }.disabled(viewModel.isSaving)
+                    Button("キャンセル") { if hasChanges { isConfirmingDiscard = true } else { dismiss() } }.disabled(viewModel.isSaving)
                 }
                 ToolbarItem(placement: .confirmationAction) {
                     if viewModel.isSaving { ProgressView("保存中") }
@@ -158,7 +162,7 @@ struct PrivateEventFormSheet: View {
                     Button("シリーズ全体を削除", role: .destructive) { Task { if await viewModel.delete() { dismiss() } } }
                 } else if viewModel.isSeries {
                     ForEach(PrivateEventEditScope.allCases, id: \.self) { scope in
-                        Button(scope == .all ? "すべて（シリーズ全体）" : scope.label, role: .destructive) { Task { if await viewModel.delete(scope: scope) { dismiss() } } }
+                        Button(scope.label, role: .destructive) { Task { if await viewModel.delete(scope: scope) { dismiss() } } }
                     }
                 } else {
                     Button("この予定全体を削除", role: .destructive) { Task { if await viewModel.delete() { dismiss() } } }
@@ -172,7 +176,8 @@ struct PrivateEventFormSheet: View {
                 Button("OK") { viewModel.clearError() }
             } message: { Text(viewModel.errorMessage ?? "") }
         }
-        .interactiveDismissDisabled(viewModel.isSaving)
+        .onAppear { if openedInput == nil { openedInput = viewModel.input } }
+        .modifier(DiscardConfirmation(isPresented: $isConfirmingDiscard, hasChanges: hasChanges, isSaving: viewModel.isSaving) { dismiss() })
         .tint(Color.appLeafText)
     }
 

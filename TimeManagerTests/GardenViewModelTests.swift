@@ -216,6 +216,34 @@ final class GardenViewModelTests: XCTestCase {
             XCTAssertNil(service.record(scheduleId: row.id, date: nextDay.dateKey))
         }
         XCTAssertTrue(viewModel.pendingTargets.isEmpty)
+
+        // 押し間違いは、直前の1件だけ選び直せる（詳細設計14-4）
+        XCTAssertEqual(viewModel.previousTarget?.scheduleId, second.id)
+        viewModel.redoPrevious()
+        XCTAssertEqual(viewModel.pendingTargets.map(\.scheduleId), [second.id])
+        XCTAssertNil(viewModel.previousTarget)
+        let saved = expectation(description: "Reason replaced")
+        let observation = viewModel.$isSaving.dropFirst().first(where: { !$0 }).sink { _ in saved.fulfill() }
+        defer { observation.cancel() }
+        viewModel.choose(.busy)
+        await fulfillment(of: [saved], timeout: 1)
+        XCTAssertEqual(service.record(scheduleId: second.id, date: day.dateKey)?.reason, .busy)
+        XCTAssertTrue(viewModel.pendingTargets.isEmpty)
+
+        // 新しい対象がなければ、画面を閉じた後の知らせからも選び直せる
+        viewModel.refreshPendingTargets(asOf: time(nextDay, hour: 13, minute: 0))
+        XCTAssertNotNil(viewModel.previousTarget)
+        try await service.setExcuse(scheduleId: first.id, date: day.dateKey, reason: .other, reasonNote: "電車が止まった")
+        try await service.setExcuse(scheduleId: first.id, date: day.dateKey, reason: .forgot, reasonNote: nil)
+        XCTAssertNil(service.record(scheduleId: first.id, date: day.dateKey)?.reasonNote, "選び直したら、前の文を残さない")
+    }
+
+    func testChoosingOtherWaitsForTheText() {
+        let viewModel = ExcuseViewModel(firestoreService: FirestoreService(schedules: [], categories: [], records: []), targets: [("a", "2026-12-25")])
+        viewModel.choose(.other)
+        XCTAssertFalse(viewModel.isSaving)
+        XCTAssertEqual(viewModel.selectedReason, .other)
+        XCTAssertEqual(viewModel.pendingTargets.count, 1)
     }
 
     // MARK: - FR-10 実施率集計（rateDefinition: .completion がデフォルト）
@@ -425,6 +453,8 @@ final class GardenViewModelTests: XCTestCase {
         forceRecalculate(viewModel)
 
         XCTAssertEqual(viewModel.missedCount, 2)
+        XCTAssertEqual(viewModel.missedSchedules.reduce(0) { $0 + $1.count }, 2, "予定ごとの回数は、合計と一致する")
+        XCTAssertGreaterThanOrEqual(viewModel.countedOccurrences, 2)
     }
 
     func test_missedCount_isNilWhenNoProtectedScheduleInPeriod() {

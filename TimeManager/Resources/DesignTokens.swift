@@ -104,6 +104,8 @@ extension Color {
     /// 昼空（10〜16時）
     static let appDay = Color(light: "#3E8FC4", dark: "#6FB6E8")
     static let appDayText = Color(light: "#1D6FA3", dark: "#6FB6E8")
+    /// 月の表示の土曜。選択中・今日の薄い緑の上でも読める濃さにする（5.1:1）
+    static let appSaturdayText = Color(light: "#17608E", dark: "#6FB6E8")
     /// 夕暮れ（16〜19時）
     static let appDusk = Color(light: "#D06A4A", dark: "#EE8A70")
     static let appDuskText = Color(light: "#A6402F", dark: "#EE8A70")

@@ -174,6 +174,7 @@ final class HomeViewModel: ObservableObject {
               RecordOperationPolicy.allows(operation, occurrence: occurrence, record: record(for: occurrence),
                                           isDisplayingToday: isDisplayingToday, isMemoryOnly: firestoreService.isMemoryOnly) else { return }
         let timestamp = now()
+        let previous = record(for: occurrence)
         BackgroundTaskRunner.run(name: "Home.record") { [weak self, firestoreService] in
             let schedule = occurrence.schedule
             let key = occurrence.startDateKey
@@ -197,8 +198,19 @@ final class HomeViewModel: ObservableObject {
                     }
                 }
             )
-            if accepted, operation == .inProgress { self?.selectStartedRecord(occurrence.id) }
+            guard accepted else { return }
+            if operation == .inProgress { self?.selectStartedRecord(occurrence.id) }
+            else if let message = Self.resultMessage(operation, occurrence: occurrence, previous: previous, at: timestamp) { OperationBanner.success(message) }
         }
+    }
+    /// ストップ・取消の後の知らせ。遅れはバッジと同じ計算にする
+    static func resultMessage(_ operation: RecordStatus, occurrence: ScheduleOccurrence, previous: Record?, at timestamp: Date) -> String? {
+        guard operation == .done else { return operation == .notStarted ? "計測を取り消しました" : nil }
+        var record = Record(scheduleId: occurrence.schedule.id, date: occurrence.startDateKey, status: .done)
+        record.actualStartAt = previous?.actualStartAt
+        record.actualEndAt = timestamp
+        guard let delay = record.delayMinutes(scheduleStartTime: occurrence.schedule.startTime, scheduleEndTime: occurrence.schedule.endTime) else { return nil }
+        return delay > 0 ? "\(delay)分の遅れで終わりました" : "遅れなしで終わりました"
     }
     private func occurrence(for schedule: Schedule) -> ScheduleOccurrence? {
         ScheduleOccurrence(schedule: schedule, startDate: homeDate)

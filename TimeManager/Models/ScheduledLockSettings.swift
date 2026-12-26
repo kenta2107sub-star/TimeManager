@@ -73,9 +73,10 @@ extension ScheduledLockFrame {
         if let dateRange {
             guard dateRange.hasValidDuration, now < dateRange.end else { return nil }
             func text(_ date: Date) -> String {
-                let time = date.formatted(.dateTime.hour(.twoDigits(amPM: .omitted)).minute(.twoDigits))
-                return calendar.isDate(date, inSameDayAs: now) ? time
-                    : date.formatted(.dateTime.month().day().locale(Locale(identifier: "ja_JP"))) + " " + time
+                // 端末が12時間表示でも午前と午後を取り違えないよう、24時間で書く
+                let parts = calendar.dateComponents([.month, .day, .hour, .minute], from: date)
+                let time = String(format: "%02d:%02d", parts.hour ?? 0, parts.minute ?? 0)
+                return calendar.isDate(date, inSameDayAs: now) ? time : "\(parts.month ?? 0)月\(parts.day ?? 0)日 \(time)"
             }
             if dateRange.contains(now) { return "\(text(dateRange.end))までロック中です" }
             return calendar.isDate(dateRange.start, inSameDayAs: now) ? "\(text(dateRange.start))〜\(text(dateRange.end))にロックします" : nil
