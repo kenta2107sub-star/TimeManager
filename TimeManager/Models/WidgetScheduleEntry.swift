@@ -39,6 +39,17 @@ struct WidgetScheduleEntry: Codable {
         dateKey == now.dateKey || interval.map { $0.start <= now && now < $0.end } == true
     }
 
+    /// 表示できる件数に絞る。終了した予定を読み飛ばし、まだ終わっていない最初の予定から出す。
+    /// 計測中の回は、終了時刻を過ぎても必ず残す。消えると、ウィジェットから止められない（詳細設計14-1）
+    static func visible(_ entries: [WidgetScheduleEntry], now: Date, limit: Int) -> [WidgetScheduleEntry] {
+        guard entries.count > limit else { return entries }
+        let start = entries.firstIndex { $0.interval.map { now < $0.end } ?? true } ?? max(0, entries.count - limit)
+        let window = entries[start...].prefix(limit)
+        let hiddenRunning = entries.indices.filter { entries[$0].recordStatus == .inProgress && !window.indices.contains($0) }
+        guard !hiddenRunning.isEmpty else { return Array(window) }
+        return Array((hiddenRunning.map { entries[$0] } + window).prefix(limit))
+    }
+
     /// ウィジェットの表示を切り替える時刻：いま、7日分の0時、今日の予定が終わる時刻
     static func timelineDates(for entries: [WidgetScheduleEntry], now: Date, calendar: Calendar = .current) -> [Date] {
         let today = calendar.startOfDay(for: now)

@@ -77,24 +77,8 @@ struct TodayScheduleWidgetView: View {
         family == .systemMedium ? 3 : WidgetSharedStorage.maxVisibleEntries
     }
 
-    /// 表示件数が上限以内ならそのまま全件表示する。上限を超える場合は、終了時刻を過ぎた予定を
-    /// 読み飛ばし、**まだ終了していない最初の予定を先頭**にして上から順に表示する
-    /// （2026-07-24変更：「現在時刻に最も近い予定を中央に」という前の方式から変更。
-    /// すべて終了済みの場合は末尾の分を表示する）
     private var visibleSchedules: [WidgetScheduleEntry] {
-        guard entry.schedules.count > maxVisible else { return entry.schedules }
-        let start = Self.startIndex(in: entry.schedules, now: entry.date, maxVisible: maxVisible)
-        return Array(entry.schedules[start...].prefix(maxVisible))
-    }
-
-    /// 終了時刻（`endTime`）を過ぎていない最初の予定のインデックスを返す。
-    /// すべて終了済みの場合は末尾`maxVisible`件の先頭インデックスを返す
-    private static func startIndex(in schedules: [WidgetScheduleEntry], now: Date, maxVisible: Int) -> Int {
-        let firstNotEndedIndex = schedules.firstIndex { schedule in
-            guard let interval = schedule.interval else { return true }
-            return now < interval.end
-        }
-        return firstNotEndedIndex ?? max(0, schedules.count - maxVisible)
+        WidgetScheduleEntry.visible(entry.schedules, now: entry.date, limit: maxVisible)
     }
 
     private var currentPhase: DayPhase {
@@ -183,7 +167,7 @@ private struct WidgetScheduleRow: View {
         switch schedule.recordStatus {
         case .notStarted:
             Button(intent: StartWidgetRecordIntent(scheduleId: schedule.scheduleId, dateKey: schedule.dateKey, ownerID: schedule.ownerID)) {
-                Text("スタート")
+                Text("開始")
                     .font(.appFont(.caption, weight: .bold))
             }
             .tint(Color.appLeaf)

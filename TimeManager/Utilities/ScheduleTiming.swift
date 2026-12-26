@@ -13,6 +13,13 @@ enum ScheduleTiming {
         return hour < 24 && minute < 60 ? hour * 60 + minute : nil
     }
 
+    /// 開始を動かしたときに、予定の長さを保つ終了時刻。日をまたぐ予定も同じ長さにする
+    static func end(afterMovingStartFrom oldStart: String, end: String, to newStart: String) -> String? {
+        guard let old = minutes(oldStart), let end = minutes(end), let new = minutes(newStart), old != end else { return nil }
+        let value = (new + (end - old + 1440) % 1440) % 1440
+        return String(format: "%02d:%02d", value / 60, value % 60)
+    }
+
     static func currentMinute(on displayDate: Date, at now: Date, calendar: Calendar = .current) -> Int? {
         guard calendar.isDate(displayDate, inSameDayAs: now) else { return nil }
         let clock = calendar.dateComponents([.hour, .minute], from: now)

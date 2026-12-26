@@ -79,11 +79,12 @@ struct StartStopButton: View {
     private var delayBadge: some View {
         Text(delayText ?? "完了")
             .font(.appFont(.caption2, weight: .bold))
-            .foregroundStyle(isDelayed ? Color.appDuskText : Color.appTeal)
+            .foregroundStyle(isDelayed ? Color.appDuskText : Color.appLeafText)
             .multilineTextAlignment(.center)
             .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 2).fixedSize(horizontal: false, vertical: true)
             .frame(width: 64).frame(minHeight: 44)
-            .background(Capsule().fill((isDelayed ? Color.appDuskText : Color.appTeal).opacity(0.15)))
+            // 透ける地にすると、カテゴリの色によって文字が読めなくなる
+            .background(Capsule().fill(Color.appCard))
             .accessibilityLabel(delayText ?? "完了")
     }
 

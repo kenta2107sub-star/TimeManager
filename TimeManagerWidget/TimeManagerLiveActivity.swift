@@ -195,7 +195,7 @@ private struct LockScreenView: View {
         switch state.recordStatus {
         case .notStarted:
             Button(intent: StartLiveActivityRecordIntent(scheduleId: attributes.scheduleId, dateKey: attributes.dateKey, ownerID: attributes.ownerID)) {
-                Text("スタート")
+                Text("開始")
                     .font(.appFont(.footnote, weight: .bold))
             }
             .tint(Color.appLeaf)
@@ -223,7 +223,7 @@ private struct DynamicIslandRecordSection: View {
         switch state.recordStatus {
         case .notStarted:
             Button(intent: StartLiveActivityRecordIntent(scheduleId: attributes.scheduleId, dateKey: attributes.dateKey, ownerID: attributes.ownerID)) {
-                Text("スタート")
+                Text("開始")
                     .font(.appFont(.caption, weight: .bold))
             }
             .tint(Color.appLeaf)

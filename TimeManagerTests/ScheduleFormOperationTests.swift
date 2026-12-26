@@ -23,6 +23,26 @@ final class ScheduleFormOperationTests: XCTestCase {
         try XCTUnwrap(Calendar.current.date(byAdding: .day, value: offset, to: Date()))
     }
 
+    /// 編集では長さを保つ。新規登録は従来どおり30分後にする（詳細設計14-1）
+    func testMovingTheStartKeepsTheLengthOnlyWhenEditing() {
+        let schedule = Schedule(id: "gym", title: "ジム", startTime: "19:00", endTime: "20:00", repeatType: .weekly, repeatDays: [.tue],
+                                categoryId: "exercise", isProtectedTime: true, preNotifyMinutesList: [], followUpMinutesList: [])
+        let store = FirestoreService(schedules: [schedule], categories: [], records: [])
+        let edit = ScheduleFormViewModel(editing: schedule, firestoreService: store)
+        edit.startTime = ScheduleFormViewModel.date(fromHHmm: "19:30")
+        edit.startTimeDidChange()
+        XCTAssertEqual(ScheduleFormViewModel.hhmm(from: edit.endTime), "20:30")
+        edit.endTime = ScheduleFormViewModel.date(fromHHmm: "21:00")
+        edit.startTime = ScheduleFormViewModel.date(fromHHmm: "20:00")
+        edit.startTimeDidChange()
+        XCTAssertEqual(ScheduleFormViewModel.hhmm(from: edit.endTime), "21:30", "終了を直した後は、その長さを保つ")
+
+        let new = ScheduleFormViewModel(firestoreService: store)
+        new.startTime = ScheduleFormViewModel.date(fromHHmm: "19:30")
+        new.startTimeDidChange()
+        XCTAssertEqual(ScheduleFormViewModel.hhmm(from: new.endTime), "20:00")
+    }
+
     func testFutureEditFromAnIndividuallyMovedDayChangesOnlyTheEditedField() async throws {
         let schedule = try dailySchedule()
         let moved = try day(3)

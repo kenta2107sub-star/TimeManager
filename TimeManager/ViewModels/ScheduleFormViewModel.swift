@@ -64,6 +64,8 @@ final class ScheduleFormViewModel: ObservableObject {
     let excludedWeekdays: Set<Weekday>
     /// 「毎日」の予定で、戻すと選んだ曜日
     @Published private(set) var restoredDailyWeekdays: Set<Weekday> = []
+    /// 長さを保つために覚えておく、直前の開始時刻
+    private var previousStart: String?
     private lazy var newScheduleID = "sch_\(UUID().uuidString.prefix(8))"
 
     private enum Operation {
@@ -93,6 +95,7 @@ final class ScheduleFormViewModel: ObservableObject {
             title = schedule.title
             startTime = Self.date(fromHHmm: schedule.startTime)
             endTime = Self.date(fromHHmm: schedule.endTime)
+            previousStart = schedule.startTime
             repeatsEnabled = schedule.repeatType != .once
             repeatType = schedule.repeatType == .once ? .daily : schedule.repeatType
             let condition = schedule.repeatType == .weekly ? (schedule.weekdayCondition ?? .includeHolidays) : .includeHolidays
@@ -130,11 +133,18 @@ final class ScheduleFormViewModel: ObservableObject {
         }
     }
 
-    /// 開始時刻の変更に合わせて、終了時刻を「開始時刻の30分後」に自動更新する（2026-07-24追加）。
-    /// Viewの`.onChange(of:)`から呼ぶ想定。初期表示時の値設定（`init`での読み込み）ではViewの
-    /// `onChange`が発火しないため、既存スケジュールの元の終了時刻を上書きしてしまう心配はない
+    /// 開始時刻の変更に合わせて、終了時刻を動かす。Viewの`.onChange(of:)`から呼ぶ。
+    /// 登録済みの予定は長さを保ち、新規登録は「開始時刻の30分後」にする（2026-07-24追加。
+    /// 2026-12-26：以前は編集でも30分後にしていたため、60分の予定が30分になっていた）
     func startTimeDidChange() {
-        endTime = Calendar.current.date(byAdding: .minute, value: 30, to: startTime) ?? endTime
+        let newStart = Self.hhmm(from: startTime)
+        defer { previousStart = newStart }
+        if isEditMode, let previousStart,
+           let end = ScheduleTiming.end(afterMovingStartFrom: previousStart, end: Self.hhmm(from: endTime), to: newStart) {
+            endTime = Self.date(fromHHmm: end)
+        } else if !isEditMode {
+            endTime = Calendar.current.date(byAdding: .minute, value: 30, to: startTime) ?? endTime
+        }
     }
 
     func setWeekdayCondition(_ value: WeeklyDayCondition) {

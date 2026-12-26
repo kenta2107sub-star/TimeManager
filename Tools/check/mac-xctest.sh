@@ -1,12 +1,13 @@
 #!/bin/bash
 # 計算だけのテストを、シミュレータを使わずに Mac の XCTest で動かす（1組1分ほど）。
 #
-# 使い方: /bin/bash Tools/check/mac-xctest.sh all      3組を並列で動かす
-#         /bin/bash Tools/check/mac-xctest.sh <offline|history|applock> ...
+# 使い方: /bin/bash Tools/check/mac-xctest.sh all      全部の組を並列で動かす
+#         /bin/bash Tools/check/mac-xctest.sh <offline|history|applock|guidance> ...
 #
 #   offline  圏外の保存、ウィジェットの記録、起動・復帰の順序
 #   history  「今後すべて」の履歴、私用の日付の移動
 #   applock  アプリロックの監視の判断（サービスを通すテストは含まない）
+#   guidance 残り時間、ウィジェットに出す回、予定の長さ
 #
 # 製品コードとテストの写しを DerivedData/checks/mac に作って動かす。元のファイルは変えない。
 # 写しでだけ変えること: Claude のサンドボックスで失敗する .atomic を外す、一時フォルダと Bundle.main を差し替える。
@@ -23,7 +24,7 @@ COMMON=(Models/Schedule Models/Record Models/Weekday Models/WeeklyDayCondition M
         Models/PrivateEventRecurrence Models/ScheduleHistory Services/JapaneseHolidayProvider
         Utilities/ScheduleTiming Extensions/Date+TimeManager)
 
-if [ "${1:-all}" = all ]; then set -- offline history applock; fi
+if [ "${1:-all}" = all ]; then set -- offline history applock guidance; fi
 if [ $# -gt 1 ]; then
   pids=(); rc=0
   for n in "$@"; do /bin/bash "$0" "$n" & pids+=($!); done
@@ -46,6 +47,9 @@ case "$NAME" in
   applock)
     TESTS=(AppLockMonitoringTests)
     SOURCES=(Models/AppLockMonitoring) ;;
+  guidance)
+    TESTS=(RecordGuidanceTests)
+    SOURCES=("${COMMON[@]}" Models/WidgetScheduleEntry Utilities/RemainingTime) ;;
   *) echo "組の名前が違います: $NAME"; exit 2 ;;
 esac
 
