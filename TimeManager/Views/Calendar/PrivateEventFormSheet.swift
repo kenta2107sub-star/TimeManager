@@ -76,7 +76,7 @@ struct PrivateEventFormSheet: View {
                             Text(notice).font(.footnote).foregroundStyle(.secondary)
                         }
                         if let error = viewModel.businessDaysError {
-                            Text(error).font(.caption).foregroundStyle(Color.appSeal)
+                            Text(error).font(.caption).foregroundStyle(Color.appDuskText)
                         }
                     }
                     if viewModel.businessDaysError == nil { fieldError("repeat") }
@@ -183,7 +183,7 @@ struct PrivateEventFormSheet: View {
 
     @ViewBuilder private func fieldError(_ key: String) -> some View {
         if let error = viewModel.validationErrors[key] {
-            Text(error).font(.caption).foregroundStyle(Color.appSeal)
+            Text(error).font(.caption).foregroundStyle(Color.appDuskText)
         }
     }
 }

@@ -284,7 +284,7 @@ struct CalendarView: View {
         HStack(alignment: .bottom, spacing: 14) {
             Spacer()
 
-            monthChevronButton(systemName: "chevron.left") { changeMonth(by: -1) }
+            monthChevronButton(systemName: "chevron.left", label: "前の月") { changeMonth(by: -1) }
 
             VStack(spacing: 2) {
                 Text(Self.yearFormatter.string(from: date))
@@ -302,7 +302,7 @@ struct CalendarView: View {
             }
             .frame(minWidth: 100)
 
-            monthChevronButton(systemName: "chevron.right") { changeMonth(by: 1) }
+            monthChevronButton(systemName: "chevron.right", label: "次の月") { changeMonth(by: 1) }
 
             Spacer()
         }
@@ -310,13 +310,15 @@ struct CalendarView: View {
         .padding(.top, 16)
     }
 
-    private func monthChevronButton(systemName: String, action: @escaping () -> Void) -> some View {
+    private func monthChevronButton(systemName: String, label: String, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Image(systemName: systemName)
                 .font(.system(size: 17, weight: .semibold))
+                .frame(width: 44, height: 44)
+                .contentShape(Rectangle())
         }
         .foregroundStyle(Color.appInkMuted)
-        .padding(.bottom, 6)
+        .accessibilityLabel(label)
     }
 
     /// 月切替時、日記のページがめくれるように一度edge-onまで回転させてから月を切り替え、
@@ -378,6 +380,9 @@ private struct MonthGridView: View {
     let onHold: (Date) -> Void
     let onSeriesEdit: (PrivateEventOccurrence) -> Void
     @Environment(\.scheduleInteractionsSuppressed) private var interactionsSuppressed
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    /// 文字を大きくする設定では、日付と件数だけを大きく出す（マスの高さは変えない）
+    private var showsCountsOnly: Bool { dynamicTypeSize >= .xxLarge }
     @Environment(\.layoutDirection) private var layoutDirection
     private var calendar: Calendar { var value = Calendar.current; value.firstWeekday = 2; return value }
     private var weeks: [[Date]] {
@@ -434,29 +439,39 @@ private struct MonthGridView: View {
                     ZStack(alignment: .topLeading) {
                         HStack(spacing: 0) { ForEach(Array(days.enumerated()), id: \.offset) { index, day in
                             let selected = calendar.isDate(day, inSameDayAs: displayedDate)
-                            let count = bands.filter { $0.lane >= PrivateEventWeekLayout.visibleLaneCount && $0.startColumn <= index && index <= $0.endColumn }.count
+                            let isToday = calendar.isDateInToday(day)
+                            let covering = bands.filter { $0.startColumn <= index && index <= $0.endColumn }
+                            let count = covering.filter { $0.lane >= PrivateEventWeekLayout.visibleLaneCount }.count
+                            let holiday = JapaneseHolidayProvider.shared.holidayName(on: day)
                             Button { viewModel.selectDate(day) } label: {
                                 VStack(spacing: 2) {
-                                    Text("\(calendar.component(.day, from: day))").font(.system(size: isNarrow ? 13 : 14, weight: .bold)).frame(height: 16)
-                                    if let holiday = JapaneseHolidayProvider.shared.holidayName(on: day) { Text(holiday).font(.system(size: 9)).lineLimit(2).minimumScaleFactor(0.8).fixedSize(horizontal: false, vertical: true) }
-                                    Spacer(minLength: 0)
-                                    if count > 0 { Text("＋\(count)件").font(.system(size: 10)).foregroundStyle(Color.appInkMuted).frame(height: 12) }
+                                    dayNumber(day, isToday: isToday, isNarrow: isNarrow)
+                                    if showsCountsOnly {
+                                        if !covering.isEmpty { Text("\(covering.count)件").font(.system(size: 17)).foregroundStyle(Color.appInkMuted).padding(.top, 4) }
+                                        Spacer(minLength: 0)
+                                    } else {
+                                        if let holiday { Text(JapaneseHolidayProvider.shortName(holiday)).font(.system(size: 11)).lineLimit(1).minimumScaleFactor(0.9) }
+                                        Spacer(minLength: 0)
+                                        if count > 0 { Text("＋\(count)件").font(.system(size: 11)).foregroundStyle(Color.appInkMuted).frame(height: 13) }
+                                    }
                                 }
                                 .foregroundStyle(dayColor(day))
                                 .padding(.top, 1).padding(.bottom, selected ? 0 : 1)
                                 .frame(width: width, height: 100, alignment: .top)
-                                .background(selected || calendar.isDateInToday(day) ? Color.appLeafFaint : calendar.isDate(day, equalTo: displayedDate, toGranularity: .month) ? .clear : .appPaper)
+                                .background(selected || isToday ? Color.appLeafFaint : calendar.isDate(day, equalTo: displayedDate, toGranularity: .month) ? .clear : .appPaper)
                                 .contentShape(Rectangle())
                                 .overlay(alignment: .trailing) { Rectangle().fill(Color.appInkFaint).frame(width: 1) }
                                 .overlay { if selected { Rectangle().strokeBorder(Color.appLeaf, lineWidth: 2) } }
                             }.buttonStyle(.plain)
                             .disabled(interactionsSuppressed)
-                            .accessibilityAction(named: Text("この日に私用予定を追加")) {
+                            .accessibilityLabel(accessibilityLabel(for: day, isToday: isToday, holiday: holiday, count: covering.count))
+                            .accessibilityAddTraits(selected ? .isSelected : [])
+                            .accessibilityAction(named: Text("この日にプライベートの予定を追加")) {
                                 onHold(day)
                             }
                         } }
-                        ForEach(bands.filter { $0.lane < PrivateEventWeekLayout.visibleLaneCount }) { band in
-                            Text(band.event.title).font(.system(size: isNarrow ? 10 : 11, weight: .semibold)).lineLimit(1)
+                        ForEach(showsCountsOnly ? [] : bands.filter { $0.lane < PrivateEventWeekLayout.visibleLaneCount }) { band in
+                            Text(band.event.title).font(.system(size: 11, weight: .semibold)).lineLimit(1)
                                 .padding(.horizontal, 4).frame(width: width * CGFloat(band.endColumn - band.startColumn + 1) - 2, height: 14, alignment: .leading)
                                 .foregroundStyle(Color.readableTextColor(onHex: band.event.effectiveColorHex))
                                 .background(Color(hex: band.event.effectiveColorHex), in: RoundedRectangle(cornerRadius: 4))
@@ -476,8 +491,26 @@ private struct MonthGridView: View {
         switch JapaneseHolidayProvider.shared.dayColor(on: day) {
         case .holiday: return .appSeal
         case .saturday: return .appDayText
-        case .regular: return calendar.isDate(day, equalTo: displayedDate, toGranularity: .month) ? .appInk : .appInkFaint
+        case .regular: return calendar.isDate(day, equalTo: displayedDate, toGranularity: .month) ? .appInk : .appInkMuted
         }
+    }
+
+    /// 今日は、薄い緑の地だけでは選択中と見分けにくいため、丸印を付ける
+    private func dayNumber(_ day: Date, isToday: Bool, isNarrow: Bool) -> some View {
+        Text("\(calendar.component(.day, from: day))")
+            .font(.system(size: showsCountsOnly ? 20 : isNarrow ? 13 : 14, weight: .bold))
+            .foregroundStyle(isToday ? Color.appPaper : dayColor(day))
+            .padding(.horizontal, 5)
+            .frame(minWidth: 20, minHeight: showsCountsOnly ? 26 : 18)
+            .background { if isToday { Capsule().fill(Color.appLeafText) } }
+    }
+
+    private func accessibilityLabel(for day: Date, isToday: Bool, holiday: String?, count: Int) -> String {
+        var parts = [day.formatted(.dateTime.month().day().weekday(.wide).locale(Locale(identifier: "ja_JP")))]
+        if isToday { parts.append("今日") }
+        if let holiday { parts.append(holiday) }
+        if count > 0 { parts.append("プライベートの予定\(count)件") }
+        return parts.joined(separator: "、")
     }
 }
 

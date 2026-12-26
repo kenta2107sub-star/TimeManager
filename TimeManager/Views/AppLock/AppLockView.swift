@@ -94,7 +94,7 @@ struct AppLockView: View {
             .foregroundStyle(Color.white)
             .frame(maxWidth: .infinity)
             .padding(.vertical, 14)
-            .background(Capsule().fill(Color.appLeaf))
+            .background(Capsule().fill(Color.appButton))
             .padding(.horizontal, 40)
             Spacer()
         }
@@ -107,7 +107,7 @@ struct AppLockView: View {
             Spacer()
             Text("権限が許可されていないため、この機能は利用できません。設定アプリの「TimeManager」からスクリーンタイムのアクセスを許可してください")
                 .font(.appFont(.footnote, weight: .regular))
-                .foregroundStyle(Color.appDestructive)
+                .foregroundStyle(Color.appDuskText)
                 .multilineTextAlignment(.center)
                 .padding(.horizontal, 24)
 
@@ -118,7 +118,7 @@ struct AppLockView: View {
             .foregroundStyle(Color.white)
             .padding(.horizontal, 32)
             .padding(.vertical, 12)
-            .background(Capsule().fill(Color.appLeaf))
+            .background(Capsule().fill(Color.appButton))
 
             Spacer()
         }
@@ -520,6 +520,9 @@ private struct AppLockFrameInfoCard: View {
             .frame(maxWidth: .infinity, alignment: .topLeading)
             .contentShape(Rectangle())
             .onTapGesture { onTap() }
+            .accessibilityElement(children: .combine)
+            .accessibilityAddTraits(.isButton)
+            .accessibilityHint("枠を編集します")
 
             // 2026-08-13改訂：対象曜日・前日の遅れを、ゲージ（拡張側`RemainingGaugeListView`が
             // 左寄せで描画する120x120のリング）の右側にまとめて縦に並べる。対象曜日が上・
@@ -585,7 +588,7 @@ private struct AppLockFrameInfoCard: View {
                             if isActive {
                                 Circle().fill(
                                     LinearGradient(
-                                        colors: [.appLeaf, .appLeafDeep],
+                                        colors: [.appButton, .appButtonDeep],
                                         startPoint: .topLeading,
                                         endPoint: .bottomTrailing
                                     )
@@ -600,6 +603,8 @@ private struct AppLockFrameInfoCard: View {
                 }
             }
         }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("対象曜日、" + Weekday.allCases.filter(frame.activeWeekdays.contains).map(\.shortLabel).joined(separator: "、"))
     }
 
     private var modeLabel: String {
@@ -929,7 +934,7 @@ private struct AppLockFrameEditSheet: View {
                 if viewModel.hasDuplicateSelectionError {
                     Text("このアプリは既に別の枠で使用されています。別のアプリを選択してください")
                         .font(.appFont(.caption, weight: .regular))
-                        .foregroundStyle(Color.appDestructive)
+                        .foregroundStyle(Color.appDuskText)
                 }
             }
             .listRowBackground(Color.appCard)
@@ -980,7 +985,7 @@ private struct AppLockFrameEditSheet: View {
                 if frame.activeWeekdays.isEmpty {
                     Text("対象曜日が選択されていません。1日以上選択してください")
                         .font(.appFont(.caption, weight: .regular))
-                        .foregroundStyle(Color.appDestructive)
+                        .foregroundStyle(Color.appDuskText)
                 }
             }
             .listRowBackground(Color.appCard)
@@ -1171,7 +1176,7 @@ private struct ScheduledLockFrameEditSheet: View {
                         Section {
                             Text(error.message)
                                 .font(.appFont(.caption, weight: .regular))
-                                .foregroundStyle(Color.appDestructive)
+                                .foregroundStyle(Color.appDuskText)
                         }
                         .listRowBackground(Color.appDestructive.opacity(0.08))
                     }
@@ -1305,7 +1310,7 @@ private struct ScheduledLockFrameEditSheet: View {
     private func validationText(_ message: String) -> some View {
         Text(message)
             .font(.appFont(.caption, weight: .regular))
-            .foregroundStyle(Color.appDestructive)
+            .foregroundStyle(Color.appDuskText)
     }
 
     private var isNew: Bool {

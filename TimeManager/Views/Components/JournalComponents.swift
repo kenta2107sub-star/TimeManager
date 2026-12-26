@@ -222,6 +222,7 @@ struct InkTabSwitcher<T: Hashable>: View {
     var distributeEvenly: Bool = false
 
     @Namespace private var namespace
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         HStack(spacing: distributeEvenly ? 0 : 24) {
@@ -229,7 +230,7 @@ struct InkTabSwitcher<T: Hashable>: View {
                 let isSelected = selection == option.value
                 Button {
                     Haptics.impact()
-                    withAnimation(.spring(response: 0.35, dampingFraction: 0.8)) {
+                    withAnimation(reduceMotion ? nil : .spring(response: 0.35, dampingFraction: 0.8)) {
                         selection = option.value
                     }
                 } label: {

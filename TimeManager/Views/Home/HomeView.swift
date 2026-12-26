@@ -322,16 +322,16 @@ struct HomeView: View {
             Text(Self.dayFormatter.string(from: viewModel.homeDate))
                 .font(.appFont(.largeTitle, weight: .black))
                 .tracking(-1.5)
-                .foregroundStyle(currentPhase.shapeColor)
+                .foregroundStyle(currentPhase.textColor)
 
             Capsule()
-                .fill(Color.white.opacity(0.7))
+                .fill(Color.appInkFaint)
                 .frame(width: 2.5, height: 26)
 
             VStack(alignment: .leading, spacing: 2) {
                 Text(Self.monthFormatter.string(from: viewModel.homeDate))
                     .font(.appFont(.footnote, weight: .bold))
-                    .foregroundStyle(.white)
+                    .foregroundStyle(Color.appInk)
                 Text(Self.weekdayFormatter.string(from: viewModel.homeDate))
                     .font(.appFont(.caption2, weight: .bold))
                     .tracking(2)
@@ -342,7 +342,7 @@ struct HomeView: View {
         .padding(.vertical, 10)
         .background(
             RoundedRectangle(cornerRadius: 14, style: .continuous)
-                .fill(Color.white.opacity(0.16))
+                .fill(Color.appCard)
         )
         .shadow(color: .black.opacity(0.25), radius: 4, y: 1)
         .accessibilityElement(children: .combine)
@@ -350,12 +350,12 @@ struct HomeView: View {
 
     /// 曜日文字の色（2026-08-01・4回目追加）。土曜＝青系（`appDayText`）、日曜＝赤系
     /// （`appDuskText`。既存パレットに純粋な赤トークンがないため最も近いコーラル系を採用）、
-    /// それ以外は白のまま
+    /// それ以外は本文の色（2026-12-26：空の絵に白文字では読めないため、台紙を不透明にした）
     private var weekdayAccentColor: Color {
         switch Calendar.current.component(.weekday, from: viewModel.homeDate) {
         case 1: return Color.appDuskText
         case 7: return Color.appDayText
-        default: return .white
+        default: return .appInk
         }
     }
 
@@ -387,7 +387,7 @@ struct HomeView: View {
                 .background(
                     Circle().fill(
                         LinearGradient(
-                            colors: [.appLeaf, .appLeafDeep],
+                            colors: [.appButton, .appButtonDeep],
                             startPoint: .topLeading,
                             endPoint: .bottomTrailing
                         )

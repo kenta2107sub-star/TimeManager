@@ -151,7 +151,7 @@ struct ScheduleFormView: View {
                 .background(
                     Capsule().fill(
                         LinearGradient(
-                            colors: [.appLeaf, .appLeafDeep],
+                            colors: [.appButton, .appButtonDeep],
                             startPoint: .topLeading,
                             endPoint: .bottomTrailing
                         )
@@ -464,6 +464,7 @@ private struct CategoryInkPotPicker: View {
                         }
                     }
                     .buttonStyle(.plain)
+                    .accessibilityAddTraits(isSelected ? .isSelected : [])
                     .animation(DesignTokens.completionAnimation, value: isSelected)
                 }
             }
@@ -570,7 +571,7 @@ private struct NotifyTimesCard: View {
                 Text("\(minutes[index])分\(timingSuffix)")
                     .font(.appFont(.subheadline, weight: .regular))
                     .foregroundStyle(Color.appInk)
-                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
                     .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
@@ -580,13 +581,15 @@ private struct NotifyTimesCard: View {
                 remove(at: index)
             } label: {
                 Image(systemName: "xmark.circle.fill")
-                    .font(.system(size: 14))
-                    .foregroundStyle(Color.appInkFaint)
+                    .font(.system(size: 16))
+                    .foregroundStyle(Color.appInkMuted)
+                    .frame(width: 44, height: 44)
+                    .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
+            .accessibilityLabel("\(minutes[index])分\(timingSuffix)の通知を消す")
         }
-        .padding(.horizontal, 10)
-        .padding(.vertical, 7)
+        .padding(.leading, 10)
         .background(
             RoundedRectangle(cornerRadius: 8, style: .continuous)
                 .fill(Color.appCard)
@@ -631,7 +634,7 @@ private struct NotifyTimesCard: View {
             .foregroundStyle(Color.white)
             .frame(maxWidth: .infinity)
             .padding(.vertical, 10)
-            .background(Capsule().fill(Color.appLeaf))
+            .background(Capsule().fill(Color.appButton))
     }
 }
 

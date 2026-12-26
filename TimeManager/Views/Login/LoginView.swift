@@ -74,7 +74,7 @@ struct LoginView: View {
             }
         }
         .onAppear {
-            withAnimation(.easeOut(duration: 1.3).delay(0.2)) {
+            withAnimation(reduceMotion ? nil : .easeOut(duration: 1.3).delay(0.2)) {
                 ensoProgress = 0.86
             }
         }

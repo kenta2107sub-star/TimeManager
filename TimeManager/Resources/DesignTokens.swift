@@ -81,6 +81,9 @@ extension Color {
     static let appLeafFaint = Color(light: "#CFE6D6", dark: "#23402F")
     /// グラデーションの濃い側
     static let appLeafDeep = Color(light: "#1B5137", dark: "#2F6E4C")
+    /// 白い文字を載せる地。暗い表示でも明るくしない（白文字との比 5.0:1〜9.2:1）
+    static let appButton = Color(light: "#2E7D52", dark: "#2E7D52")
+    static let appButtonDeep = Color(light: "#1B5137", dark: "#1B5137")
     /// 朱。「済」印にのみ使う（他の用途には使わない）
     static let appSeal = Color(light: "#B23A28", dark: "#E06046")
     /// 立体の影に敷く色（黒ではなく深緑。くすませないため）

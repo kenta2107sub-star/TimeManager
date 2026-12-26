@@ -108,7 +108,7 @@ struct EnsoRateView: View {
         }
         .frame(width: diameter, height: diameter)
         .onAppear {
-            withAnimation(.easeOut(duration: 1.1).delay(0.15)) {
+            withAnimation(reduceMotion ? nil : .easeOut(duration: 1.1).delay(0.15)) {
                 progress = Double(rate ?? 0) / 100
             }
             withAnimation(

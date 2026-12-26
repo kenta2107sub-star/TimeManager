@@ -5,6 +5,10 @@ struct EventColorPicker: View {
     @Binding var colorHex: String
     @State private var isChoosingCustomColor = false
     static let presets = ["#FF6B6B", "#51CF66", "#4DABF7", "#9775FA", "#CED4DA", "#F4A261", "#FFD43B", "#20C997"]
+    private static let presetNames = ["赤", "緑", "青", "紫", "灰色", "オレンジ", "黄色", "青緑"]
+    private static func name(of hex: String) -> String {
+        presets.firstIndex(of: hex).map { presetNames[$0] } ?? "自由に選んだ色"
+    }
     var body: some View {
         VStack(alignment: .leading) {
             LazyVGrid(columns: Array(repeating: GridItem(.flexible()), count: 4)) {
@@ -13,7 +17,7 @@ struct EventColorPicker: View {
                         Circle().fill(Color(hex: hex)).frame(width: 32, height: 32)
                             .overlay { if hex == colorHex { Image(systemName: "checkmark").foregroundStyle(Color.readableTextColor(onHex: hex)) } }
                             .frame(minWidth: 44, minHeight: 44)
-                    }.buttonStyle(.plain).accessibilityLabel("色 \(hex)").accessibilityAddTraits(hex == colorHex ? .isSelected : [])
+                    }.buttonStyle(.plain).accessibilityLabel(Self.name(of: hex)).accessibilityAddTraits(hex == colorHex ? .isSelected : [])
                 }
             }
             Button { isChoosingCustomColor = true } label: {
@@ -28,7 +32,7 @@ struct EventColorPicker: View {
             }
             .buttonStyle(.plain)
             .foregroundStyle(Color.appInk)
-            .accessibilityValue(colorHex)
+            .accessibilityValue(Self.name(of: colorHex))
         }
         .background {
             EventColorPickerPresenter(isPresented: $isChoosingCustomColor, colorHex: $colorHex)

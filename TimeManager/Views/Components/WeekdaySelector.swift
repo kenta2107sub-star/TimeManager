@@ -9,9 +9,10 @@ struct WeekdaySelector: View {
     var condition: WeeklyDayCondition = .includeHolidays
     /// 保存スケジュールの上書きで外れている曜日。選ばれていない間は点線の丸で示す
     var excludedDays: Set<Weekday> = []
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        HStack(spacing: 6) {
+        HStack(spacing: 0) {
             ForEach(Weekday.allCases) { day in
                 let isSelected = selectedDays.contains(day)
                 let isEnabled = condition.allowsSelection(of: day)
@@ -27,7 +28,7 @@ struct WeekdaySelector: View {
                             if isSelected {
                                 Circle().fill(
                                     LinearGradient(
-                                        colors: [.appLeaf, .appLeafDeep],
+                                        colors: [.appButton, .appButtonDeep],
                                         startPoint: .topLeading,
                                         endPoint: .bottomTrailing
                                     )
@@ -46,7 +47,9 @@ struct WeekdaySelector: View {
                         }
                         .clipShape(Circle())
                         .appShadow(.raised, isPressed: !isSelected)
-                        .animation(DesignTokens.completionAnimation, value: isSelected)
+                        .animation(reduceMotion ? nil : DesignTokens.completionAnimation, value: isSelected)
+                        .frame(maxWidth: .infinity, minHeight: 44)
+                        .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
                 .disabled(!isEnabled)

@@ -18,7 +18,7 @@ struct PrimaryButtonStyle: ButtonStyle {
                     Color.appDestructive
                 } else {
                     LinearGradient(
-                        colors: [.appLeaf, .appLeafDeep],
+                        colors: [.appButton, .appButtonDeep],
                         startPoint: .topLeading,
                         endPoint: .bottomTrailing
                     )

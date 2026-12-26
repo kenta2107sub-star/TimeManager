@@ -39,6 +39,15 @@ struct JapaneseHolidayProvider {
     }
 
     func holidayName(on date: Date) -> String? { names[date.dateKey] }
+    /// 月のマスに1行で入る名前。読み上げには正式な名前を使う
+    static func shortName(_ name: String) -> String {
+        shortNames[name] ?? name
+    }
+    private static let shortNames = [
+        "建国記念の日": "建国記念", "憲法記念日": "憲法記念", "勤労感謝の日": "勤労感謝", "天皇誕生日": "天皇誕生",
+        "こどもの日": "こども", "みどりの日": "みどり", "スポーツの日": "スポーツ", "体育の日（スポーツの日）": "体育の日",
+        "休日（祝日扱い）": "休日", "即位礼正殿の儀": "即位礼"
+    ]
     func isHoliday(_ date: Date) -> Bool { holidayName(on: date) != nil }
 
     enum DayColor: Equatable { case regular, saturday, holiday }

@@ -472,6 +472,8 @@ private struct ReviewInkRateLine: View {
 
     @State private var progress: Double = 0
 
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
             HStack(alignment: .firstTextBaseline) {
@@ -493,12 +495,12 @@ private struct ReviewInkRateLine: View {
             .frame(height: 7)
         }
         .onAppear {
-            withAnimation(.easeOut(duration: 0.7).delay(delay)) {
+            withAnimation(reduceMotion ? nil : .easeOut(duration: 0.7).delay(delay)) {
                 progress = Double(value ?? 0) / 100
             }
         }
         .onChange(of: value) { newValue in
-            withAnimation(.easeOut(duration: 0.7)) { progress = Double(newValue ?? 0) / 100 }
+            withAnimation(reduceMotion ? nil : .easeOut(duration: 0.7)) { progress = Double(newValue ?? 0) / 100 }
         }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(value.map { "\(label) \($0)パーセント" } ?? "\(label) データなし")

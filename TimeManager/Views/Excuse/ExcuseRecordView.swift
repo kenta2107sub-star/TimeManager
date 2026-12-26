@@ -35,7 +35,7 @@ struct ExcuseRecordView: View {
                                 .background {
                                     if isSelected {
                                         LinearGradient(
-                                            colors: [.appLeaf, .appLeafDeep],
+                                            colors: [.appButton, .appButtonDeep],
                                             startPoint: .topLeading,
                                             endPoint: .bottomTrailing
                                         )

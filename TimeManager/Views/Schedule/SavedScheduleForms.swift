@@ -639,5 +639,5 @@ private struct SavedScheduleRowLabel: View {
 }
 
 private func scheduleFormError(_ message: String) -> some View {
-    Text(message).font(.footnote).foregroundStyle(.red)
+    Text(message).font(.footnote).foregroundStyle(Color.appDuskText)
 }
