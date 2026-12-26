@@ -495,12 +495,21 @@ final class PrivateEventRecurrenceFormTests: XCTestCase {
         XCTAssertEqual(store.privateEvents, [base])
         XCTAssertEqual(form.repeatUntil, "2026-10-31")
 
+        // 開いた回より後に1回も残らない変更は、過去の回があっても保存しない（要件定義書「2026-12-26 バグ修正に伴う仕様変更」）
+        saved = await form.save(scope: .future)
+        XCTAssertFalse(saved)
+        XCTAssertEqual(writes, 0)
+        XCTAssertEqual(store.privateEvents, [base])
+        XCTAssertNotNil(form.validationErrors["repeatUntil"])
+
+        form.repeatUntil = "2026-11-04"
         saved = await form.save(scope: .future)
         XCTAssertTrue(saved)
         XCTAssertEqual(writes, 1)
         let future = try XCTUnwrap(store.privateEvents.first)
         XCTAssertNotNil(try future.resolve(PrivateEventDay("2026-11-03")))
-        XCTAssertNil(try future.resolve(PrivateEventDay("2026-11-04")))
+        XCTAssertNotNil(try future.resolve(PrivateEventDay("2026-11-04")))
+        XCTAssertNil(try future.resolve(PrivateEventDay("2026-11-05")))
 
         let withIndividual = try base.editing(opened, with: .init(title: "individual"), scope: .thisOnly)
         let other = service(withIndividual) { _ in writes += 1 }

@@ -87,6 +87,7 @@ final class OfflineWriteTests: XCTestCase {
         try await settle()
         XCTAssertEqual(shown, [start])
         task.cancel()
+        _ = await task.value
     }
 
     func testRunningLeftoverIsDroppedWhenAnotherDeviceFinishedTheRecord() async throws {
@@ -153,7 +154,9 @@ final class OfflineWriteTests: XCTestCase {
         try await settle()
         var written: [WidgetPendingRecord] = []
         await WidgetRecordSyncService.reconcilePendingRecords(store: store, currentOwner: { self.owner }) { written.append($0) }
+        // 打ち切った取消は計測中の記録を書き戻す。待たないと、後片付けで消すフォルダへ書き込む
         task.cancel()
+        _ = await task.value
         return written
     }
 
