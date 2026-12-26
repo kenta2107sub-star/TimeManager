@@ -67,6 +67,7 @@ struct MainTabView: View {
         .onReceive(NotificationService.shared.$pendingTapIdentifier.receive(on: DispatchQueue.main)) { identifier in
             guard identifier != nil, NotificationService.shared.consumePendingTap() else { return }
             tabRouter.navigateHomeFromNotification()
+            homeViewModel.showToday()
         }
         .onAppear {
             // サインイン・初回案内の直後はRootViewの起動・復帰の処理が動かないため、ここでも要求する。

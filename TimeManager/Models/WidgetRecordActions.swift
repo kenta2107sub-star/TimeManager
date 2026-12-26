@@ -5,6 +5,33 @@ import WidgetKit
 /// ウィジェットとLive Activityのボタンに共通の処理。どちらから押しても、もう一方の表示を古いまま残さない
 /// （詳細設計13-7）。
 enum WidgetRecordActions {
+    /// 通知のボタン（詳細設計14-2）。ウィジェットの拡張からも使うため、ここに置く
+    enum Notice {
+        static let startCategory = "schedule.start"
+        static let stopCategory = "schedule.stop"
+        static let startAction = "schedule.start.action"
+        static let stopAction = "schedule.stop.action"
+        static let scheduleIDKey = "scheduleId"
+        static let dateKeyKey = "dateKey"
+
+        static func followUpBody(number: Int, isRunning: Bool) -> String {
+            isRunning ? "まだストップしていません（\(number)回目）" : "まだ記録がありません（\(number)回目）"
+        }
+    }
+
+    /// 開始した回の終了後の通知を、「ストップ」のボタン付きに置き換える。アプリを開かずに開始した場合のため
+    static func markFollowUpNotificationsRunning(scheduleId: String, dateKey: String) async {
+        let center = UNUserNotificationCenter.current()
+        let prefix = "\(scheduleId)_\(dateKey)_followUp"
+        for request in await center.pendingNotificationRequests() where request.identifier.hasPrefix(prefix) {
+            guard let content = request.content.mutableCopy() as? UNMutableNotificationContent,
+                  let number = Int(request.identifier.dropFirst(prefix.count)) else { continue }
+            content.categoryIdentifier = Notice.stopCategory
+            content.body = Notice.followUpBody(number: number, isRunning: true)
+            try? await center.add(UNNotificationRequest(identifier: request.identifier, content: content, trigger: request.trigger))
+        }
+    }
+
     /// - Returns: 記録を始めたら`true`。終わった日の回や、記録済みの回では何もしない
     static func start(ownerID: String?, scheduleId: String, dateKey: String, at now: Date) -> Bool {
         let interval = storedEntries().first { $0.scheduleId == scheduleId && $0.dateKey == dateKey }?.interval

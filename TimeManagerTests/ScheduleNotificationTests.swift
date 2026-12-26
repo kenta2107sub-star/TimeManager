@@ -37,6 +37,36 @@ final class ScheduleNotificationTests: XCTestCase {
         XCTAssertFalse(requests.contains { $0.identifier.contains("followUp") })
     }
 
+    func testNotificationsNameTheScheduleAndOfferTheRightButton() throws {
+        func contents(_ status: RecordStatus?) -> [String: UNNotificationContent] {
+            let records = status.map { [Record(scheduleId: "test", date: "2026-11-10", status: $0)] } ?? []
+            let requests = NotificationService.requests(now: day("2026-11-09"), records: records) {
+                $0.dateKey == "2026-11-10" ? [self.schedule()] : []
+            }
+            return Dictionary(uniqueKeysWithValues: requests.map { ($0.identifier.replacingOccurrences(of: "test_2026-11-10_", with: ""), $0.content) })
+        }
+        let idle = contents(nil)
+        XCTAssertEqual(Set(idle.values.map(\.title)), ["英語"])
+        XCTAssertEqual(idle["reminder"]?.body, "開始の時間です")
+        XCTAssertEqual(idle["preNotify1"]?.body, "15分後に始まります")
+        XCTAssertEqual(idle["reminder"]?.categoryIdentifier, WidgetRecordActions.Notice.startCategory)
+        XCTAssertEqual(idle["followUp1"]?.body, "まだ記録がありません（1回目）")
+        XCTAssertEqual(idle["followUp1"]?.categoryIdentifier, "", "開始していない回は止められない")
+        XCTAssertEqual(idle["followUp1"]?.userInfo[WidgetRecordActions.Notice.dateKeyKey] as? String, "2026-11-10")
+
+        let running = contents(.inProgress)
+        XCTAssertEqual(running["followUp1"]?.body, "まだストップしていません（1回目）")
+        XCTAssertEqual(running["followUp1"]?.categoryIdentifier, WidgetRecordActions.Notice.stopCategory)
+        XCTAssertEqual(running["reminder"]?.categoryIdentifier, "", "計測中の回を始め直させない")
+    }
+
+    func testOrdinaryScheduleHasNoButton() {
+        var ordinary = schedule()
+        ordinary.isProtectedTime = false
+        let requests = NotificationService.requests(now: day("2026-11-09"), records: []) { $0.dateKey == "2026-11-10" ? [ordinary] : [] }
+        XCTAssertEqual(requests.map(\.content.categoryIdentifier), [""])
+    }
+
     func testNotificationOwnershipDoesNotDependOnOccurrenceIdentifier() {
         func requests(ownerID: String?) -> [UNNotificationRequest] {
             NotificationService.requests(now: day("2026-11-09"), records: [], ownerID: ownerID) {

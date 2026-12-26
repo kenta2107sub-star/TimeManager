@@ -7,8 +7,16 @@ extension Notification.Name {
 }
 
 enum OperationBanner {
-    static func success(_ message: String) {
-        NotificationCenter.default.post(name: .timeManagerOperationSucceeded, object: message)
+    static let actionKey = "action"
+
+    /// 成功の知らせに付けるボタン
+    struct Action {
+        let title: String
+        let run: () -> Void
+    }
+
+    static func success(_ message: String, action: Action? = nil) {
+        NotificationCenter.default.post(name: .timeManagerOperationSucceeded, object: message, userInfo: action.map { [actionKey: $0] })
     }
 
     /// 画面を閉じた後にサーバーから断られた保存を知らせる。「閉じる」を押すまで残す（詳細設計13-3）
@@ -40,6 +48,7 @@ struct OperationResultBanner: View {
     let message: String
     var isError = false
     var retry: (() -> Void)? = nil
+    var retryTitle = "再試行"
     var dismiss: (() -> Void)? = nil
     var dismissTitle = "閉じる"
 
@@ -50,15 +59,15 @@ struct OperationResultBanner: View {
                 .fixedSize(horizontal: false, vertical: true)
             if retry != nil || dismiss != nil {
                 HStack {
-                    if let retry { Button("再試行", action: retry).frame(minHeight: 44) }
+                    if let retry { Button(retryTitle, action: retry).frame(minHeight: 44) }
                     if let dismiss { Button(dismissTitle, action: dismiss).frame(minHeight: 44) }
                 }.buttonStyle(.borderless)
             }
         }
         .padding(.horizontal, 12).padding(.vertical, 8)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .foregroundStyle(isError ? Color.appSeal : Color.appLeafText)
-        .background(isError ? Color.appSeal.opacity(0.12) : Color.appLeafFaint, in: RoundedRectangle(cornerRadius: 10))
+        .foregroundStyle(isError ? Color.appDuskText : Color.appLeafText)
+        .background(isError ? Color.appDuskText.opacity(0.12) : Color.appLeafFaint, in: RoundedRectangle(cornerRadius: 10))
         .accessibilityElement(children: .contain)
         .modifier(OperationAppearance())
         .onAppear { announceFailure() }
@@ -74,6 +83,7 @@ struct OperationBannerHost: ViewModifier {
     private struct Notice: Identifiable {
         let id = UUID()
         let text: String
+        var action: OperationBanner.Action?
     }
     @State private var notice: Notice?
     @State private var failures: [Notice] = []
@@ -88,7 +98,8 @@ struct OperationBannerHost: ViewModifier {
                     .layoutPriority(1)
             }
             if let notice {
-                OperationResultBanner(message: notice.text)
+                OperationResultBanner(message: notice.text, retry: notice.action.map { action in { self.notice = nil; action.run() } },
+                                      retryTitle: notice.action?.title ?? "")
                     .id(notice.id)
                     .padding(.horizontal).padding(.vertical, 4)
                     .background(Color.appPaper)
@@ -102,7 +113,7 @@ struct OperationBannerHost: ViewModifier {
         .onReceive(NotificationCenter.default.publisher(for: .timeManagerOperationSucceeded)
             .receive(on: RunLoop.main)) { notification in
             guard let text = notification.object as? String else { return }
-            notice = Notice(text: text)
+            notice = Notice(text: text, action: notification.userInfo?[OperationBanner.actionKey] as? OperationBanner.Action)
             UIAccessibility.post(notification: .announcement, argument: text)
         }
         .onReceive(NotificationCenter.default.publisher(for: .timeManagerOperationFailed)

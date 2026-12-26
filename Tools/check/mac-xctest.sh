@@ -7,7 +7,7 @@
 #   offline  圏外の保存、ウィジェットの記録、起動・復帰の順序
 #   history  「今後すべて」の履歴、私用の日付の移動
 #   applock  アプリロックの監視の判断（サービスを通すテストは含まない）
-#   guidance 残り時間、ウィジェットに出す回、予定の長さ
+#   guidance 残り時間、ウィジェットに出す回、予定の長さ、未実施の減点、次の約束
 #
 # 製品コードとテストの写しを DerivedData/checks/mac に作って動かす。元のファイルは変えない。
 # 写しでだけ変えること: Claude のサンドボックスで失敗する .atomic を外す、一時フォルダと Bundle.main を差し替える。
@@ -49,8 +49,8 @@ case "$NAME" in
     TESTS=(AppLockMonitoringTests)
     SOURCES=(Models/AppLockMonitoring) ;;
   guidance)
-    TESTS=(RecordGuidanceTests DelayPenaltyTests)
-    SOURCES=("${COMMON[@]}" Models/WidgetScheduleEntry Utilities/RemainingTime Utilities/DelayPenalty) ;;
+    TESTS=(RecordGuidanceTests DelayPenaltyTests NextPromiseTests)
+    SOURCES=("${COMMON[@]}" Models/WidgetScheduleEntry Utilities/RemainingTime Utilities/DelayPenalty Utilities/NextPromise) ;;
   *) echo "組の名前が違います: $NAME"; exit 2 ;;
 esac
 

@@ -32,6 +32,7 @@ struct StartWidgetRecordIntent: AppIntent {
     func perform() async throws -> some IntentResult {
         let now = Date()
         if let ownerID, WidgetRecordActions.start(ownerID: ownerID, scheduleId: scheduleId, dateKey: dateKey, at: now) {
+            await WidgetRecordActions.markFollowUpNotificationsRunning(scheduleId: scheduleId, dateKey: dateKey)
             await LiveActivityRecordUpdater.applyStart(ownerID: ownerID, scheduleId: scheduleId, dateKey: dateKey, at: now)
         }
         return .result()

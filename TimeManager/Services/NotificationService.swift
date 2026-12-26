@@ -1,5 +1,6 @@
 import Foundation
 import CryptoKit
+import UIKit
 import UserNotifications
 
 /// FR-06（リマインド）・FR-07（事前通知）・FR-08（フォローアップ）・FR-19共通ルール#7を担当する。
@@ -16,7 +17,18 @@ final class NotificationService: NSObject, ObservableObject, UNUserNotificationC
     private override init() {
         super.init()
         center.delegate = self
+        center.setNotificationCategories(Self.categories)
     }
+
+    /// 約束の時間の通知のボタン。アプリは開かず、押した時刻を端末に保存する（詳細設計14-2）
+    static let categories: Set<UNNotificationCategory> = [
+        UNNotificationCategory(identifier: WidgetRecordActions.Notice.startCategory,
+                               actions: [UNNotificationAction(identifier: WidgetRecordActions.Notice.startAction, title: "開始")],
+                               intentIdentifiers: []),
+        UNNotificationCategory(identifier: WidgetRecordActions.Notice.stopCategory,
+                               actions: [UNNotificationAction(identifier: WidgetRecordActions.Notice.stopAction, title: "ストップ")],
+                               intentIdentifiers: [])
+    ]
 
     private let center = UNUserNotificationCenter.current()
 
@@ -73,7 +85,9 @@ final class NotificationService: NSObject, ObservableObject, UNUserNotificationC
                    Self.belongs(old, to: owner),
                    let trigger = old.trigger as? UNCalendarNotificationTrigger,
                    trigger.dateComponents == (request.trigger as? UNCalendarNotificationTrigger)?.dateComponents,
-                   old.content.body == request.content.body { continue }
+                   old.content.title == request.content.title,
+                   old.content.body == request.content.body,
+                   old.content.categoryIdentifier == request.content.categoryIdentifier { continue }
                 try? await center.add(request)
             }
         }
@@ -105,16 +119,21 @@ final class NotificationService: NSObject, ObservableObject, UNUserNotificationC
             guard let date = calendar.date(byAdding: .day, value: offset, to: today) else { continue }
             let dateKey = date.dateKey
             for schedule in schedules(date) {
-                let isCompletedForDate = records.contains {
-                    $0.scheduleId == schedule.id && $0.date == dateKey && $0.status == .done
-                }
+                let status = records.first { $0.scheduleId == schedule.id && $0.date == dateKey }?.status ?? .notStarted
+                let isCompletedForDate = status == .done
+                let userInfo = [WidgetRecordActions.Notice.scheduleIDKey: schedule.id, WidgetRecordActions.Notice.dateKeyKey: dateKey]
+                // 開始のボタンは、約束の時間で、まだ開始していない回にだけ付ける
+                let startCategory = schedule.isProtectedTime && status == .notStarted ? WidgetRecordActions.Notice.startCategory : ""
                 guard let interval = ScheduleTiming.interval(startDate: date, startTime: schedule.startTime, endTime: schedule.endTime, calendar: calendar) else { continue }
                 let startDate = interval.start
 
                 if let request = Self.makeRequest(now: now,
                     id: "\(schedule.id)_\(dateKey)_reminder",
                     fireDate: startDate,
-                    body: "\(schedule.title)の時間です",
+                    title: schedule.title,
+                    body: "開始の時間です",
+                    category: startCategory,
+                    userInfo: userInfo,
                     interruptionLevel: .timeSensitive,
                     ownerTag: ownerTag
                 ) {
@@ -128,7 +147,10 @@ final class NotificationService: NSObject, ObservableObject, UNUserNotificationC
                         if let request = Self.makeRequest(now: now,
                             id: "\(schedule.id)_\(dateKey)_preNotify\(n)",
                             fireDate: preNotifyDate,
-                            body: "まもなく\(schedule.title)の時間です（\(minutesBefore)分前）",
+                            title: schedule.title,
+                            body: "\(minutesBefore)分後に始まります",
+                            category: startCategory,
+                            userInfo: userInfo,
                             interruptionLevel: .active,
                             ownerTag: ownerTag
                         ) {
@@ -144,7 +166,10 @@ final class NotificationService: NSObject, ObservableObject, UNUserNotificationC
                         if let request = Self.makeRequest(now: now,
                             id: "\(schedule.id)_\(dateKey)_followUp\(n)",
                             fireDate: followUpDate,
-                            body: "\(schedule.title)はまだ完了していません（\(n)回目のお知らせ）",
+                            title: schedule.title,
+                            body: WidgetRecordActions.Notice.followUpBody(number: n, isRunning: status == .inProgress),
+                            category: status == .inProgress ? WidgetRecordActions.Notice.stopCategory : "",
+                            userInfo: userInfo,
                             interruptionLevel: .timeSensitive,
                             ownerTag: ownerTag
                         ) {
@@ -186,15 +211,20 @@ final class NotificationService: NSObject, ObservableObject, UNUserNotificationC
         now: Date,
         id: String,
         fireDate: Date,
+        title: String,
         body: String,
+        category: String,
+        userInfo: [String: String],
         interruptionLevel: UNNotificationInterruptionLevel,
         ownerTag: String?
     ) -> UNNotificationRequest? {
         guard fireDate > now else { return nil }
 
         let content = UNMutableNotificationContent()
-        content.title = "TimeManager"
+        content.title = title
         content.body = body
+        content.categoryIdentifier = category
+        content.userInfo = userInfo
         content.sound = .default
         content.interruptionLevel = interruptionLevel
         if let ownerTag { content.userInfo[ownerTagKey] = ownerTag }
@@ -216,6 +246,33 @@ final class NotificationService: NSObject, ObservableObject, UNUserNotificationC
         guard let ownerID = pendingTapOwnerID else { return false }
         clearPendingTap()
         return ownerID == FirestoreService.shared.activeRecordOwnerID
+    }
+
+    /// 通知のボタンを記録する。アプリが終了していてサインインの確認が済んでいない間も使えるよう、
+    /// 所有者は端末に保存した控えと照らす。サーバーへは次の起動・復帰で送る（ウィジェットのボタンと同じ）
+    @MainActor
+    private static func record(action: String, request: UNNotificationRequest, at now: Date) async {
+        let ownerID = WidgetRecordStore.shared.activeOwnerID
+        guard let ownerID, belongs(request, to: ownerID),
+              let scheduleId = request.content.userInfo[WidgetRecordActions.Notice.scheduleIDKey] as? String,
+              let dateKey = request.content.userInfo[WidgetRecordActions.Notice.dateKeyKey] as? String else { return }
+        switch action {
+        case WidgetRecordActions.Notice.startAction:
+            guard WidgetRecordActions.start(ownerID: ownerID, scheduleId: scheduleId, dateKey: dateKey, at: now) else { return }
+            await WidgetRecordActions.markFollowUpNotificationsRunning(scheduleId: scheduleId, dateKey: dateKey)
+            if #available(iOS 17.0, *) {
+                await LiveActivityRecordUpdater.applyStart(ownerID: ownerID, scheduleId: scheduleId, dateKey: dateKey, at: now)
+            }
+        case WidgetRecordActions.Notice.stopAction:
+            guard await WidgetRecordActions.stop(ownerID: ownerID, scheduleId: scheduleId, dateKey: dateKey, at: now) else { return }
+            if #available(iOS 17.0, *) {
+                await LiveActivityRecordUpdater.applyStop(ownerID: ownerID, scheduleId: scheduleId, dateKey: dateKey, at: now)
+            }
+        default:
+            return
+        }
+        // アプリを開いたまま押したときは、次の復帰を待たずに画面へ反映する
+        if UIApplication.shared.applicationState == .active { ForegroundRefresh.shared.request() }
     }
 
     // MARK: - UNUserNotificationCenterDelegate
@@ -241,6 +298,10 @@ final class NotificationService: NSObject, ObservableObject, UNUserNotificationC
         Task { @MainActor in
             defer { completionHandler() }
             let request = response.notification.request
+            if response.actionIdentifier != UNNotificationDefaultActionIdentifier {
+                await Self.record(action: response.actionIdentifier, request: request, at: Date())
+                return
+            }
             guard let ownerID = FirestoreService.shared.notificationOwnerID, Self.belongs(request, to: ownerID) else { return }
             pendingTapOwnerID = ownerID
             pendingTapIdentifier = request.identifier

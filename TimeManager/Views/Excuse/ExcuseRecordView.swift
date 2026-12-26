@@ -10,6 +10,19 @@ struct ExcuseRecordView: View {
         if let target = viewModel.currentTarget {
             ScrollView {
             VStack(alignment: .leading, spacing: DesignTokens.spacingL) {
+                if viewModel.pendingTargets.count > 1 || viewModel.previousTarget != nil {
+                    HStack {
+                        Text(viewModel.pendingTargets.count > 1 ? "あと\(viewModel.pendingTargets.count)件" : "これで最後です")
+                            .foregroundStyle(Color.appDuskText)
+                        Spacer()
+                        if viewModel.previousTarget != nil {
+                            Button("1つ前を選び直す") { viewModel.redoPrevious() }
+                                .foregroundStyle(Color.appLeafText)
+                        }
+                    }
+                    .font(.appFont(.subheadline, weight: .bold))
+                    .frame(minHeight: 44)
+                }
                 Text("\(viewModel.scheduleTitle(for: target))（\(viewModel.displayDate(for: target))）ができなかった理由を教えてください")
                     .font(.appFont(.body))
                     .foregroundStyle(Color.appLeafText)
@@ -26,7 +39,7 @@ struct ExcuseRecordView: View {
                         let isSelected = viewModel.selectedReason == reason
                         Button {
                             Haptics.impact()
-                            viewModel.selectReason(reason)
+                            viewModel.choose(reason)
                         } label: {
                             Text(reason.label)
                                 .font(.appFont(.body, weight: .regular))
@@ -75,19 +88,20 @@ struct ExcuseRecordView: View {
             .scrollDismissesKeyboard(.interactively)
             .background(Color.appPaper.ignoresSafeArea())
             .safeAreaInset(edge: .bottom) {
-                Button {
-                    Haptics.impact()
-                    viewModel.recordCurrent()
-                } label: {
-                    Text("記録する")
+                // ほかの理由は、押した時点で記録する
+                if viewModel.selectedReason == .other {
+                    Button {
+                        Haptics.impact()
+                        viewModel.recordCurrent()
+                    } label: {
+                        Text("記録する")
+                    }
+                    .buttonStyle(PrimaryButtonStyle())
+                    .padding(.horizontal).padding(.vertical, 10)
+                    .background(Color.appPaper)
                 }
-                .buttonStyle(PrimaryButtonStyle())
-                .disabled(viewModel.selectedReason == nil)
-                .opacity(viewModel.selectedReason == nil ? 0.5 : 1)
-                .padding(.horizontal).padding(.vertical, 10)
-                .background(Color.appPaper)
             }
-            .navigationTitle("未達成の記録")
+            .navigationTitle("できなかった理由")
             .disabled(viewModel.isSaving)
             .safeAreaInset(edge: .top) {
                 if viewModel.saveFailed {

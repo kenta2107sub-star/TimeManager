@@ -22,7 +22,7 @@ struct RemainingTime: Equatable {
         }
     }
 
-    private static func duration(minutes: Int) -> String {
+    static func duration(minutes: Int) -> String {
         guard minutes >= 60 else { return "\(minutes)分" }
         return "\(minutes / 60)時間" + (minutes % 60 == 0 ? "" : "\(minutes % 60)分")
     }

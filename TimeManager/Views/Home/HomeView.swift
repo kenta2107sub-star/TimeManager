@@ -95,6 +95,55 @@ struct HomeView: View {
         }
     }
 
+    // MARK: - いま／次の約束（詳細設計14-3）
+
+    @ViewBuilder
+    private var nextPromise: some View {
+        if viewModel.isDisplayingToday {
+            TimelineView(.everyMinute) { context in
+                if let promise = NextPromise.find(in: viewModel.daySegments.map(\.occurrence), now: context.date, status: { viewModel.status(for: $0) }) {
+                    let schedule = promise.occurrence.schedule
+                    HStack(spacing: 10) {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(promiseLabel(promise.phase)).font(.appFont(.caption, weight: .bold)).foregroundStyle(Color.appLeafText)
+                            Text("\(schedule.startTime) \(schedule.title)").font(.appFont(.body, weight: .bold)).foregroundStyle(Color.appInk).lineLimit(2)
+                            Text(promiseDetail(promise)).font(.appFont(.caption, weight: .regular)).foregroundStyle(Color.appInkMuted)
+                        }
+                        .accessibilityElement(children: .combine)
+                        Spacer(minLength: 0)
+                        if promise.phase != .running {
+                            Button {
+                                Haptics.impact(.medium)
+                                viewModel.startRecord(for: promise.occurrence)
+                            } label: {
+                                Text("開始").font(.appFont(.subheadline, weight: .bold)).foregroundStyle(Color.white)
+                                    .padding(.horizontal, 18).frame(minWidth: 64, minHeight: 44)
+                                    .background(Capsule().fill(Color.appButton))
+                            }
+                            .buttonStyle(.plain)
+                            .disabled(viewModel.firestoreService.isMemoryOnly || interactionGate.isSuppressed)
+                            .accessibilityLabel("\(schedule.title)、開始")
+                        }
+                    }
+                    .padding(.leading, 14).padding(.trailing, 10).padding(.vertical, 10)
+                    .background(Color.appCard, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                    .overlay { RoundedRectangle(cornerRadius: 14, style: .continuous).stroke(Color.appLeaf, lineWidth: 1.5) }
+                    .padding(.bottom, 16)
+                }
+            }
+        }
+    }
+
+    private func promiseLabel(_ phase: NextPromise.Phase) -> String {
+        if case .next = phase { return "次の約束" }
+        return "いま"
+    }
+
+    private func promiseDetail(_ promise: NextPromise) -> String {
+        if case .next(let minutes) = promise.phase { return "あと\(RemainingTime.duration(minutes: minutes))で始まります" }
+        return "\(promise.occurrence.schedule.endTime)まで"
+    }
+
     // MARK: - 日記帳（今日のページ）
 
     private var journal: some View {
@@ -107,6 +156,7 @@ struct HomeView: View {
                 AppLockAccessNotice()
                 header
                     .padding(.bottom, 20)
+                nextPromise
 
                 if holidayUnresolved {
                     Text(WeeklyDayCondition.unavailableHolidayMessage)

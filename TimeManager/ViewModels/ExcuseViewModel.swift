@@ -17,6 +17,11 @@ final class ExcuseViewModel: ObservableObject {
     @Published private(set) var isSaving = false
     @Published private(set) var saveFailed = false
     @Published private(set) var savedPrevious = false
+    /// 直前に理由を記録した予定。押し間違いを1件だけ選び直せる（詳細設計14-4）
+    @Published private(set) var previousTarget: Target?
+    private var previousOwnerID: String?
+    /// 選び直している予定。理由が記録済みでも、対象から外さない
+    private var redoneTargetID: String?
 
     private let firestoreService: FirestoreService
     private var recordsCancellable: AnyCancellable?
@@ -39,13 +44,16 @@ final class ExcuseViewModel: ObservableObject {
     /// FR-15 Step1（2026-07-30追加）：アプリのフォアグラウンド復帰のたびに呼び出し、実データで
     /// 対象を更新する（MainTabView参照）
     func refreshPendingTargets(asOf date: Date = Date()) {
-        setTargets(firestoreService.unrecordedFollowUpTargets(asOf: date).map { Target(scheduleId: $0.scheduleId, date: $0.date) })
+        let targets = firestoreService.unrecordedFollowUpTargets(asOf: date).map { Target(scheduleId: $0.scheduleId, date: $0.date) }
+        let redone = pendingTargets.filter { $0.id == redoneTargetID }
+        setTargets(redone + targets.filter { $0.id != redoneTargetID })
     }
 
     private func removeSettledTargets() {
         guard !isSaving, !pendingTargets.isEmpty else { return }
         let records = firestoreService.recordsIncludingUnsent
         setTargets(pendingTargets.filter { target in
+            if target.id == redoneTargetID { return true }
             let record = records.first { $0.scheduleId == target.scheduleId && $0.date == target.date }
             return record?.status != .done && record?.reason == nil
         })
@@ -66,7 +74,25 @@ final class ExcuseViewModel: ObservableObject {
     func postpone() {
         guard !isSaving else { return }
         savedPrevious = false
+        previousTarget = nil
+        redoneTargetID = nil
         setTargets([])
+    }
+
+    /// 理由を押したとき。「その他」は文を書いてから記録し、ほかはその場で記録する
+    func choose(_ reason: ExcuseReason) {
+        guard !isSaving else { return }
+        selectReason(reason)
+        if reason != .other { recordCurrent() }
+    }
+
+    /// 直前の1件を、もう一度選ぶ
+    func redoPrevious() {
+        guard !isSaving, let previousTarget, previousOwnerID == firestoreService.privateEventOwnerID else { return }
+        redoneTargetID = previousTarget.id
+        self.previousTarget = nil
+        savedPrevious = false
+        setTargets([previousTarget] + pendingTargets.filter { $0.id != previousTarget.id })
     }
 
     func scheduleTitle(for target: Target) -> String {
@@ -114,11 +140,16 @@ final class ExcuseViewModel: ObservableObject {
                 try await firestoreService.setExcuse(scheduleId: target.scheduleId, date: target.date,
                                                      reason: reason, reasonNote: noteToSave)
                 guard owner == firestoreService.privateEventOwnerID else { return }
+                redoneTargetID = nil
+                previousTarget = target
+                previousOwnerID = owner
                 pendingTargets.removeAll { $0.id == target.id }
                 selectedReason = nil
                 reasonNote = ""
                 validationErrorMessage = nil
-                if pendingTargets.isEmpty { OperationBanner.success("未達成の理由を記録しました") }
+                if pendingTargets.isEmpty {
+                    OperationBanner.success("できなかった理由を記録しました", action: .init(title: "選び直す") { [weak self] in self?.redoPrevious() })
+                }
                 else { savedPrevious = true }
             } catch { saveFailed = owner == firestoreService.privateEventOwnerID }
         }

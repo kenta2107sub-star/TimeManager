@@ -42,6 +42,7 @@ struct StartLiveActivityRecordIntent: LiveActivityIntent {
         guard let ownerID, WidgetRecordActions.start(
             ownerID: ownerID, scheduleId: scheduleId, dateKey: dateKey, at: now
         ) else { return .result() }
+        await WidgetRecordActions.markFollowUpNotificationsRunning(scheduleId: scheduleId, dateKey: dateKey)
         await LiveActivityRecordUpdater.applyStart(ownerID: ownerID, scheduleId: scheduleId, dateKey: dateKey, at: now)
         return .result()
     }
