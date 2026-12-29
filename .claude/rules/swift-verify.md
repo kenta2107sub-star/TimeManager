@@ -13,7 +13,9 @@ paths:
 2. **計算だけのテスト**：`/bin/bash Tools/check/mac-xctest.sh all`（1〜2分）。画面・Firebase・Screen Time に触れない計算は、ここで動く形に切り出す。
 3. **型の検査**：`/bin/bash Tools/check/typecheck.sh all`（5分ほど）。本体、拡張3つ、テストのエラーが0件になるまで直す。
 4. **`firestore.rules` か書込みの形に関わるとき**：`python3 Tools/check/rules-check.py`（1分以内）。
-5. **シミュレータの全件テスト**：次を単独・バックグラウンドで動かす。
+5. **シミュレータの全件テスト**：時間の制限がない次のコマンドを、本人に Mac の「ターミナル」（VS Code の中ではない）で実行してもらう。組み立てた部品が残るので、2回目からは短く済む。
+   `/bin/bash /Users/hoshikenta/Desktop/*/codex/*/TimeManager/Tools/check/full-test.sh`
+   本人が離れているときだけ、45分で打ち切られる次を、単独・バックグラウンドで動かす。
    `/bin/bash -p /Users/hoshikenta/.claude/hooks/ios-build.sh test TimeManager`
 
 2〜4の合格は、全件テストの合格の代わりにならない。フォーム、保存処理、`ScreenTimeService`、`ScheduledLockService` のテストは5でだけ動く。

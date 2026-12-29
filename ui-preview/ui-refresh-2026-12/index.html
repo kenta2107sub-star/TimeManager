@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="color-scheme" content="light dark">
+  <title>TimeManager｜見やすくする8つの画面</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="style.css">
+  <script defer src="app.js"></script>
+</head>
+<body>
+  <div class="page">
+    <header class="intro">
+      <h1>見やすくする8つの画面</h1>
+      <p class="eyebrow">iPhoneアプリ TimeManager の画面の見本です。さわって、直した後の形でよいかを決めてください。えらぶ所は2つあります。ここで押しても、本物のアプリは変わりません。</p>
+    </header>
+    <nav class="scenes" id="scenes" aria-label="画面を選ぶ"></nav>
+    <section class="lead" aria-live="polite">
+      <h2 id="note-title"></h2>
+      <p class="try" id="note-hint"></p>
+    </section>
+    <section class="note" aria-label="変わるところと、選ぶところ">
+      <h3 class="note-head">変わる所 <small>文を押すと、iPhone のその場所が光ります</small></h3>
+      <ul id="note-list"></ul>
+      <div id="controls"></div>
+      <div id="theme"></div>
+      <div id="next"></div>
+    </section>
+    <main class="stage">
+      <div class="versions" role="group" aria-label="見くらべる">
+        <button type="button" data-version="before">いまのアプリ</button>
+        <button type="button" data-version="after">直した後</button>
+      </div>
+      <div id="top-controls"></div>
+      <div class="device" id="device" role="group" aria-label="iPhoneの画面">
+        <div class="status-bar" aria-hidden="true"><span id="clock"></span><span class="battery">70</span></div>
+        <div class="screen" id="screen"></div>
+        <div class="overlay" id="overlay" aria-live="polite"></div>
+        <div class="modal" id="modal" hidden>
+          <div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="modal-title">
+            <h3 id="modal-title"></h3>
+            <p id="modal-text"></p>
+            <div id="modal-actions"></div>
+          </div>
+        </div>
+      </div>
+    </main>
+  </div>
+  <noscript>このページを使うには、JavaScript を有効にしてください。</noscript>
+</body>
+</html>
