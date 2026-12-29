@@ -33,3 +33,16 @@ struct TimeManagerActivityAttributes: ActivityAttributes {
     var dateKey: String
     var ownerID: String?
 }
+
+/// iOSのWidgetKitは、Live Activityを表示するたびに属性を文字列にしてログへ書く。標準の文字列化では
+/// 予定名・約束の文・利用者のIDがそのまま出るため、文字列にしたときだけ伏せる（NF-04。2026-12-29に実機のログで確認）
+protocol LogRedacted: CustomStringConvertible, CustomDebugStringConvertible, CustomReflectable {}
+
+extension LogRedacted {
+    var description: String { "\(type(of: self))(redacted)" }
+    var debugDescription: String { description }
+    var customMirror: Mirror { Mirror(self, children: [:]) }
+}
+
+extension TimeManagerActivityAttributes: LogRedacted {}
+extension TimeManagerActivityAttributes.ContentState: LogRedacted {}

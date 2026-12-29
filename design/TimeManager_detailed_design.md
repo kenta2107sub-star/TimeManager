@@ -212,6 +212,10 @@ FR-19共通ルール#5「エラー種別・発生時刻・匿名化されたuid�
   （`Logger`インスタンス）でエラー種別（`String(describing: error)`）とハッシュ化uidを記録する処理を
   追加する。ViewModel層（`try?`で握りつぶしている箇所）は変更しない：ログ出力はFirestoreService層に
   集約し、呼び出し元の挙動（NF-04方針：オフライン時はUIエラー表示なし）は変更しない
+- **OSが書くログへの対策（2026-12-29追加）**：アプリが書かなくても、iOSのWidgetKitはLive Activityの表示の
+  たびに属性を文字列にしてログ（DEBUG）へ書く。実機のログで予定名と利用者のIDが平文で出ていたため、
+  `TimeManagerActivityAttributes`と`ContentState`は、文字列にしたときの表示（`description`・
+  `debugDescription`・`customMirror`）を伏せる。保存・受け渡しの値と画面の表示は変えない
 
 ### 1-8. タイムゾーンの扱い（FR-19共通ルール#2、2026-07-22発見・修正）
 

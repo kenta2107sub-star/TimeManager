@@ -295,6 +295,22 @@ final class WidgetRecordProtectionTests: XCTestCase {
         XCTAssertTrue(WidgetScheduleEntry.canStart(dateKey: "2026-12-26", interval: nil, now: morning))
     }
 
+    func testLiveActivityTextNeverContainsTitlePledgeOrOwner() throws {
+        let attributes = TimeManagerActivityAttributes(title: "SECRET-TITLE", scheduleId: "s", dateKey: "2026-12-29", ownerID: "SECRET-OWNER")
+        let state = TimeManagerActivityAttributes.ContentState(scheduledStartAt: Date(), scheduledEndAt: Date(), pledge: "SECRET-PLEDGE",
+                                                               recordStatus: .notStarted, actualStartAt: nil, actualEndAt: nil)
+        var dumped = ""
+        dump(attributes, to: &dumped)
+        dump(state, to: &dumped)
+        for text in ["\(attributes)", String(describing: Optional(attributes)), String(reflecting: attributes),
+                     "\(state)", String(describing: Optional(state)), dumped] {
+            XCTAssertFalse(text.contains("SECRET"), text)
+        }
+        let decoded = try JSONDecoder().decode(TimeManagerActivityAttributes.self, from: JSONEncoder().encode(attributes))
+        XCTAssertEqual(decoded.title, "SECRET-TITLE")
+        XCTAssertEqual(decoded.ownerID, "SECRET-OWNER")
+    }
+
     func testTimelineSwitchesAtMidnightAndWhenEventsEnd() throws {
         let now = try date("2026-12-26", 6)
         let dates = WidgetScheduleEntry.timelineDates(for: [entry("2026-12-26", "07:00", "08:00"), entry("2026-12-27", "07:00", "08:00")], now: now)
