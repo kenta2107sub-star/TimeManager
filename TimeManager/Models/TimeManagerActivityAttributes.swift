@@ -25,6 +25,9 @@ struct TimeManagerActivityAttributes: ActivityAttributes {
         var recordStatus: RecordStatus
         var actualStartAt: Date?
         var actualEndAt: Date?
+
+        /// 残り時間を数える範囲。予定より早く始めた分も減るように、始めた時刻と予定の開始の早いほうから数える
+        var countdownRange: ClosedRange<Date> { min(actualStartAt ?? scheduledStartAt, scheduledStartAt)...scheduledEndAt }
     }
 
     var title: String

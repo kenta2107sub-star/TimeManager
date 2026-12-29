@@ -25,7 +25,7 @@ struct TimeManagerLiveActivity: Widget {
                         .frame(width: 32, height: 32)
                 }
                 DynamicIslandExpandedRegion(.trailing) {
-                    Text(timerInterval: context.state.scheduledStartAt...context.state.scheduledEndAt, countsDown: true)
+                    Text(timerInterval: context.state.countdownRange, countsDown: true)
                         .font(.appFont(.footnote, weight: .regular).monospacedDigit())
                         .foregroundStyle(Color.appInkMuted)
                 }
@@ -50,7 +50,7 @@ struct TimeManagerLiveActivity: Widget {
                 liveActivityRing(state: context.state)
                     .frame(width: 20, height: 20)
             } compactTrailing: {
-                Text(timerInterval: context.state.scheduledStartAt...context.state.scheduledEndAt, countsDown: true)
+                Text(timerInterval: context.state.countdownRange, countsDown: true)
                     .monospacedDigit()
             } minimal: {
                 liveActivityRing(state: context.state)
@@ -63,45 +63,40 @@ struct TimeManagerLiveActivity: Widget {
 /// 円環プログレス（未着手・記録中）／チェックマーク（記録済み）。「誓」の角印に代わる新しい主役要素。
 /// `ProgressView(timerInterval:countsDown:)`はiOS16以降のAPIのため`@available`ゲート不要
 /// （対応OS16.2の範囲内で全ユーザーに提供できる）。
-///
-/// - Parameter showsRemainingLabel: 記録中、リング中央に「残り」＋ライブカウントダウンを
-///   2段で表示するか（2026-08-11新設。ユーザー要望で、リング下のキャプション表示から
-///   リング中央への表示に変更した）。Dynamic Islandの縮小表示では場所が無いためfalseにする
 @ViewBuilder
-private func liveActivityRing(
-    state: TimeManagerActivityAttributes.ContentState,
-    showsRemainingLabel: Bool = false
-) -> some View {
+private func liveActivityRing(state: TimeManagerActivityAttributes.ContentState) -> some View {
     if state.recordStatus == .done {
         Image(systemName: "checkmark.circle.fill")
             .resizable()
             .foregroundStyle(Color.appLeafText)
     } else {
         ProgressView(
-            timerInterval: state.scheduledStartAt...state.scheduledEndAt,
+            timerInterval: state.countdownRange,
             countsDown: true
         ) {
             EmptyView()
         } currentValueLabel: {
-            if showsRemainingLabel && state.recordStatus == .inProgress {
-                // 2026-08-11修正：分数のみの静的表示を試したが、「Aに戻そう」（ライブ更新優先）との
-                // 指示を受けText(timerInterval:)によるMM:SS形式のライブカウントダウンに戻した
-                VStack(spacing: 0) {
-                    Text("残り")
-                        .font(.system(size: 10, weight: .regular, design: .default))
-                        .foregroundStyle(Color.appInkMuted)
-                    Text(timerInterval: state.scheduledStartAt...state.scheduledEndAt, countsDown: true)
-                        .font(.system(size: 12, weight: .bold, design: .default).monospacedDigit())
-                        .foregroundStyle(Color.appInk)
-                        .minimumScaleFactor(0.6)
-                        .lineLimit(1)
-                }
-            } else {
-                EmptyView()
-            }
+            EmptyView()
         }
         .progressViewStyle(.circular)
-        .tint(state.recordStatus == .inProgress ? Color.appDuskText : Color.appLeaf)
+        .tint(Color.appLeaf)
+    }
+}
+
+/// 開始・ストップの塗りのボタン。赤は遅れたときだけの色なので使わない（詳細設計15-9）
+struct RecordButtonLabel: View {
+    let title: String
+    var isCompact = false
+
+    var body: some View {
+        Text(title)
+            .font(.appFont(isCompact ? .footnote : .subheadline, weight: .bold))
+            .lineLimit(1)
+            .foregroundStyle(Color.appButtonText)
+            .padding(.horizontal, isCompact ? 12 : 16)
+            .frame(minHeight: isCompact ? 28 : 44)
+            .background(Color.appButton, in: Capsule())
+            .contentShape(Capsule())
     }
 }
 
@@ -112,20 +107,23 @@ private struct LockScreenView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 14) {
-                liveActivityRing(state: state, showsRemainingLabel: true)
-                    .frame(width: 60, height: 60)
+                if state.recordStatus != .inProgress {
+                    liveActivityRing(state: state)
+                        .frame(width: 44, height: 44)
+                }
 
                 VStack(alignment: .leading, spacing: 2) {
                     Text(attributes.title)
-                        .font(.appFont(.body, weight: .regular))
+                        .font(.appFont(.body, weight: .bold))
                         .foregroundStyle(Color.appInk)
+                        .lineLimit(1)
                     primaryContent
                 }
 
                 Spacer(minLength: 0)
 
                 if #available(iOS 17.0, *) {
-                    actionButton
+                    actionButton.layoutPriority(1)
                 }
             }
 
@@ -139,48 +137,48 @@ private struct LockScreenView: View {
         .background(Color.appPaper)
     }
 
-    /// 状態ごとの主表示。ユーザーの選択どおり「記録中はストップウォッチを主役にする」ため、
-    /// `.inProgress`では実際の経過時間（大きく太字）を先に、予定終了までの残り時間は
-    /// 小さく併記するにとどめる
+    /// 計測中は、アプリのパネルと同じく「あと何分か」を主役にする（2026-12-30に本人が選択）。
+    /// 終了の時刻を過ぎるとカウントダウンは0:00で止まるので、計測した時間も小さく残す
     @ViewBuilder
     private var primaryContent: some View {
         switch state.recordStatus {
         case .notStarted:
-            // 2026-08-11修正（実機確認後・4回目）：前回追加した`.fixedSize()`が原因で、円環
-            // プログレスとこのテキストが重なって表示される不具合が発生した（`.fixedSize()`は
-            // 親のレイアウト制約を無視して理想サイズで描画するため、カード幅に収まらない場合に
-            // 他要素と衝突しうる）。`.fixedSize()`を削除して通常のレイアウト制約に戻した。
-            // あわせて「まだ文字が大きい」との指摘を受け22pt→17ptに縮小した（「実績」側は
-            // 指摘が無いため22ptのまま維持）
             HStack(spacing: 4) {
-                Text("残り")
+                Text("あと")
                     .font(.system(size: 17, weight: .bold, design: .default))
                     .foregroundStyle(Color.appInkMuted)
-                Text(timerInterval: state.scheduledStartAt...state.scheduledEndAt, countsDown: true)
+                Text(timerInterval: state.countdownRange, countsDown: true)
                     .font(.system(size: 17, weight: .bold, design: .default).monospacedDigit())
                     .foregroundStyle(Color.appInk)
             }
         case .inProgress:
-            // 2026-08-11修正：「経過中・残り」の併記テキストを削除し、残り時間は円環プログレスの
-            // 中央（liveActivityRing側）に移した
-            if let start = state.actualStartAt {
-                Text(timerInterval: start...start.addingTimeInterval(24 * 60 * 60), countsDown: false)
-                    .font(.appFont(.title, weight: .bold).monospacedDigit())
-                    .foregroundStyle(Color.appDuskText)
+            HStack(alignment: .firstTextBaseline, spacing: 6) {
+                Text("あと").font(.appFont(.subheadline, weight: .regular)).foregroundStyle(Color.appInkMuted)
+                Text(timerInterval: state.countdownRange, countsDown: true)
+                    .font(.system(size: 34, weight: .bold, design: .default).monospacedDigit())
+                    .foregroundStyle(Color.appInk)
+                    .lineLimit(1).minimumScaleFactor(0.6)
             }
+            HStack(spacing: 6) {
+                Text("\(state.scheduledEndAt.formatted(.dateTime.hour().minute()))まで")
+                if let start = state.actualStartAt {
+                    Text("計測")
+                    Text(timerInterval: start...start.addingTimeInterval(24 * 60 * 60), countsDown: false).monospacedDigit()
+                }
+            }
+            .font(.appFont(.footnote, weight: .regular)).foregroundStyle(Color.appInkMuted).lineLimit(1)
         case .done:
             if let start = state.actualStartAt, let end = state.actualEndAt {
                 HStack(spacing: 6) {
                     Text("実績")
-                        .font(.appFont(.caption2, weight: .bold))
-                        .tracking(1.5)
+                        .font(.appFont(.caption, weight: .bold))
                         .foregroundStyle(Color.appInkMuted)
                     Text(start.formatted(.dateTime.hour().minute()))
                         .font(.system(size: 22, weight: .bold, design: .default).monospacedDigit())
                         .foregroundStyle(Color.appInk)
                     Image(systemName: "arrow.right")
-                        .font(.system(size: 11, weight: .semibold))
-                        .foregroundStyle(Color.appInkFaint)
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundStyle(Color.appInkMuted)
                     Text(end.formatted(.dateTime.hour().minute()))
                         .font(.system(size: 22, weight: .bold, design: .default).monospacedDigit())
                         .foregroundStyle(Color.appInk)
@@ -195,16 +193,14 @@ private struct LockScreenView: View {
         switch state.recordStatus {
         case .notStarted:
             Button(intent: StartLiveActivityRecordIntent(scheduleId: attributes.scheduleId, dateKey: attributes.dateKey, ownerID: attributes.ownerID)) {
-                Text("開始")
-                    .font(.appFont(.footnote, weight: .bold))
+                RecordButtonLabel(title: "開始")
             }
-            .tint(Color.appLeaf)
+            .buttonStyle(.plain)
         case .inProgress:
             Button(intent: StopLiveActivityRecordIntent(scheduleId: attributes.scheduleId, dateKey: attributes.dateKey, ownerID: attributes.ownerID)) {
-                Text("ストップ")
-                    .font(.appFont(.footnote, weight: .bold))
+                RecordButtonLabel(title: "ストップ")
             }
-            .tint(Color.appDuskText)
+            .buttonStyle(.plain)
         case .done:
             EmptyView()
         }
@@ -223,10 +219,9 @@ private struct DynamicIslandRecordSection: View {
         switch state.recordStatus {
         case .notStarted:
             Button(intent: StartLiveActivityRecordIntent(scheduleId: attributes.scheduleId, dateKey: attributes.dateKey, ownerID: attributes.ownerID)) {
-                Text("開始")
-                    .font(.appFont(.caption, weight: .bold))
+                RecordButtonLabel(title: "開始", isCompact: true)
             }
-            .tint(Color.appLeaf)
+            .buttonStyle(.plain)
         case .inProgress:
             HStack(spacing: 6) {
                 if let start = state.actualStartAt {
@@ -234,12 +229,12 @@ private struct DynamicIslandRecordSection: View {
                         .monospacedDigit()
                 }
                 Button(intent: StopLiveActivityRecordIntent(scheduleId: attributes.scheduleId, dateKey: attributes.dateKey, ownerID: attributes.ownerID)) {
-                    Text("ストップ")
+                    RecordButtonLabel(title: "ストップ", isCompact: true)
                 }
-                .tint(Color.appDuskText)
+                .buttonStyle(.plain)
             }
-            .font(.appFont(.caption, weight: .bold))
-            .foregroundStyle(Color.appDuskText)
+            .font(.appFont(.footnote, weight: .bold))
+            .foregroundStyle(Color.appInk)
         case .done:
             if let start = state.actualStartAt, let end = state.actualEndAt {
                 Text("\(start.formatted(.dateTime.hour().minute())) → \(end.formatted(.dateTime.hour().minute()))")

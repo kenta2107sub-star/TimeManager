@@ -25,7 +25,7 @@ struct SettingsView: View {
 
     var body: some View {
         List {
-            Section("時間の予定") {
+            Section(titled: "時間の予定") {
                 Button {
                     guard let ownerID = service.privateEventOwnerID else { return }
                     savedScheduleApply = SavedScheduleApplyViewModel(service: service, ownerID: ownerID)
@@ -52,7 +52,7 @@ struct SettingsView: View {
                 set: { if !$0 { pendingMode = nil } }
             )
         ) {
-            Button("キャンセル", role: .cancel) {
+            Button("やめる", role: .cancel) {
                 selectedMode = DelayCalculationMode.draft
                 pendingMode = nil
             }
@@ -60,7 +60,6 @@ struct SettingsView: View {
                 if let pendingMode {
                     Haptics.impact()
                     DelayCalculationMode.draft = pendingMode
-                    OperationBanner.success("計算方法を変更しました。明日から反映します。")
                 }
                 pendingMode = nil
             }
@@ -71,7 +70,7 @@ struct SettingsView: View {
 
     @ViewBuilder
     private var accountSettings: some View {
-            Section("カテゴリ") {
+            Section(titled: "カテゴリ") {
                 NavigationLink {
                     CategoryManagementView()
                 } label: {
@@ -99,19 +98,20 @@ struct SettingsView: View {
                     pendingMode = newValue
                 }
             } header: {
-                Text("実施記録")
+                Text("実施記録").foregroundStyle(Color.appInkMuted)
             } footer: {
                 Text(delayModeFooterText)
-                    .font(.appFont(.caption2, weight: .regular))
+                    .font(.appFont(.footnote, weight: .regular))
                     .foregroundStyle(Color.appInkMuted)
             }
             .listRowBackground(Color.appCard)
 
             // テスト用（設計書に定義されたFRではない）：初回ログイン状態に戻して動作確認するための一時的な導線
-            Section("テスト用") {
+            Section(titled: "テスト用") {
                 Button("サインアウト", role: .destructive) {
                     authViewModel.signOut()
                 }
+                .foregroundStyle(Color.appDestructive)
             }
             .listRowBackground(Color.appCard)
     }

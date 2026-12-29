@@ -47,7 +47,7 @@ struct PrivateEventRule: Codable, Hashable {
     enum Frequency: String, Codable, CaseIterable {
         case once, daily, weekly, monthly, yearly
         var label: String {
-            switch self { case .once: return "繰返しなし"; case .daily: return "毎日"; case .weekly: return "毎週"; case .monthly: return "毎月"; case .yearly: return "毎年" }
+            switch self { case .once: return "繰り返しなし"; case .daily: return "毎日"; case .weekly: return "毎週"; case .monthly: return "毎月"; case .yearly: return "毎年" }
         }
     }
     var frequency: Frequency = .once

@@ -18,39 +18,30 @@ struct CategoryManagementView: View {
         List {
             ForEach(viewModel.categories) { category in
                 let reason = viewModel.deletionReasons[category.id]
-                HStack(spacing: 10) {
-                    Button {
-                        editingCategory = category
-                    } label: {
-                        HStack(spacing: 10) {
-                            Circle()
-                                .fill(Color(hex: category.colorHex))
-                                .frame(width: 28, height: 28)
-                            VStack(alignment: .leading, spacing: 4) {
-                                Text(category.name)
-                                    .font(.appFont(.body, weight: .regular))
-                                    .foregroundStyle(Color.appInk)
-                                if !category.isDefault {
-                                    Text("自作").font(.appFont(.caption2, weight: .regular))
-                                        .foregroundStyle(Color.appInkMuted)
-                                }
-                                if let reason {
-                                    Text(reason).font(.caption).foregroundStyle(Color.appInkMuted)
-                                        .fixedSize(horizontal: false, vertical: true)
-                                }
+                Button {
+                    editingCategory = category
+                } label: {
+                    HStack(spacing: 10) {
+                        Circle()
+                            .fill(Color(hex: category.colorHex))
+                            .overlay { Circle().strokeBorder(Color.appOutline, lineWidth: 1) }
+                            .frame(width: 28, height: 28)
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text(category.name)
+                                .font(.appFont(.body, weight: .regular))
+                                .foregroundStyle(Color.appInk)
+                            if !category.isDefault {
+                                Text("自作").font(.appFont(.caption, weight: .regular))
+                                    .foregroundStyle(Color.appInkMuted)
                             }
-                            Spacer(minLength: 0)
                         }
-                        .contentShape(Rectangle())
+                        Spacer(minLength: 0)
+                        Text("編集").font(.appFont(.subheadline, weight: .bold)).foregroundStyle(Color.appLeafText)
                     }
-                    .buttonStyle(.plain)
-                    Button("削除", role: .destructive) { pendingDeletion = category }
-                        .buttonStyle(.borderless)
-                        .frame(minWidth: 44, minHeight: 44)
-                        .fixedSize()
-                        .disabled(reason != nil || viewModel.deletingIDs.contains(category.id))
-                        .accessibilityLabel("\(category.name)を削除")
+                    .frame(minHeight: 44)
+                    .contentShape(Rectangle())
                 }
+                .buttonStyle(.plain)
                 .listRowBackground(Color.appCard)
                 .swipeActions {
                     if reason == nil && !viewModel.deletingIDs.contains(category.id) {
@@ -82,13 +73,14 @@ struct CategoryManagementView: View {
             Alert(title: Text("「\(category.name)」を削除しますか？"),
                   message: Text("カテゴリ一覧から削除します。"),
                   primaryButton: .destructive(Text("削除")) { viewModel.deleteCategory(category) },
-                  secondaryButton: .cancel(Text("キャンセル")))
+                  secondaryButton: .cancel(Text("やめる")))
         }
         .sheet(isPresented: $showAddSheet) {
             CategoryFormSheet(mode: .add, validate: viewModel.validateName, onSave: viewModel.save)
         }
         .sheet(item: $editingCategory) { category in
-            CategoryFormSheet(mode: .edit(category), validate: viewModel.validateName, onSave: viewModel.save)
+            CategoryFormSheet(mode: .edit(category), validate: viewModel.validateName, onSave: viewModel.save,
+                              deletionReason: viewModel.deletionReasons[category.id], onDelete: { viewModel.deleteCategory(category) })
         }
     }
 }
@@ -102,6 +94,9 @@ private struct CategoryFormSheet: View {
     let mode: Mode
     let validate: @MainActor (String) -> String?
     let onSave: @MainActor (Category, Bool) async -> Bool
+    /// 使用中で削除できないときの理由
+    let deletionReason: String?
+    let onDelete: @MainActor () -> Void
 
     @Environment(\.dismiss) private var dismiss
     @State private var name: String
@@ -111,6 +106,7 @@ private struct CategoryFormSheet: View {
     @State private var isSaving = false
     @State private var newID = "cat_\(UUID().uuidString.prefix(8))"
     @State private var isConfirmingDiscard = false
+    @State private var isConfirmingDeletion = false
     private var hasChanges: Bool {
         switch mode {
         case .add: return !name.isEmpty || colorHex != Self.colorOptions[0]
@@ -120,7 +116,10 @@ private struct CategoryFormSheet: View {
 
     private static let colorOptions = ["#FF6B6B", "#51CF66", "#4DABF7", "#9775FA", "#CED4DA", "#F4A261", "#FFD43B", "#20C997"]
 
-    init(mode: Mode, validate: @escaping @MainActor (String) -> String?, onSave: @escaping @MainActor (Category, Bool) async -> Bool) {
+    init(mode: Mode, validate: @escaping @MainActor (String) -> String?, onSave: @escaping @MainActor (Category, Bool) async -> Bool,
+         deletionReason: String? = nil, onDelete: @escaping @MainActor () -> Void = {}) {
+        self.deletionReason = deletionReason
+        self.onDelete = onDelete
         self.mode = mode
         self.validate = validate
         self.onSave = onSave
@@ -148,10 +147,27 @@ private struct CategoryFormSheet: View {
                 }
                 .listRowBackground(Color.appCard)
 
-                Section("色") {
+                Section(titled: "色") {
                     EventColorPicker(colorHex: $colorHex)
                 }
                 .listRowBackground(Color.appCard)
+
+                if isEditMode {
+                    Section {
+                        Button("このカテゴリを削除", role: .destructive) { isConfirmingDeletion = true }
+                            .buttonStyle(TextButtonStyle(color: .appDestructive, fillsWidth: true))
+                            .disabled(deletionReason != nil)
+                            .confirmationDialog("このカテゴリを削除しますか？", isPresented: $isConfirmingDeletion, titleVisibility: .visible) {
+                                Button("削除", role: .destructive) { onDelete(); dismiss() }
+                                Button("やめる", role: .cancel) {}
+                            }
+                    } footer: {
+                        if let deletionReason {
+                            Text(deletionReason).font(.appFont(.footnote, weight: .regular)).foregroundStyle(Color.appInkMuted)
+                        }
+                    }
+                    .listRowBackground(Color.appCard)
+                }
             }
             .scrollContentBackground(.hidden)
             .background(Color.appPaper.ignoresSafeArea())
@@ -169,11 +185,8 @@ private struct CategoryFormSheet: View {
                     Button("キャンセル") { if hasChanges { isConfirmingDiscard = true } else { dismiss() } }
                         .foregroundStyle(Color.appInkMuted)
                 }
-                ToolbarItem(placement: .confirmationAction) {
-                    Button(isSaving ? "保存中…" : "保存") { save() }
-                    .foregroundStyle(Color.appLeafText)
-                }
             }
+            .safeAreaInset(edge: .bottom) { SaveBar(isBusy: isSaving) { save() } }
         }.disabled(isSaving)
             .modifier(DiscardConfirmation(isPresented: $isConfirmingDiscard, hasChanges: hasChanges, isSaving: isSaving) { dismiss() })
     }
@@ -196,7 +209,6 @@ private struct CategoryFormSheet: View {
             guard await onSave(category, !isEditMode) else { saveFailed = true; return }
             Haptics.impact()
             dismiss()
-            OperationBanner.success("カテゴリ「\(category.name)」を保存しました")
         }
     }
 

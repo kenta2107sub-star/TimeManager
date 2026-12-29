@@ -56,13 +56,27 @@ final class DelayPenaltyTests: XCTestCase {
     func testStatusTextSeparatesTheReasons() {
         XCTAssertEqual(AppLockStatusText.usageLimit(allowance: 100, isReached: false, subtractsDelay: true), "今日は100分まで使えます")
         XCTAssertEqual(AppLockStatusText.usageLimit(allowance: 100, isReached: true, subtractsDelay: true), "今日の100分を使い切りました")
-        XCTAssertEqual(AppLockStatusText.usageLimit(allowance: 0, isReached: true, subtractsDelay: true), "前日の遅れにより、今日は使えません")
+        XCTAssertEqual(AppLockStatusText.usageLimit(allowance: 0, isReached: true, subtractsDelay: true), "きのうの遅れで、今日は使えません")
         XCTAssertEqual(AppLockStatusText.usageLimit(allowance: nil, isReached: false, subtractsDelay: true), "今日は対象の曜日ではありません")
     }
 
+    func testCardShowsTheReductionFromTheDecidedLimit() {
+        XCTAssertEqual(AppLockStatusText.reduction(base: 60, allowance: 40, subtractsDelay: true), "きのうの遅れで、20分へっています")
+        XCTAssertEqual(AppLockStatusText.reduction(base: 60, allowance: 0, subtractsDelay: true), "きのうの遅れで、60分へっています")
+        XCTAssertEqual(AppLockStatusText.reduction(base: 60, allowance: 60, subtractsDelay: true), "きのうの遅れは引かれていません")
+        XCTAssertNil(AppLockStatusText.reduction(base: 60, allowance: 60, subtractsDelay: false))
+    }
+
+    func testWeekdaysAreShownInShortWords() {
+        XCTAssertEqual(AppLockStatusText.weekdays(Set(Weekday.allCases)), "毎日")
+        XCTAssertEqual(AppLockStatusText.weekdays([.mon, .tue, .wed, .thu, .fri]), "月〜金")
+        XCTAssertEqual(AppLockStatusText.weekdays([.sun, .sat]), "土・日")
+        XCTAssertEqual(AppLockStatusText.weekdays([.fri, .tue]), "火・金")
+    }
+
     func testFormulaIsShownOnlyWhenItMatchesTheLimit() {
-        XCTAssertEqual(AppLockStatusText.formula(base: 120, delay: 20, allowance: 100), "120分 − 前日の遅れ 20分")
-        XCTAssertEqual(AppLockStatusText.formula(base: 120, delay: 180, allowance: 0), "120分 − 前日の遅れ 180分")
+        XCTAssertEqual(AppLockStatusText.formula(base: 120, delay: 20, allowance: 100), "120分 − きのうの遅れ 20分")
+        XCTAssertEqual(AppLockStatusText.formula(base: 120, delay: 180, allowance: 0), "120分 − きのうの遅れ 180分")
         XCTAssertEqual(AppLockStatusText.formula(base: 120, delay: 60, allowance: 100), "今日最初に開いたときの記録で決まっています")
     }
 }

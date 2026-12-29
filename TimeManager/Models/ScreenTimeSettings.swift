@@ -202,13 +202,14 @@ enum AppLockLayoutMetrics {
     /// 枠カード1件ぶんの高さ（`AppLockFrameInfoCard`の`.frame(height:)`と
     /// `RemainingGaugeListView`内の1行の高さの両方に使う）
     static let frameCardHeight: CGFloat = 260
-    /// 「遅れた分を引く」枠で、円グラフの下に足す上限の計算の高さと余白（2026-12-26）
-    static let formulaHeight: CGFloat = 116
-    static let formulaSpacing: CGFloat = 12
-    static func formulaSpace(for mode: AppLockMode) -> CGFloat {
-        mode == .timeLimitWithDelay ? formulaHeight + formulaSpacing : 0
-    }
-    static func cardHeight(for mode: AppLockMode) -> CGFloat { frameCardHeight + formulaSpace(for: mode) }
+    /// 円グラフの下に置くボタン（計算のしかた・編集）の高さと余白（2026-12-30）
+    static let actionsHeight: CGFloat = 44
+    static let actionsSpacing: CGFloat = 4
+    static let actionsSpace = actionsHeight + actionsSpacing
+    static let cardHeight = frameCardHeight + actionsSpace
+    /// 円グラフの直径と、その下の1行（使い切った知らせ）の高さ
+    static let ringDiameter: CGFloat = 120
+    static let ringCaptionSpace: CGFloat = 21
     /// カード間の縦の余白
     static let frameCardSpacing: CGFloat = 12
 }

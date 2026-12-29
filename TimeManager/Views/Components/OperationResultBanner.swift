@@ -49,31 +49,60 @@ struct OperationAppearance: ViewModifier {
 }
 
 struct OperationResultBanner: View {
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     let message: String
     var isError = false
     var retry: (() -> Void)? = nil
     var retryTitle = "再試行"
     var dismiss: (() -> Void)? = nil
-    var dismissTitle = "閉じる"
+    /// 閉じる以外の意味があるときだけ、×の代わりに文字で出す（例：「あとで」）
+    var dismissTitle: String? = nil
+    /// 画面の中に置くときは影を付けず、出るときの動きを付ける
+    var isFloating = false
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Label(message, systemImage: isError ? "exclamationmark.circle.fill" : "checkmark.circle.fill")
-                .font(.appFont(.subheadline, weight: .semibold))
-                .fixedSize(horizontal: false, vertical: true)
-            if retry != nil || dismiss != nil {
-                HStack {
-                    if let retry { Button(retryTitle, action: retry).frame(minHeight: 44) }
-                    if let dismiss { Button(dismissTitle, action: dismiss).frame(minHeight: 44) }
-                }.buttonStyle(.borderless)
+        let layout = dynamicTypeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4)) : AnyLayout(HStackLayout(spacing: 4))
+        return layout {
+            // Labelは一覧（List）の中で記号と文字が離れるので使わない
+            HStack(spacing: 10) {
+                Image(systemName: isError ? "exclamationmark.circle.fill" : "checkmark.circle.fill")
+                    .font(.title3).foregroundStyle(isError ? Color.appDuskText : Color.appLeafText)
+                    .accessibilityHidden(true)
+                Text(message).font(.appFont(.subheadline)).foregroundStyle(Color.appInk)
+                    .fixedSize(horizontal: false, vertical: true)
             }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            HStack(spacing: 0) {
+                if let retry {
+                    Button(action: retry) {
+                        Text(retryTitle).font(.appFont(.subheadline, weight: .bold)).foregroundStyle(Color.appLeafText)
+                            .padding(.horizontal, 8).frame(minWidth: 44, minHeight: 44).contentShape(Rectangle())
+                    }
+                }
+                if let dismiss {
+                    Button(action: dismiss) {
+                        Group {
+                            if let dismissTitle {
+                                Text(dismissTitle).font(.appFont(.subheadline, weight: .bold)).padding(.horizontal, 8)
+                            } else {
+                                Image(systemName: "xmark").font(.subheadline.weight(.bold))
+                            }
+                        }
+                        .foregroundStyle(Color.appInkMuted)
+                        .frame(minWidth: 44, minHeight: 44).contentShape(Rectangle())
+                    }
+                    .accessibilityLabel(dismissTitle ?? "閉じる")
+                }
+            }
+            .buttonStyle(.borderless)
         }
-        .padding(.horizontal, 12).padding(.vertical, 8)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .foregroundStyle(isError ? Color.appDuskText : Color.appLeafText)
-        .background(isError ? Color.appDuskText.opacity(0.12) : Color.appLeafFaint, in: RoundedRectangle(cornerRadius: 10))
+        .padding(.leading, 14).padding(.trailing, 6).padding(.vertical, 6)
+        .frame(maxWidth: .infinity, minHeight: 56, alignment: .leading)
+        .background(Color.appRaised, in: RoundedRectangle(cornerRadius: 16))
+        .overlay { RoundedRectangle(cornerRadius: 16).stroke(isError ? Color.appDuskText : Color.appOutline).allowsHitTesting(false) }
+        .appShadow(isFloating ? .raised : .soft)
         .accessibilityElement(children: .contain)
-        .modifier(OperationAppearance())
+        .modifier(OperationAppearance(enabled: !isFloating))
         .onAppear { announceFailure() }
         .onChange(of: message) { _ in announceFailure() }
     }
@@ -83,7 +112,9 @@ struct OperationResultBanner: View {
     }
 }
 
+/// 操作の結果を、画面の上に重ねて知らせる。内容の大きさは変えない（詳細設計15-4）
 struct OperationBannerHost: ViewModifier {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     private struct Notice: Identifiable {
         let id = UUID()
         let text: String
@@ -93,44 +124,51 @@ struct OperationBannerHost: ViewModifier {
     @State private var failures: [Notice] = []
 
     func body(content: Content) -> some View {
-        VStack(spacing: 0) {
-            if let failure = failures.first {
-                OperationResultBanner(message: failure.text, isError: true, dismiss: { failures.removeFirst() })
-                    .id(failure.id)
-                    .padding(.horizontal).padding(.vertical, 4)
-                    .background(Color.appPaper)
-                    .layoutPriority(1)
+        content
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .overlay(alignment: .top) {
+                VStack(spacing: 8) {
+                    if let failure = failures.first {
+                        OperationResultBanner(message: failure.text, isError: true, dismiss: { failures.removeAll { $0.id == failure.id } }, isFloating: true)
+                            .id(failure.id)
+                            .transition(transition)
+                    }
+                    if let notice {
+                        OperationResultBanner(message: notice.text, retry: notice.action.map { action in { self.notice = nil; action.run() } },
+                                              retryTitle: notice.action?.title ?? "", isFloating: true)
+                            .id(notice.id)
+                            .transition(transition)
+                            .gesture(DragGesture(minimumDistance: 10).onEnded { if $0.translation.height < -10 { self.notice = nil } })
+                            .accessibilityAction(.escape) { self.notice = nil }
+                    }
+                }
+                .padding(.horizontal, 12).padding(.top, 4)
+                .animation(.easeOut(duration: 0.25), value: notice?.id)
+                .animation(.easeOut(duration: 0.25), value: failures.first?.id)
             }
-            if let notice {
-                OperationResultBanner(message: notice.text, retry: notice.action.map { action in { self.notice = nil; action.run() } },
-                                      retryTitle: notice.action?.title ?? "")
-                    .id(notice.id)
-                    .padding(.horizontal).padding(.vertical, 4)
-                    .background(Color.appPaper)
-                    .clipped()
-                    .layoutPriority(1)
+            .onReceive(NotificationCenter.default.publisher(for: .timeManagerOperationSucceeded)
+                .receive(on: RunLoop.main)) { notification in
+                guard let text = notification.object as? String else { return }
+                let action = notification.userInfo?[OperationBanner.actionKey] as? OperationBanner.Action
+                notice = Notice(text: text, action: action)
+                UINotificationFeedbackGenerator().notificationOccurred(.success)
+                UIAccessibility.post(notification: .announcement, argument: text + (action.map { "。\($0.title)ことができます" } ?? ""))
             }
-            // Keep the tab container mounted while its available height changes.
-            content
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-        }
-        .onReceive(NotificationCenter.default.publisher(for: .timeManagerOperationSucceeded)
-            .receive(on: RunLoop.main)) { notification in
-            guard let text = notification.object as? String else { return }
-            notice = Notice(text: text, action: notification.userInfo?[OperationBanner.actionKey] as? OperationBanner.Action)
-            UIAccessibility.post(notification: .announcement, argument: text)
-        }
-        .onReceive(NotificationCenter.default.publisher(for: .timeManagerOperationFailed)
-            .receive(on: RunLoop.main)) { notification in
-            guard let text = notification.object as? String, !failures.contains(where: { $0.text == text }) else { return }
-            failures.append(Notice(text: text))
-        }
-        .task(id: notice?.id) {
-            guard notice != nil else { return }
-            do {
-                try await Task.sleep(nanoseconds: UIAccessibility.isVoiceOverRunning ? 8_000_000_000 : 5_000_000_000)
-                notice = nil
-            } catch { }
-        }
+            .onReceive(NotificationCenter.default.publisher(for: .timeManagerOperationFailed)
+                .receive(on: RunLoop.main)) { notification in
+                guard let text = notification.object as? String, !failures.contains(where: { $0.text == text }) else { return }
+                failures.append(Notice(text: text))
+                UINotificationFeedbackGenerator().notificationOccurred(.error)
+            }
+            .task(id: notice?.id) {
+                guard let notice else { return }
+                let seconds: UInt64 = UIAccessibility.isVoiceOverRunning ? 8 : notice.action == nil ? 3 : 6
+                do {
+                    try await Task.sleep(nanoseconds: seconds * 1_000_000_000)
+                    self.notice = nil
+                } catch { }
+            }
     }
+
+    private var transition: AnyTransition { reduceMotion ? .opacity : .move(edge: .top).combined(with: .opacity) }
 }

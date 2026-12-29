@@ -320,4 +320,15 @@ final class WidgetRecordProtectionTests: XCTestCase {
         XCTAssertEqual(dates, dates.sorted())
         XCTAssertEqual(dates.count, 8)
     }
+
+    /// 予定より早く始めても、ロック画面の残り時間がアプリと同じだけ減る
+    func testCountdownStartsAtTheEarlierOfPlannedAndActualStart() {
+        let start = Date(timeIntervalSince1970: 1_800_000_000), end = start.addingTimeInterval(3_600)
+        func state(_ actual: Date?) -> TimeManagerActivityAttributes.ContentState {
+            .init(scheduledStartAt: start, scheduledEndAt: end, pledge: nil, recordStatus: .inProgress, actualStartAt: actual, actualEndAt: nil)
+        }
+        XCTAssertEqual(state(start.addingTimeInterval(-180)).countdownRange, start.addingTimeInterval(-180)...end)
+        XCTAssertEqual(state(start.addingTimeInterval(180)).countdownRange, start...end)
+        XCTAssertEqual(state(nil).countdownRange, start...end)
+    }
 }

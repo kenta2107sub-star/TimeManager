@@ -79,9 +79,22 @@ struct ScheduleDaySegment: Identifiable, Hashable {
 }
 
 enum ScheduleTimelineLayout {
+    /// 今日は現在の時刻、ほかの日は最初の予定が見える位置（その1時間前）で開く
     static func initialScrollHour(firstSegment: ScheduleDaySegment?, currentMinute: Int?) -> Int {
-        let hour = firstSegment.map { Int($0.top / 90) } ?? (currentMinute ?? 0) / 60
+        let hour = currentMinute.map { $0 / 60 } ?? firstSegment.map { Int($0.top / 90) } ?? 0
         return max(0, hour - 1)
+    }
+
+    /// 時間軸を動かすきっかけと、動かす先。先の時刻だけが変わったとき（毎時0分・予定の追加）は動かさない
+    struct FocusTarget: Equatable {
+        let day: String
+        let segmentsDay: String?
+        let request: Int
+        let hour: Int
+
+        static func == (lhs: Self, rhs: Self) -> Bool {
+            (lhs.day, lhs.segmentsDay, lhs.request) == (rhs.day, rhs.segmentsDay, rhs.request)
+        }
     }
 
     struct Placement: Identifiable {
@@ -94,6 +107,46 @@ enum ScheduleTimelineLayout {
         var horizontalOffset: Double { min(48, Double(lane) * 16) }
         var id: String { segment.id }
     }
+    /// 重なる組の中での見せ方（詳細設計15-2）
+    struct Band: Identifiable {
+        let placement: Placement
+        /// 左からの段。手前の回は、いちばん右の段に置く
+        let lane: Int
+        let isFront: Bool
+        /// 名前とボタンを出すか。ほかの回に覆われるときは、色の線だけにする
+        let showsLabel: Bool
+        /// 1段ごとのずれ。段が多いときは詰めて、どの回の色の線も残す
+        let laneStep: Double
+        var id: String { placement.id }
+        var horizontalOffset: Double { Double(lane) * laneStep }
+        var zIndex: Double { Double(lane) }
+    }
+
+    /// 計測中の回、終わっていない最も早い約束の時間、最も早い回の順で、手前に出す1件を決める
+    static func bands(_ placements: [Placement], status: (ScheduleOccurrence) -> RecordStatus) -> [Band] {
+        let byID = Dictionary(uniqueKeysWithValues: placements.map { ($0.id, $0) })
+        return placements.filter { $0.id == $0.groupIDs.first }.flatMap { head -> [Band] in
+            let group = head.groupIDs.compactMap { byID[$0] }
+            let front = group.last { status($0.segment.occurrence) == .inProgress }
+                ?? group.first { $0.segment.occurrence.schedule.isProtectedTime && status($0.segment.occurrence) != .done }
+                ?? head
+            // 手前の回を右端の段へ移す。元の段が空くなら、その右を1段ずつ詰める
+            let leavesGap = !group.contains { $0.id != front.id && $0.lane == front.lane }
+            let others = group.filter { $0.id != front.id }
+            let lanes = Dictionary(uniqueKeysWithValues: others.map { ($0.id, leavesGap && $0.lane > front.lane ? $0.lane - 1 : $0.lane) })
+            let frontLane = lanes.values.max().map { $0 + 1 } ?? 0
+            func lane(_ item: Placement) -> Int { lanes[item.id] ?? frontLane }
+            let laneStep = min(16, 48 / Double(max(1, frontLane)))
+            return group.map { item in
+                let label = item.top..<(item.top + min(item.height, 44))
+                let isCovered = group.contains {
+                    lane($0) > lane(item) && $0.top < label.upperBound && $0.top + $0.height > label.lowerBound
+                }
+                return Band(placement: item, lane: lane(item), isFront: item.id == front.id, showsLabel: !isCovered, laneStep: laneStep)
+            }
+        }
+    }
+
     struct VerticalMap {
         let minutes: [Double]
         let positions: [Double]

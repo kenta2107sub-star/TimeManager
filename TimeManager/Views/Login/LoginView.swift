@@ -56,8 +56,7 @@ struct LoginView: View {
                     Button("再試行") {
                         Task { await viewModel.signInWithApple() }
                     }
-                    .font(.appFont(.footnote))
-                    .foregroundStyle(Color.appLeafText)
+                    .buttonStyle(TextButtonStyle())
                 }
             }
             .padding(.horizontal, DesignTokens.spacingXL)

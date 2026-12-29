@@ -276,7 +276,6 @@ final class ScheduleFormViewModel: ObservableObject {
         // 保存直後にアプリがバックグラウンドに回っても、Firestoreへの書き込みと通知の
         // 再スケジューリングがOSに中断されず完了するよう保護する（2026-07-24。
         // HomeViewModel.toggleStatusと同種の不具合対策）
-        let savedTitle = title
         let didSucceed = await BackgroundTaskRunner.withProtection(name: "ScheduleForm.save", enabled: !firestoreService.isMemoryOnly) {
             guard canWriteForOpenedOwner else { return false }
             let didWrite: Bool
@@ -297,9 +296,7 @@ final class ScheduleFormViewModel: ObservableObject {
 
         isSaving = false
         pendingEditScopeSchedule = nil
-        if didSucceed {
-            OperationBanner.success("「\(savedTitle)」を保存しました。")
-        } else if !showDocumentNotFoundAlert {
+        if !didSucceed, !showDocumentNotFoundAlert {
             // 入力を直せば保存できる場合は、同じ内容の再試行を出さない
             if rejectedMessage == nil { failedOperation = .save(scope) }
             saveErrorMessage = rejectedMessage ?? "保存に失敗しました。入力は残っています。もう一度お試しください。"
@@ -413,9 +410,7 @@ final class ScheduleFormViewModel: ObservableObject {
                 return false
             }
         }
-        if didSucceed {
-            OperationBanner.success("「\(editingSchedule.title)」を削除しました。")
-        } else if !showDocumentNotFoundAlert {
+        if !didSucceed, !showDocumentNotFoundAlert {
             failedOperation = .delete(scope)
             saveErrorMessage = "削除に失敗しました。もう一度お試しください。"
         }

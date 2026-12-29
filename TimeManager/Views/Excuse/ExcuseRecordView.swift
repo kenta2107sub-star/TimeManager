@@ -10,27 +10,26 @@ struct ExcuseRecordView: View {
         if let target = viewModel.currentTarget {
             ScrollView {
             VStack(alignment: .leading, spacing: DesignTokens.spacingL) {
-                HStack {
-                    Text(viewModel.pendingTargets.count > 1 ? "あと\(viewModel.pendingTargets.count)件" : "これで最後です")
-                        .foregroundStyle(Color.appDuskText)
-                    Spacer()
-                    if viewModel.previousTarget != nil {
-                        Button("1つ前を選び直す") { viewModel.redoPrevious() }
-                            .foregroundStyle(Color.appLeafText)
+                if viewModel.pendingTargets.count > 1 || viewModel.previousTarget != nil {
+                    HStack {
+                        if viewModel.pendingTargets.count > 1 {
+                            Text("あと\(viewModel.pendingTargets.count)件").foregroundStyle(Color.appInkMuted)
+                        }
+                        Spacer()
+                        if viewModel.previousTarget != nil {
+                            Button("1つ前を選び直す") { viewModel.redoPrevious() }.buttonStyle(TextButtonStyle())
+                        }
                     }
+                    .font(.appFont(.subheadline, weight: .bold))
                 }
-                .font(.appFont(.subheadline, weight: .bold))
-                .frame(minHeight: 44)
-                Text("\(viewModel.scheduleTitle(for: target))（\(viewModel.displayDate(for: target))）ができなかった理由を教えてください")
-                    .font(.appFont(.body))
-                    .foregroundStyle(Color.appLeafText)
-                    .lineSpacing(4)
-                    .padding(.leading, 8)
-                    .overlay(alignment: .leading) {
-                        Rectangle()
-                            .fill(Color.appLeaf)
-                            .frame(width: 2)
-                    }
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(viewModel.scheduleTitle(for: target)).font(.appFont(.title2, weight: .bold)).foregroundStyle(Color.appInk)
+                        .accessibilityAddTraits(.isHeader)
+                    Text(viewModel.displayDate(for: target)).font(.appFont(.subheadline, weight: .regular)).foregroundStyle(Color.appInkMuted)
+                    Text("できなかった理由を教えてください").font(.appFont(.body, weight: .regular)).foregroundStyle(Color.appInk)
+                        .padding(.top, 8)
+                }
+                .fixedSize(horizontal: false, vertical: true)
 
                 VStack(spacing: DesignTokens.spacingS) {
                     ForEach(ExcuseReason.allCases, id: \.self) { reason in
@@ -39,29 +38,23 @@ struct ExcuseRecordView: View {
                             Haptics.impact()
                             viewModel.choose(reason)
                         } label: {
-                            Text(reason.label)
-                                .font(.appFont(.body, weight: .regular))
+                            HStack(spacing: 8) {
+                                if isSelected { Image(systemName: "checkmark").accessibilityHidden(true) }
+                                Text(reason.label)
+                            }
+                                .font(.appFont(.body, weight: isSelected ? .bold : .regular))
                                 .frame(maxWidth: .infinity)
                                 .padding()
-                                .background {
-                                    if isSelected {
-                                        LinearGradient(
-                                            colors: [.appButton, .appButtonDeep],
-                                            startPoint: .topLeading,
-                                            endPoint: .bottomTrailing
-                                        )
-                                    } else {
-                                        Color.appCard
-                                    }
-                                }
-                                .foregroundStyle(isSelected ? Color.white : Color.appInk)
+                                .background(isSelected ? Color.appButton : Color.appCard)
+                                .foregroundStyle(isSelected ? Color.appButtonText : Color.appInk)
                                 .overlay {
                                     RoundedRectangle(cornerRadius: DesignTokens.cornerRadiusButton, style: .continuous)
-                                        .stroke(isSelected ? Color.clear : Color.appBorder, lineWidth: 1)
+                                        .strokeBorder(isSelected ? Color.clear : Color.appOutline, lineWidth: 1)
                                 }
                                 .clipShape(RoundedRectangle(cornerRadius: DesignTokens.cornerRadiusButton, style: .continuous))
                                 .appShadow(isSelected ? .raised : .soft)
                         }
+                        .accessibilityAddTraits(isSelected ? .isSelected : [])
                         .animation(DesignTokens.completionAnimation, value: viewModel.selectedReason)
                     }
                 }
@@ -70,9 +63,7 @@ struct ExcuseRecordView: View {
                     // エラーは入力欄の上に置く。下に置くとキーボードと「記録する」に隠れる
                     VStack(alignment: .leading, spacing: 4) {
                         if let errorMessage = viewModel.validationErrorMessage {
-                            Text(errorMessage)
-                                .font(.appFont(.footnote, weight: .semibold))
-                                .foregroundStyle(Color.appDuskText)
+                            FormErrorText(message: errorMessage)
                         }
                         TextField("理由を入力してください", text: $viewModel.reasonNote, axis: .vertical)
                             .lineLimit(3...6)
@@ -88,15 +79,7 @@ struct ExcuseRecordView: View {
             .safeAreaInset(edge: .bottom) {
                 // ほかの理由は、押した時点で記録する
                 if viewModel.selectedReason == .other {
-                    Button {
-                        Haptics.impact()
-                        viewModel.recordCurrent()
-                    } label: {
-                        Text("記録する")
-                    }
-                    .buttonStyle(PrimaryButtonStyle())
-                    .padding(.horizontal).padding(.vertical, 10)
-                    .background(Color.appPaper)
+                    SaveBar(title: "記録する", isBusy: viewModel.isSaving) { viewModel.recordCurrent() }
                 }
             }
             .navigationTitle("できなかった理由")

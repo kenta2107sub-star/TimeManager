@@ -49,12 +49,25 @@ enum AppLockStatusText {
     /// - Parameter allowance: 今日の上限。今日が対象の曜日でなければ`nil`
     static func usageLimit(allowance: Int?, isReached: Bool, subtractsDelay: Bool) -> String {
         guard let allowance else { return "今日は対象の曜日ではありません" }
-        if allowance == 0 { return subtractsDelay ? "前日の遅れにより、今日は使えません" : "今日は使えません" }
+        if allowance == 0 { return subtractsDelay ? "きのうの遅れで、今日は使えません" : "今日は使えません" }
         return isReached ? "今日の\(allowance)分を使い切りました" : "今日は\(allowance)分まで使えます"
+    }
+
+    /// カードに出す、上限が減った理由。決まった上限との差だけを書くので、後から記録が変わっても食い違わない（詳細設計15-5）
+    static func reduction(base: Int, allowance: Int, subtractsDelay: Bool) -> String? {
+        guard subtractsDelay else { return nil }
+        return allowance < base ? "きのうの遅れで、\(base - allowance)分へっています" : "きのうの遅れは引かれていません"
+    }
+
+    /// 対象の曜日を短い文字にする
+    static func weekdays(_ days: Set<Weekday>) -> String {
+        if days.count == Weekday.allCases.count { return "毎日" }
+        if days == [.mon, .tue, .wed, .thu, .fri] { return "月〜金" }
+        return Weekday.allCases.filter(days.contains).map(\.shortLabel).joined(separator: "・")
     }
 
     /// 今日の上限の計算。上限は1日1回だけ決めるため、後から前日の記録が変わると計算と合わなくなる
     static func formula(base: Int, delay: Int, allowance: Int) -> String {
-        max(0, base - delay) == allowance ? "\(base)分 − 前日の遅れ \(delay)分" : "今日最初に開いたときの記録で決まっています"
+        max(0, base - delay) == allowance ? "\(base)分 − きのうの遅れ \(delay)分" : "今日最初に開いたときの記録で決まっています"
     }
 }

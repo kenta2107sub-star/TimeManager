@@ -351,24 +351,8 @@ struct CalendarView: View {
 
     /// FR-05 Step5・ERR-07（2026-07-30追加）
     private var loadErrorBanner: some View {
-        VStack(spacing: 6) {
-            Text("読み込みに失敗しました")
-                .font(.appFont(.footnote, weight: .regular))
-                .foregroundStyle(Color.appDuskText)
-            Button("再読み込み") {
-                viewModel.reload()
-            }
-            .font(.appFont(.footnote, weight: .bold))
-            .foregroundStyle(Color.appLeafText)
-        }
-        .frame(maxWidth: .infinity)
-        .padding(8)
-        .background(Color.appDusk.opacity(0.20))
-        .overlay(alignment: .bottom) {
-            Rectangle()
-                .fill(Color.appDusk.opacity(0.5))
-                .frame(height: 1)
-        }
+        OperationResultBanner(message: "読み込みに失敗しました", isError: true, retry: { viewModel.reload() }, retryTitle: "再読み込み")
+            .padding(.horizontal).padding(.vertical, 8)
     }
 }
 
@@ -669,7 +653,7 @@ private struct DayListView: View {
                              series: { service.privateSeriesForEditing() }, onAdd: onPrivateAdd, onEdit: onPrivateEdit)
             VStack(alignment: .leading) {
                 HStack {
-                    Label("時間の予定", systemImage: "clock").font(.appFont(.headline, weight: .bold)).foregroundStyle(Color.appInk)
+                    Text("時間の予定").font(.appFont(.headline, weight: .bold)).foregroundStyle(Color.appInk)
                     Spacer()
                     if allowsSaving {
                         SavedScheduleMenu(date: date, save: onSaveTapped, apply: onApplyTapped)
@@ -678,7 +662,9 @@ private struct DayListView: View {
                     Button(action: onAddTapped) { Image(systemName: "plus").frame(width: 44, height: 44) }.tint(Color.appLeafText).accessibilityLabel("時間の予定を追加")
                 }
                 ScheduleTimelineView(displayDate: date, segments: viewModel.daySegments,
-                                     category: viewModel.category, editDestination: { occurrence in
+                                     category: viewModel.category, status: { occurrence in
+                    service.record(scheduleId: occurrence.schedule.id, date: occurrence.startDateKey)?.status ?? .notStarted
+                }, editDestination: { occurrence in
                     AnyView(ScheduleEditDestination(occurrence: occurrence, service: viewModel.firestoreService, allowsAppliedPersonalization: true))
                 })
             }.padding(16).softCard()

@@ -128,9 +128,47 @@ final class AppLockViewModel: ObservableObject {
         let selection: FamilyActivitySelection
         let text: String
         let isLocked: Bool
+        var tab = LockTab.usageLimit
+        /// 時間帯ロックの種類（日時指定か、曜日繰り返しか）
+        var kind: ScheduledLockRepeat?
+        /// 監視が外れていて、時刻になっても効かない
+        var isBroken = false
+        var needsAttention: Bool { isLocked || isBroken }
     }
 
-    /// 今日に関わる枠だけを、ロック中のものから並べる。残り時間はAppleの制限で本体から読めないため、上限を書く
+    /// 効いていないもの、ロック中、その他の順。1件しか出さない所で、効いていない知らせが隠れないようにする
+    static func ordered(_ locks: [NowLock]) -> [NowLock] {
+        locks.filter(\.isBroken) + locks.filter { $0.isLocked && !$0.isBroken } + locks.filter { !$0.needsAttention }
+    }
+
+    /// 時間帯ロックのタブで、選んでいない種類の側にある、ロック中か効いていない枠
+    static func hiddenLock(_ locks: [NowLock], selected: ScheduledLockRepeat) -> (lock: NowLock, others: Int)? {
+        let hidden = locks.filter { $0.tab == .scheduledLock && $0.kind != selected && $0.needsAttention }
+        return hidden.first.map { ($0, hidden.count - 1) }
+    }
+
+    /// 知らせを押したとき、その枠が見える所まで移る
+    func show(_ lock: NowLock?, in tab: LockTab) {
+        selectedTab = tab
+        if let kind = lock?.kind {
+            scheduledLockRepeat = kind
+        } else if tab == .scheduledLock, visibleScheduledLockFrames.isEmpty, let frame = scheduledLockActiveFrames.first {
+            scheduledLockRepeat = frame.dateRange == nil ? .weekdays : .date
+        }
+    }
+
+    /// もう一方のタブのロックのうち先頭の1件と、残りの件数。同じ枠を1つの画面に2回出さない（詳細設計15-5）
+    static func otherTabLock(_ locks: [NowLock], selectedTab: LockTab) -> (lock: NowLock, others: Int)? {
+        let others = locks.filter { $0.tab != selectedTab }
+        return others.first.map { ($0, others.count - 1) }
+    }
+
+    /// 時間帯ロックのカードに出す、いまの状態。ロック中か、効いていないときだけ
+    static func notice(_ locks: [NowLock], for id: UUID) -> String? {
+        locks.first { $0.id == id && $0.tab == .scheduledLock && $0.needsAttention }?.text
+    }
+
+    /// 今日に関わる枠だけを並べる。残り時間はAppleの制限で本体から読めないため、上限を書く
     func nowLocks(at date: Date, calendar: Calendar = .current) -> [NowLock] {
         guard isAuthorized else { return [] }
         let limits = activeFrames.filter { $0.activeWeekdays.contains(date.weekday) }.map { frame -> NowLock in
@@ -139,7 +177,7 @@ final class AppLockViewModel: ObservableObject {
                 return NowLock(id: frame.id, selection: frame.restrictedSelection, text: "今日の上限を確認しています", isLocked: false)
             }
             if usageLimitErrors[frame.id] != nil {
-                return NowLock(id: frame.id, selection: frame.restrictedSelection, text: "まだロックされません。監視を登録できていません", isLocked: false)
+                return NowLock(id: frame.id, selection: frame.restrictedSelection, text: "まだロックされません。監視を登録できていません", isLocked: false, isBroken: true)
             }
             let allowance = todayAllowance(for: frame)
             let isReached = screenTimeService.isReachedToday(frame.id)
@@ -150,15 +188,15 @@ final class AppLockViewModel: ObservableObject {
         }
         let schedules = scheduledLockActiveFrames.compactMap { frame -> NowLock? in
             guard let text = frame.statusText(at: date, calendar: calendar) else { return nil }
+            let kind: ScheduledLockRepeat = frame.dateRange == nil ? .weekdays : .date
             // 許可を外して戻すと、始まっている予約の監視は登録し直せない
             guard scheduledLockService.isRegistered(frame) else {
-                return NowLock(id: frame.id, selection: frame.restrictedSelection, text: "まだロックされません。監視が外れています", isLocked: false)
+                return NowLock(id: frame.id, selection: frame.restrictedSelection, text: "まだロックされません。監視が外れています", isLocked: false, tab: .scheduledLock, kind: kind, isBroken: true)
             }
             return NowLock(id: frame.id, selection: frame.restrictedSelection, text: text,
-                           isLocked: shouldShield(frame: frame, now: date, calendar: calendar))
+                           isLocked: shouldShield(frame: frame, now: date, calendar: calendar), tab: .scheduledLock, kind: kind)
         }
-        let all = limits + schedules
-        return all.filter(\.isLocked) + all.filter { !$0.isLocked }
+        return Self.ordered(limits + schedules)
     }
 
     func todayAllowance(for frame: AppLockFrame) -> Int? {
@@ -253,16 +291,12 @@ final class AppLockViewModel: ObservableObject {
         guard canConfirmEditingFrame, let frame = editingFrame else { return }
         let isNewFrame = !screenTimeService.settings.draft.contains(where: { $0.id == frame.id })
             && !screenTimeService.settings.active.contains(where: { $0.id == frame.id })
-        var isRegistered = true
         if isNewFrame {
-            isRegistered = screenTimeService.addFrameImmediately(frame)
+            _ = screenTimeService.addFrameImmediately(frame)
         } else {
             screenTimeService.upsertDraftFrame(frame)
         }
         closeEditSheet()
-        // 監視を登録できていない枠を「保存しました」とは伝えない
-        guard isRegistered else { return }
-        OperationBanner.success("アプリの利用制限を保存しました")
     }
 
     /// モーダルの「削除」タップ時（2026-08-05新設）
@@ -270,7 +304,6 @@ final class AppLockViewModel: ObservableObject {
         guard let frame = editingFrame else { return }
         screenTimeService.deleteDraftFrame(id: frame.id)
         closeEditSheet()
-        OperationBanner.success("利用制限枠の削除を保存しました")
     }
 
     /// モーダルの「キャンセル」タップ時、および確定・削除後のクローズ処理
@@ -350,7 +383,6 @@ final class AppLockViewModel: ObservableObject {
             }
         }
         closeScheduledLockEditor()
-        OperationBanner.success("時間帯ロックを保存しました")
     }
 
     func deleteScheduledLockEditingFrame() {
@@ -358,7 +390,6 @@ final class AppLockViewModel: ObservableObject {
         do {
             try scheduledLockService.deleteDraft(id: frame.id)
             closeScheduledLockEditor()
-            OperationBanner.success("時間帯ロックの削除を保存しました")
         } catch {
             return
         }
@@ -368,7 +399,6 @@ final class AppLockViewModel: ObservableObject {
     func restoreScheduledLockFrame(_ frame: ScheduledLockFrame) {
         do {
             try scheduledLockService.updateDraft(frame)
-            OperationBanner.success("時間帯ロックの削除を取りやめました")
         } catch {
             return
         }
@@ -377,9 +407,6 @@ final class AppLockViewModel: ObservableObject {
     func cancelScheduledLockReservation(_ frame: ScheduledLockFrame) {
         guard scheduledLockService.settings.active.contains(where: { $0.id == frame.id }) else { return }
         scheduledLockService.cancelReservation(id: frame.id)
-        if !scheduledLockService.settings.active.contains(where: { $0.id == frame.id }) {
-            OperationBanner.success("時間帯ロックの予約を取り消しました")
-        }
     }
 
     func reconcileWhenScheduledLockReservationEnds(at end: Date) async {

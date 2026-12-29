@@ -18,18 +18,19 @@ struct PrivateEventFormSheet: View {
     var body: some View {
         NavigationStack {
             Form {
+                Group {
                 if viewModel.isWholeSeriesContext {
                     Section {
                         Text("シリーズ全体の共通設定を編集しています。")
                             .font(.footnote)
                     }
                 }
-                Section("予定名") {
+                Section(titled: "予定名") {
                     TextField("例：買い物", text: $viewModel.title)
                         .accessibilityIdentifier("private-title")
                     fieldError("title")
                 }
-                Section("期間") {
+                Section(titled: "期間") {
                     DatePicker("開始日", selection: Binding(
                         get: { (try? PrivateEventDay(viewModel.date).localDate) ?? Date() },
                         set: { viewModel.date = (try? PrivateEventDay(localDate: $0).raw) ?? viewModel.date }
@@ -45,27 +46,13 @@ struct PrivateEventFormSheet: View {
                         Text("元の回：\(original)／実期間：\(viewModel.dateRangeText)").font(.footnote)
                     }
                 }
-                Section("繰返し") {
+                Section(titled: "繰り返し") {
                     Picker("周期", selection: $viewModel.frequency) {
                         ForEach(PrivateEventRule.Frequency.allCases, id: \.self) { Text($0.label).tag($0) }
                     }
                     if viewModel.frequency == .weekly {
-                        HStack {
-                            ForEach([2, 3, 4, 5, 6, 7, 1], id: \.self) { day in
-                                if let weekday = Weekday(calendarWeekday: day) {
-                                    let isEnabled = viewModel.weekdayCondition.allowsSelection(of: weekday)
-                                    let isSelected = viewModel.repeatWeekdays.contains(day)
-                                    Button(weekday.shortLabel) { viewModel.toggleWeekday(day) }
-                                        .buttonStyle(.borderless)
-                                        .frame(maxWidth: .infinity, minHeight: 44)
-                                        .background(isSelected ? Color.appLeafFaint : Color.clear, in: RoundedRectangle(cornerRadius: 8))
-                                        .disabled(!isEnabled)
-                                        .opacity(isEnabled ? 1 : 0.45)
-                                        .accessibilityLabel(isEnabled ? "\(weekday.shortLabel)曜日" : "\(weekday.shortLabel)曜日、平日のみでは選択できません")
-                                        .accessibilityAddTraits(isSelected ? .isSelected : [])
-                                }
-                            }
-                        }
+                        WeekdaySelector(selectedDays: weekdays, condition: viewModel.weekdayCondition)
+                            .buttonStyle(.borderless)
                         Picker("曜日条件", selection: Binding(
                             get: { viewModel.weekdayCondition }, set: { viewModel.setWeekdayCondition($0) }
                         )) {
@@ -74,18 +61,18 @@ struct PrivateEventFormSheet: View {
                         .pickerStyle(.segmented)
                         .accessibilityIdentifier("private-weekday-condition")
                         if viewModel.weekdayCondition == .businessDaysOnly {
-                            Text(WeeklyDayCondition.businessDaysDescription).font(.footnote).foregroundStyle(.secondary)
+                            Text(WeeklyDayCondition.businessDaysDescription).font(.footnote).foregroundStyle(Color.appInkMuted)
                         }
                         if let notice = viewModel.weekdayConditionNotice {
-                            Text(notice).font(.footnote).foregroundStyle(.secondary)
+                            Text(notice).font(.footnote).foregroundStyle(Color.appInkMuted)
                         }
                         if let error = viewModel.businessDaysError {
-                            Text(error).font(.caption).foregroundStyle(Color.appDuskText)
+                            FormErrorText(message: error)
                         }
                     }
                     if viewModel.businessDaysError == nil { fieldError("repeat") }
                     if viewModel.frequency != .once {
-                        Picker("繰返し終了", selection: $viewModel.endsOnDate) {
+                        Picker("繰り返し終了", selection: $viewModel.endsOnDate) {
                             Text("終了なし").tag(false); Text("指定日まで").tag(true)
                         }
                         if viewModel.endsOnDate {
@@ -95,17 +82,19 @@ struct PrivateEventFormSheet: View {
                             ), displayedComponents: .date)
                         }
                         Text("指定日までの場合、自動生成する回の開始日がこの日まで。最終回の期間末尾や個別に編集した回は上限を越えて保持されます。")
-                            .font(.footnote).foregroundStyle(.secondary)
-                        Text("存在しない月31日・年2/29の回は作成せず、末日へ丸めません。")
-                            .font(.footnote).foregroundStyle(.secondary)
+                            .font(.footnote).foregroundStyle(Color.appInkMuted)
+                        if viewModel.frequency == .monthly || viewModel.frequency == .yearly {
+                            Text("31日や2月29日がない月・年には、その回を作りません。")
+                                .font(.footnote).foregroundStyle(Color.appInkMuted)
+                        }
                         fieldError("repeatUntil")
                     }
                 }
-                Section("色") {
+                Section(titled: "色") {
                     EventColorPicker(colorHex: $viewModel.colorHex)
                     fieldError("colorHex")
                 }
-                Section("メモ（任意）") {
+                Section(titled: "メモ（任意）") {
                     TextField("メモ", text: $viewModel.memo, axis: .vertical)
                         .lineLimit(3...6)
                         .accessibilityIdentifier("private-memo")
@@ -115,11 +104,21 @@ struct PrivateEventFormSheet: View {
                     Section {
                         Button(viewModel.isWholeSeriesContext ? "シリーズ全体を削除" : "この予定を削除",
                                role: .destructive) { confirmDelete = true }
-                            .buttonStyle(.borderless)
+                            .buttonStyle(TextButtonStyle(color: .appDestructive, fillsWidth: true))
                     }
                 }
+                }
+                .listRowBackground(Color.appCard)
             }
+            .scrollContentBackground(.hidden)
+            .background(Color.appPaper.ignoresSafeArea())
             .disabled(viewModel.isSaving)
+            .safeAreaInset(edge: .bottom) {
+                SaveBar(isBusy: viewModel.isSaving, isDisabled: viewModel.businessDaysError != nil, identifier: "private-save") {
+                    if viewModel.isSeries && !viewModel.isWholeSeriesContext { confirmSave = true }
+                    else { Task { if await viewModel.save() { dismiss() } } }
+                }
+            }
             .safeAreaInset(edge: .top) {
                 if viewModel.canRetryOperation, let message = viewModel.errorMessage {
                     OperationResultBanner(message: message, isError: true, retry: {
@@ -137,25 +136,16 @@ struct PrivateEventFormSheet: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("キャンセル") { if hasChanges { isConfirmingDiscard = true } else { dismiss() } }.disabled(viewModel.isSaving)
-                }
-                ToolbarItem(placement: .confirmationAction) {
-                    if viewModel.isSaving { ProgressView("保存中") }
-                    else {
-                        Button("保存") {
-                            if viewModel.isSeries && !viewModel.isWholeSeriesContext { confirmSave = true }
-                            else { Task { if await viewModel.save() { dismiss() } } }
-                        }
-                        .disabled(viewModel.businessDaysError != nil)
-                        .accessibilityIdentifier("private-save")
-                    }
+                    Button("キャンセル") { if hasChanges { isConfirmingDiscard = true } else { dismiss() } }
+                        .foregroundStyle(Color.appInkMuted)
+                        .disabled(viewModel.isSaving)
                 }
             }
             .confirmationDialog("保存する範囲（元の回：\(viewModel.originalStartDate ?? viewModel.date)、実期間：\(viewModel.dateRangeText)）", isPresented: $confirmSave, titleVisibility: .visible) {
                 ForEach(PrivateEventEditScope.allCases, id: \.self) { scope in
                     Button(scope.label) { Task { if await viewModel.save(scope: scope) { dismiss() } } }
                 }
-                Button("キャンセル", role: .cancel) {}
+                Button("やめる", role: .cancel) {}
             }
             .confirmationDialog(deletePrompt, isPresented: $confirmDelete, titleVisibility: .visible) {
                 if viewModel.isWholeSeriesContext {
@@ -167,7 +157,7 @@ struct PrivateEventFormSheet: View {
                 } else {
                     Button("この予定全体を削除", role: .destructive) { Task { if await viewModel.delete() { dismiss() } } }
                 }
-                Button("キャンセル", role: .cancel) {}
+                Button("やめる", role: .cancel) {}
             }
             .alert("プライベートの予定", isPresented: Binding(
                 get: { viewModel.errorMessage != nil && !viewModel.canRetryOperation },
@@ -181,6 +171,19 @@ struct PrivateEventFormSheet: View {
         .tint(Color.appLeafText)
     }
 
+    /// 曜日の番号（1=日曜）で持つ値を、共通の曜日の部品へ渡す
+    private var weekdays: Binding<Set<Weekday>> {
+        Binding(
+            get: { Set(viewModel.repeatWeekdays.compactMap(Weekday.init(calendarWeekday:))) },
+            set: { days in
+                for number in 1...7 {
+                    guard let day = Weekday(calendarWeekday: number) else { continue }
+                    if days.contains(day) != viewModel.repeatWeekdays.contains(number) { viewModel.toggleWeekday(number) }
+                }
+            }
+        )
+    }
+
     private var deletePrompt: String {
         if viewModel.isWholeSeriesContext { return "このシリーズ全体を削除しますか？" }
         return "削除する範囲（元の回：\(viewModel.originalStartDate ?? viewModel.date)、実期間：\(viewModel.dateRangeText)）"
@@ -188,7 +191,7 @@ struct PrivateEventFormSheet: View {
 
     @ViewBuilder private func fieldError(_ key: String) -> some View {
         if let error = viewModel.validationErrors[key] {
-            Text(error).font(.caption).foregroundStyle(Color.appDuskText)
+            FormErrorText(message: error)
         }
     }
 }
