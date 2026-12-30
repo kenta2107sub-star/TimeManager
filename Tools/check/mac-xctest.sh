@@ -1,12 +1,13 @@
 #!/bin/bash
-# 計算だけのテストを、シミュレータを使わずに Mac の XCTest で動かす（1組1分ほど）。
+# 計算と保存のテストを、シミュレータを使わずに Mac の XCTest で動かす（1組1分ほど。store だけは組み立てに5分以上かかる）。
 #
 # 使い方: /bin/bash Tools/check/mac-xctest.sh all      全部の組を並列で動かす
-#         /bin/bash Tools/check/mac-xctest.sh <offline|history|applock|guidance> ...
+#         /bin/bash Tools/check/mac-xctest.sh <offline|history|applock|guidance|store> ...
 #
 #   offline  圏外の保存、ウィジェットの記録、起動・復帰の順序、Live Activityの文字列化
 #   history  「今後すべて」の履歴、私用の日付の移動、約束の変更は明日から
 #   applock  アプリロックの監視の判断（サービスを通すテストは含まない）
+#   store    FirestoreService（メモリ上の経路）、通知の内容、画面のViewModel。代役は linux-stubs/ を使う
 #   guidance 残り時間、ウィジェットに出す回、予定の長さ、未実施の減点、重なる予定の並べ方
 #
 # 製品コードとテストの写しを DerivedData/checks/mac に作って動かす。元のファイルは変えない。
@@ -26,7 +27,7 @@ COMMON=(Models/Schedule Models/PromiseSupport Models/PromiseChange Models/Record
         Models/PrivateEventRecurrence Models/ScheduleHistory Services/JapaneseHolidayProvider
         Utilities/ScheduleTiming Extensions/Date+TimeManager)
 
-if [ "${1:-all}" = all ]; then set -- offline history applock guidance; fi
+if [ "${1:-all}" = all ]; then set -- offline history applock guidance store; fi
 if [ $# -gt 1 ]; then
   pids=(); rc=0
   for n in "$@"; do /bin/bash "$0" "$n" & pids+=($!); done
@@ -34,7 +35,7 @@ if [ $# -gt 1 ]; then
   exit $rc
 fi
 
-NAME="$1"; TESTS=(); SOURCES=(); STUBS=()
+NAME="$1"; TESTS=(); SOURCES=(); STUBS=(); MODULE=T; OPT=-Onone
 case "$NAME" in
   offline)
     TESTS=(OfflineWriteTests WidgetRecordSyncTests ForegroundRefreshTests)
@@ -52,6 +53,21 @@ case "$NAME" in
   guidance)
     TESTS=(RecordGuidanceTests DelayPenaltyTests TimelineBandTests)
     SOURCES=("${COMMON[@]}" Models/WidgetScheduleEntry Utilities/RemainingTime Utilities/DelayPenalty) ;;
+  store)
+    MODULE=TimeManager   # テストの中に TimeManager.型名 と書いた所がある
+    OPT=-O               # 最適化なしだと、async の関数が待ち続けて止まることがある（Swift 5.9.2。linux-xctest.py と同じ）
+    TESTS=(FirestoreServiceScheduleMatchingTests HomeViewModelTests PrivateEventRecurrenceTests PrivateEventTests RangeTimelineViewModelTests
+           SavedScheduleOccurrenceTests SavedScheduleRegressionTests ScheduleFormOperationTests ScheduleNotificationTests GardenViewModelTests
+           RecordTests ScheduleTests PromiseStoreTests)
+    SOURCES=(Extensions/Date+TimeManager Resources/MockData Views/Components/OperationResultBanner)
+    for f in "$REPO"/TimeManager/{Models,Utilities,Services,ViewModels}/*.swift; do
+      f="${f#$REPO/TimeManager/}"; f="${f%.swift}"
+      case "${f##*/}" in   # 画面・Screen Time・ログインに触れるものは、代役か対象外
+        LiveActivityRecordIntents|ScheduledLockSettings|ScreenTimeSettings|TimeManagerActivityAttributes) ;;
+        AppForegroundRefresh|FirebaseAuthService|LiveActivityService|ScheduledLockService|ScreenTimeService|AppLockViewModel|AuthViewModel) ;;
+        *) SOURCES+=("$f") ;;
+      esac
+    done ;;
   *) echo "組の名前が違います: $NAME"; exit 2 ;;
 esac
 
@@ -71,6 +87,23 @@ for s in "${SOURCES[@]}"; do
   sed -e '/^import ActivityKit/d' -e 's/, options: \.atomic//' -e 's/Bundle\.main/Bundle(for: HarnessMarker.self)/' \
       "$REPO/TimeManager/$s.swift" > "$W/src/${s##*/}.swift" || exit 1
 done
+if [ "$NAME" = store ]; then
+  for s in FirebaseStub AppleStub; do cp "$HERE/linux-stubs/$s.swift" "$W/src/" || exit 1; done
+  # App Groupの置き場所を、写しの一時フォルダへ向ける
+  cat > "$W/src/GroupStub.swift" <<'EOF'
+import Foundation
+extension FileManager {
+    func containerURL(forSecurityApplicationGroupIdentifier id: String) -> URL? {
+        let url = URL(fileURLWithPath: ProcessInfo.processInfo.environment["TMPDIR"]!).appendingPathComponent(id)
+        try? createDirectory(at: url, withIntermediateDirectories: true)
+        return url
+    }
+}
+EOF
+  sed -i '' -E -e '/^import (FirebaseFirestore|FirebaseAuth|OSLog|UIKit|UserNotifications|WidgetKit|SwiftUI|DeviceActivity|FamilyControls|ManagedSettings)$/d' "$W"/src/*.swift
+  sed -i '' -e '/^struct OperationAppearance/,$d' "$W/src/OperationResultBanner.swift"   # 画面の部品と同じファイルの、知らせの部分だけを使う
+  for f in "$W"/src/*.swift; do grep -q '^import Foundation' "$f" || printf 'import Foundation\n%s\n' "$(cat "$f")" > "$f.new" && [ -f "$f.new" ] && mv "$f.new" "$f"; done
+fi
 for s in ${STUBS[@]+"${STUBS[@]}"}; do cp "$HERE/stubs/$s.swift" "$W/src/" || exit 1; done
 printf 'final class HarnessMarker {}\n' > "$W/src/HarnessMarker.swift"
 find "$REPO/TimeManager" -name JapaneseHolidays.csv -exec cp {} "$W/T.xctest/Contents/Resources/" \;
@@ -79,9 +112,9 @@ cat > "$W/T.xctest/Contents/Info.plist" <<'EOF'
 <plist version="1.0"><dict><key>CFBundleExecutable</key><string>T</string><key>CFBundleIdentifier</key><string>local.t</string><key>CFBundlePackageType</key><string>BNDL</string></dict></plist>
 EOF
 
-if ! "$DEV/Toolchains/XcodeDefault.xctoolchain/usr/bin/swiftc" -swift-version 5 -D DEBUG \
+if ! "$DEV/Toolchains/XcodeDefault.xctoolchain/usr/bin/swiftc" -swift-version 5 "$OPT" -D DEBUG \
   -sdk "$DEV/Platforms/MacOSX.platform/Developer/SDKs/MacOSX.sdk" -target "$(uname -m)-apple-macosx13.0" \
-  -module-cache-path "$BASE/mc-$NAME" -module-name T -F "$FW" -I "$LIB" -L "$LIB" -framework XCTest \
+  -module-cache-path "$BASE/mc-$NAME" -module-name "$MODULE" -F "$FW" -I "$LIB" -L "$LIB" -framework XCTest \
   -Xlinker -rpath -Xlinker "$FW" -Xlinker -rpath -Xlinker "$LIB" \
   -emit-library -Xlinker -bundle -o "$W/T.xctest/Contents/MacOS/T" "$W"/src/*.swift > "$W/build.log" 2>&1; then
   echo "[$NAME] ビルド失敗（$W/build.log）"
