@@ -26,17 +26,11 @@ final class PromiseChangeTests: XCTestCase {
         inputs(schedule).occurrences(on: try PrivateEventDay(day), calendar: calendar).first?.schedule
     }
 
-    /// `FirestoreService.updateSchedule`と同じ順に判断する
+    /// `FirestoreService.updateSchedule`と同じ関数で判断する
     private func change(_ schedule: Schedule, now: Date? = nil, records: [Record] = [], _ edit: (inout Schedule) -> Void) throws -> Schedule {
         var edited = schedule
         edit(&edited)
-        let now = now ?? date(today), inputs = inputs(schedule, records: records)
-        let boundary = inputs.changeBoundary(for: schedule, now: now, calendar: calendar)
-        let created = schedule.createdAt.map { ScheduleTiming.dateKey($0, calendar: calendar) }
-        guard inputs.fixedPromise(id: schedule.id, now: now, calendar: calendar) != nil else {
-            return schedule.changingFuture(to: edited, from: boundary, createdDay: created)
-        }
-        return try schedule.changingPromise(to: edited, from: boundary, today: PromiseToday(day: today, tomorrow: tomorrow), createdDay: created)
+        return try inputs(schedule, records: records).changing(schedule, to: edited, now: now ?? date(today), calendar: calendar)
     }
 
     // MARK: - 明日から効く変更
@@ -150,6 +144,68 @@ final class PromiseChangeTests: XCTestCase {
         XCTAssertEqual(try occurrence(stronger, on: today)?.promiseSupport.nag?.everyMinutes, 3)
         XCTAssertEqual(try occurrence(stronger, on: today)?.startTime, "22:30")
         XCTAssertEqual(try occurrence(stronger, on: tomorrow)?.startTime, "23:00")
+    }
+
+    /// 毎日の約束でも、0時を過ぎて続いている前の日の回は、カテゴリと一緒に弱めても変わらない
+    func testYesterdaysRunningOccurrenceKeepsItsSupportWhenTheCategoryAlsoChanges() throws {
+        var overnight = make()
+        overnight.startTime = "23:00"
+        overnight.endTime = "01:00"
+        overnight.support = PromiseSupport(nag: PromiseNag(everyMinutes: 10, times: 3))
+        let early = date(today, 0, 10)
+        let together = try change(overnight, now: early) { $0.categoryId = "work"; $0.support = PromiseSupport(nag: nil); $0.followUpMinutesList = [] }
+        let categoryFirst = try change(overnight, now: early) { $0.categoryId = "work" }
+        let inTurn = try change(categoryFirst, now: early) { $0.support = PromiseSupport(nag: nil); $0.followUpMinutesList = [] }
+        for changed in [together, inTurn] {
+            for day in ["2026-12-29", today] {
+                XCTAssertEqual(try occurrence(changed, on: day)?.promiseSupport.nag, PromiseNag(everyMinutes: 10, times: 3), day)
+                XCTAssertEqual(try occurrence(changed, on: day)?.followUpMinutesList, [5], day)
+            }
+            XCTAssertEqual(try occurrence(changed, on: "2026-12-29")?.categoryId, "sleep")
+            XCTAssertEqual(try occurrence(changed, on: today)?.categoryId, "work")
+            XCTAssertNil(try occurrence(changed, on: tomorrow)?.promiseSupport.nag)
+        }
+    }
+
+    /// 明日からの変更が決まった後のカテゴリの変更も、始まっていない今日の回に効く
+    func testCategoryChangedAfterAPendingChangeReachesToday() throws {
+        let pending = try change(make()) { $0.support = PromiseSupport(nag: nil) }
+        let changed = try change(pending) { $0.categoryId = "work" }
+        XCTAssertEqual(try occurrence(changed, on: today)?.categoryId, "work")
+        XCTAssertEqual(try occurrence(changed, on: today)?.promiseSupport.nag, .standard)
+        XCTAssertNil(try occurrence(changed, on: tomorrow)?.promiseSupport.nag)
+        let started = try change(pending, now: date(today, 22, 40)) { $0.categoryId = "work" }
+        XCTAssertEqual(try occurrence(started, on: today)?.categoryId, "sleep", "始まった回は変えない")
+        XCTAssertEqual(try occurrence(started, on: tomorrow)?.categoryId, "work")
+        // 過去の回は書き換えない。何度変えても、版の区切りは1日ずつ正しく並ぶ
+        let twice = try change(changed) { $0.categoryId = "study" }
+        for value in [changed, twice, started] {
+            for past in ["2026-12-01", "2026-12-29"] {
+                XCTAssertEqual(try occurrence(value, on: past)?.categoryId, "sleep", past)
+                XCTAssertEqual(try occurrence(value, on: past)?.promiseSupport.nag, .standard, past)
+            }
+            let untils = (value.pastVersions ?? []).map(\.until)
+            XCTAssertEqual(untils, Array(Set(untils)).sorted())
+        }
+        XCTAssertEqual(try occurrence(twice, on: today)?.categoryId, "study")
+        // 催促を元に戻しても、カテゴリの区切りは残る
+        let restored = try change(changed) { $0.support = nil }
+        XCTAssertEqual(try occurrence(restored, on: "2026-12-29")?.categoryId, "sleep")
+        XCTAssertEqual(try occurrence(restored, on: today)?.categoryId, "work")
+        XCTAssertEqual(try occurrence(restored, on: tomorrow)?.promiseSupport.nag, .standard)
+    }
+
+    /// 開始時刻を過ぎてからカテゴリと一緒に強めても、強めた催促は今日の回に効く
+    func testStrengtheningWithTheCategoryAfterTheStartReachesToday() throws {
+        let changed = try change(make(), now: date(today, 22, 40)) {
+            $0.categoryId = "work"
+            $0.support = PromiseSupport(nag: PromiseNag(everyMinutes: 3, times: 6))
+            $0.followUpMinutesList = [5, 15]
+        }
+        XCTAssertEqual(try occurrence(changed, on: today)?.promiseSupport.nag?.everyMinutes, 3)
+        XCTAssertEqual(try occurrence(changed, on: today)?.followUpMinutesList, [5, 15])
+        XCTAssertEqual(try occurrence(changed, on: today)?.categoryId, "sleep")
+        XCTAssertEqual(try occurrence(changed, on: tomorrow)?.categoryId, "work")
     }
 
     func testRestoringTheOriginalRemovesThePendingChange() throws {

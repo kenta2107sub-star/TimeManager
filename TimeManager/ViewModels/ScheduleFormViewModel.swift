@@ -213,7 +213,7 @@ final class ScheduleFormViewModel: ObservableObject {
         guard restoredWeekdays.isEmpty else { return false }
         let draft = buildSchedule(pledge: nil)
         // 補助は1回だけの変更に含めない。今日の約束を1回だけ弱めることもできない（FR-32）
-        guard draft.support == openedDraft.support, !(isToday && changesPromiseFromTomorrow) else { return false }
+        guard !draft.isProtectedTime || draft.support == openedDraft.support, !(isToday && changesPromiseFromTomorrow) else { return false }
         return ScheduleEdit.hasSameRecurrence(openedDraft, draft)
     }
 
@@ -325,8 +325,10 @@ final class ScheduleFormViewModel: ObservableObject {
     /// 今の入力を「今後すべて」で保存したとき、今日の約束が変わらず、明日から変わるか
     var changesPromiseFromTomorrow: Bool {
         guard let editingSchedule else { return false }
-        return firestoreService.weakensPromiseToday(id: editingSchedule.id,
-                                                    to: futureEdit(of: editingSchedule, draft: buildSchedule(pledge: nil)).schedule)
+        let edit = futureEdit(of: editingSchedule, draft: buildSchedule(pledge: nil))
+        // 名前・カテゴリ・メモは今日から効く。明日からの変更が既に決まっていても、それを今回の変更とみなさない
+        guard edit.changesRecurrence || !edit.changedKeys.isSubset(of: ["title", "categoryId", "motivationText"]) else { return false }
+        return firestoreService.weakensPromiseToday(id: editingSchedule.id, to: edit.schedule)
     }
 
     /// 「今後すべて」で削除したとき、今日の約束が残るか
@@ -383,6 +385,9 @@ final class ScheduleFormViewModel: ObservableObject {
         } catch FirestoreServiceError.promiseTodayIsFixed {
             rejectedMessage = Self.fixedPromiseMessage(isRepeating: editingSchedule?.repeatType != .once)
             return false
+        } catch FirestoreServiceError.alreadyEnds {
+            rejectedMessage = Self.endsTomorrowMessage
+            return false
         } catch FirestoreServiceError.documentNotFound where editingSchedule != nil && scope != .thisOnly {
             showDocumentNotFoundAlert = true
             return false
@@ -390,6 +395,9 @@ final class ScheduleFormViewModel: ObservableObject {
             return false
         }
     }
+
+    /// 終わる日が決まっている予定を「今後すべて」で変えようとしたとき（ERR-44）
+    static let endsTomorrowMessage = "この予定は今日で終わります。明日からの予定があれば、そちらを開いて変えてください"
 
     private static func fixedPromiseMessage(isRepeating: Bool) -> String {
         "今日の約束は変更できません。" + (isRepeating ? "「今後すべて」を選ぶと、明日から変わります。" : "明日からの予定として追加してください。")
@@ -415,6 +423,12 @@ final class ScheduleFormViewModel: ObservableObject {
         } catch FirestoreServiceError.promiseTodayIsFixed {
             rejectedMessage = Self.fixedPromiseMessage(isRepeating: false)
             return false
+        } catch FirestoreServiceError.alreadyEnds {
+            rejectedMessage = Self.endsTomorrowMessage
+            return false
+        } catch FirestoreServiceError.documentNotFound {
+            showDocumentNotFoundAlert = true
+            return false
         } catch {
             return false
         }
@@ -426,6 +440,9 @@ final class ScheduleFormViewModel: ObservableObject {
     /// 削除直後にアプリがバックグラウンドに回っても中断されず完了するよう保護する（2026-07-24）
     func delete(scope: EditScope) async -> Bool {
         guard let editingSchedule, !isSaving else { return false }
+        // 応答が切れただけで削除は済んでいたとき、やり直しを失敗にしない
+        var isRetry = false
+        if case .delete = failedOperation { isRetry = true }
         clearOperationError()
         isSaving = true
         defer { isSaving = false }
@@ -449,6 +466,10 @@ final class ScheduleFormViewModel: ObservableObject {
                 return false
             } catch FirestoreServiceError.promiseTodayIsFixed {
                 rejectedMessage = "今日の約束は、今日は削除できません"
+                return false
+            } catch FirestoreServiceError.alreadyEnds {
+                if isRetry { return true }
+                rejectedMessage = Self.endsTomorrowMessage
                 return false
             } catch {
                 return false

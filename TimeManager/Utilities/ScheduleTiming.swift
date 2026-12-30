@@ -91,7 +91,8 @@ enum ScheduleTimelineLayout {
     /// 24時の下に足す余白。今日は、夜でも赤い線を一番上まで動かせるように、枠の高さと同じだけ足す
     static func bottomSpace(isToday: Bool) -> Double { isToday ? viewportHeight : 54 }
 
-    /// 時間軸を動かすきっかけ。時刻が進んだだけや、予定が増えただけでは動かさない
+    /// 時間軸を動かすきっかけ。時刻が進んだだけや、予定が増えただけでは動かさない。
+    /// `segmentsDay`は予定が0件なら`nil`。起動直後は0件で始まり、届くと軸が伸びて位置がずれるので、そのときは動かす
     struct FocusTarget: Equatable {
         let day: String
         let segmentsDay: String?

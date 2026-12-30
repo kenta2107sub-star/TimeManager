@@ -103,13 +103,33 @@ final class ScheduleNotificationTests: XCTestCase {
         XCTAssertEqual(overnight.first?.identifier, "p_2026-12-30_nag3")
     }
 
-    func testNagNeverPushesOutTheOtherNotifications() {
+    /// 予約の枠（64件）は、今日と明日の通知、今日と明日の催促、3日目以降の通知の順に使う（2026-12-30に本人が選択）
+    func testNagComesBeforeLaterDaysButNeverPushesOutTodayAndTomorrow() {
+        let now = day("2026-12-30").addingTimeInterval(12 * 3600)
+        func count(_ all: [UNNotificationRequest], _ suffix: String, _ days: [String]) -> Int {
+            all.filter { request in request.identifier.contains(suffix) && days.contains { request.identifier.contains($0) } }.count
+        }
+        let near = ["2026-12-30", "2026-12-31"], later = ["2027-01-01", "2027-01-02", "2027-01-03", "2027-01-04", "2027-01-05"]
+
+        // 普通の予定が多く、7日分の開始の通知だけで枠が埋まる場合
+        let ordinary = (0..<9).map { index -> Schedule in
+            var value = promise("o\(index)", start: String(format: "%02d:00", 13 + index), end: String(format: "%02d:30", 13 + index))
+            value.isProtectedTime = false
+            return value
+        }
+        let busy = requests(ordinary + [promise()], from: now)
+        XCTAssertEqual(busy.count, 64)
+        XCTAssertEqual(count(busy, "_reminder", near), 20, "今日と明日の開始は全部残る")
+        XCTAssertEqual(count(busy, "_nag", near), 12, "今日と明日の催促も全部入る")
+        XCTAssertEqual(count(busy, "_reminder", later), 32, "残りの枠を、近い日の開始から使う")
+
+        // 約束が多く、催促だけで枠を超える場合
         let many = (0..<6).map { promise("p\($0)", start: String(format: "%02d:00", 14 + $0), end: String(format: "%02d:50", 14 + $0)) }
-        let all = requests(many, from: day("2026-12-30").addingTimeInterval(12 * 3600))
-        XCTAssertEqual(all.count, 64)
-        XCTAssertEqual(all.filter { $0.identifier.hasSuffix("_reminder") }.count, 42)
-        XCTAssertEqual(all.filter { $0.identifier.contains("_nag") }.count, 22)
-        XCTAssertTrue(all.filter { $0.identifier.contains("_nag") }.allSatisfy { $0.identifier.contains("2026-12-30") }, "近い回から入れる")
+        let full = requests(many, from: now)
+        XCTAssertEqual(full.count, 64)
+        XCTAssertEqual(count(full, "_reminder", near), 12)
+        XCTAssertEqual(count(full, "_nag", ["2026-12-30"]), 36, "近い回の催促から入れる")
+        XCTAssertEqual(count(full, "_nag", ["2026-12-31"]), 16)
     }
 
     func testOrdinaryScheduleHasNoButton() {

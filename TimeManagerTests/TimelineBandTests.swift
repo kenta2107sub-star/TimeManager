@@ -111,6 +111,7 @@ final class TimelineBandTests: XCTestCase {
         }
         let base = target("2026-12-30", "2026-12-30", 0)
         XCTAssertEqual(base, target("2026-12-30", "2026-12-30", 0))
+        XCTAssertNotEqual(target("2026-12-30", nil, 0), base, "起動した後に予定が届いたら、合わせ直す")
         XCTAssertNotEqual(base, target("2026-12-31", "2026-12-30", 0))
         XCTAssertNotEqual(base, target("2026-12-30", "2026-12-31", 0))
         XCTAssertNotEqual(base, target("2026-12-30", "2026-12-30", 1))

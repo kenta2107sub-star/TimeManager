@@ -160,6 +160,9 @@ struct AppliedScheduleRow: Codable, Hashable, Identifiable {
                         occurrenceExclusions: occurrenceExclusions)
     }
 
+    /// 終わる日が決まっている行の、その日。明日から普通の予定に切り替えたか、「今後すべて」で消した行にある
+    var closedFrom: String? { versions.last?.validUntil }
+
     mutating func close(from boundary: String) {
         versions.removeAll { $0.validFrom >= boundary }
         if let index = versions.indices.last, versions[index].includes(boundary) {
@@ -453,6 +456,34 @@ struct ScheduleOccurrenceInputs {
               let schedule = occurrences(on: day, calendar: calendar).first(where: { $0.schedule.id == id })?.schedule,
               schedule.isProtectedTime, createdDay(id: id, calendar: calendar) != today else { return nil }
         return schedule
+    }
+
+    /// 前の日に始まって、まだ終わっていない約束の回（詳細設計15-2の「0時をまたぐ約束」）
+    func runningPromise(id: String, now: Date, calendar: Calendar) -> Schedule? {
+        guard let yesterday = calendar.date(byAdding: .day, value: -1, to: now),
+              let day = try? PrivateEventDay(ScheduleTiming.dateKey(yesterday, calendar: calendar)),
+              let schedule = occurrences(on: day, calendar: calendar).first(where: { $0.schedule.id == id })?.schedule,
+              schedule.isProtectedTime,
+              let interval = ScheduleTiming.interval(startDate: yesterday, startTime: schedule.startTime, endTime: schedule.endTime, calendar: calendar),
+              interval.end > now else { return nil }
+        return schedule
+    }
+
+    /// 「今後すべて」の変更の結果。今日の約束と、前の日から続いている約束は弱めない（詳細設計15-2）
+    func changing(_ stored: Schedule, to edited: Schedule, now: Date, calendar: Calendar, restoring: Set<Weekday> = []) throws -> Schedule {
+        let boundary = changeBoundary(for: stored, now: now, calendar: calendar)
+        let created = stored.createdAt.map { ScheduleTiming.dateKey($0, calendar: calendar) }
+        if fixedPromise(id: stored.id, now: now, calendar: calendar) != nil, let tomorrow = calendar.date(byAdding: .day, value: 1, to: now) {
+            var current = stored
+            current.pastVersions = nil   // 決まっている明日からの変更を除いて、今日の回だけで判断する
+            let day = ScheduleTiming.dateKey(now, calendar: calendar)
+            let today = PromiseToday(day: day, tomorrow: ScheduleTiming.dateKey(tomorrow, calendar: calendar),
+                                     hasStarted: changeBoundary(for: current, now: now, calendar: calendar) > day)
+            return try stored.changingPromise(to: edited, from: boundary, today: today, createdDay: created, restoring: restoring)
+        }
+        let weakensRunning = runningPromise(id: stored.id, now: now, calendar: calendar).map { PromiseChange(from: $0, to: edited).weakens } ?? false
+        if weakensRunning, stored.repeatType == .once, edited.repeatType == .once { throw PromiseTodayIsFixed() }
+        return stored.changingFuture(to: edited, from: boundary, createdDay: created, restoring: restoring, keepsSupport: weakensRunning)
     }
 
     private func createdDay(id: String, calendar: Calendar) -> String? {

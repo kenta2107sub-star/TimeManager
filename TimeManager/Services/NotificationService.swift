@@ -117,11 +117,15 @@ final class NotificationService: NSObject, ObservableObject, UNUserNotificationC
         let calendar = Calendar.current
         let today = calendar.startOfDay(for: now)
         let ownerTag = ownerID.map(Self.ownerTag)
-        var requests: [UNNotificationRequest] = []
+        // 予約の枠は、今日と明日の通知、今日と明日の催促、3日目以降の通知の順に使う（詳細設計15-3）
+        var near: [UNNotificationRequest] = []
         var nags: [UNNotificationRequest] = []
+        var later: [UNNotificationRequest] = []
         for offset in -1..<horizonDays {
             guard let date = calendar.date(byAdding: .day, value: offset, to: today) else { continue }
             let dateKey = date.dateKey
+            var requests: [UNNotificationRequest] = []
+            defer { if offset <= nagDays { near += requests } else { later += requests } }
             for schedule in schedules(date) {
                 let status = records.first { $0.scheduleId == schedule.id && $0.date == dateKey }?.status ?? .notStarted
                 let isCompletedForDate = status == .done
@@ -208,9 +212,7 @@ final class NotificationService: NSObject, ObservableObject, UNUserNotificationC
         func sorted(_ requests: [UNNotificationRequest]) -> [UNNotificationRequest] {
             requests.sorted { (fireTime($0), $0.identifier) < (fireTime($1), $1.identifier) }
         }
-        // 催促で枠を使い切ると、先の日の開始の通知が届かなくなる。催促は残った枠にだけ入れる
-        let main = Array(sorted(requests).prefix(pendingLimit))
-        return sorted(main + Array(sorted(nags).prefix(pendingLimit - main.count)))
+        return sorted(Array((sorted(near) + sorted(nags) + sorted(later)).prefix(pendingLimit)))
     }
 
     /// FR-08 Step3・FR-09 Step5：statusがdoneになった際、当日分の未発火followUp通知をキャンセルする

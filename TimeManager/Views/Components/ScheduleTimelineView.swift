@@ -33,8 +33,8 @@ struct ScheduleTimelineView: View {
             let currentMinute = ScheduleTiming.currentMinute(on: displayDate, at: context.date)
             let focus = ScheduleTimelineLayout.FocusTarget(day: displayDate.dateKey, segmentsDay: segments.first?.displayDateKey, request: focusRequest)
             // 復帰した直後は`context.date`が古いことがあるので、動かす先だけは今の時刻から求める
-            let focusTop = ScheduleTimelineLayout.focusTop(firstSegment: placements.first?.segment,
-                currentMinute: ScheduleTiming.currentMinute(on: displayDate, at: Date()), map: map)
+            let focusMinute = ScheduleTiming.currentMinute(on: displayDate, at: Date())
+            let focusTop = ScheduleTimelineLayout.focusTop(firstSegment: placements.first?.segment, currentMinute: focusMinute, map: map)
             GeometryReader { geometry in
                 ScrollViewReader { proxy in
                     ScrollView(.vertical) {
@@ -87,7 +87,7 @@ struct ScheduleTimelineView: View {
                         }
                         .frame(width: geometry.size.width,
                                height: max(retainedContentHeight, map.y(at: 1440), (markerTops.values.max() ?? 0) + 44)
-                                + ScheduleTimelineLayout.bottomSpace(isToday: currentMinute != nil), alignment: .topLeading)
+                                + ScheduleTimelineLayout.bottomSpace(isToday: focusMinute != nil), alignment: .topLeading)
                         .opacity(segments.isEmpty && currentMinute == nil ? 0 : 1)
                     }
                     .safeAreaInset(edge: .top, spacing: 0) {
@@ -256,6 +256,8 @@ private struct OverlapListSheet: View {
         .presentationDetents([.medium, .large], selection: $detent)
         .onChange(of: path) { if !$0.isEmpty { detent = .large } }
         .onChange(of: occurrences.isEmpty) { if $0 { close() } }
+        // 知らせはこの一覧の裏に出るので、出るときは閉じて見えるようにする
+        .onReceive(NotificationCenter.default.publisher(for: .timeManagerOperationSucceeded).receive(on: RunLoop.main)) { _ in close() }
         .onChange(of: occurrences.filter { status($0) == .inProgress }.map(\.id)) { [running = occurrences.filter { status($0) == .inProgress }.map(\.id)] latest in
             if path.isEmpty && !Set(latest).isSubset(of: running) { close() }
         }

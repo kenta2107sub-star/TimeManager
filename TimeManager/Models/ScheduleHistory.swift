@@ -4,14 +4,14 @@ import Foundation
 /// 名前と動機の文は期間を分けず、現在の内容を過去の回にも使う。通知と補助は、約束を弱めた変更でだけ分ける。
 struct SchedulePastVersion: Codable, Hashable {
     /// この内容が有効だった期間の終わり。この日を含まない
-    let until: String
+    var until: String
     let startTime: String
     let endTime: String
     let repeatType: RepeatType
     let repeatDays: [Weekday]
     var date: String?
     var weekdayCondition: WeeklyDayCondition?
-    let categoryId: String
+    var categoryId: String
     let isProtectedTime: Bool
     var recurrenceStartDay: String?
     /// 次の3つは、`nil`なら現在の内容を使う（詳細設計15-1）
@@ -109,14 +109,20 @@ extension Schedule {
         if repeatType == .once && result.repeatType == .once { return result }
         guard keepsSupport || !hasSameResultFields(as: result), mayHaveOccurrences(before: boundary, createdDay: createdDay) else { return result }
         if result.repeatType != .once { result.recurrenceStartDay = max(result.recurrenceStartDay ?? boundary, boundary) }
-        if let last = pastVersions?.last, last.until >= boundary { return result }
+        var history = pastVersions ?? []
+        // 補助を残していない古い版は、弱めた後の内容を使ってしまう。前の日から続いている回のために、弱める前に埋める
+        if keepsSupport, let index = history.indices.last, history[index].isProtectedTime, history[index].support == nil {
+            history[index].keepSupport(of: self)
+            result.pastVersions = history
+        }
+        if let last = history.last, last.until >= boundary { return result }
         var past = SchedulePastVersion(
             until: boundary, startTime: startTime, endTime: endTime, repeatType: repeatType, repeatDays: repeatDays,
             date: date, weekdayCondition: weekdayCondition, categoryId: categoryId, isProtectedTime: isProtectedTime,
             recurrenceStartDay: recurrenceStartDay
         )
-        if keepsSupport { past.keepSupport(of: self) }
-        result.pastVersions = (pastVersions ?? []) + [past]
+        if keepsSupport || isProtectedTime { past.keepSupport(of: self) }
+        result.pastVersions = history + [past]
         return result
     }
 
@@ -140,11 +146,22 @@ extension Schedule {
             }
             var kept = pending
             kept.keepSupport(of: change.today)
+            if !today.hasStarted, edited.categoryId != categoryId {
+                // この版は過去の回も受け持つ。昨日までを元のカテゴリの版に分けてから、今日の分だけを替える
+                if pending.repeatType != .once, base.pastVersions?.last?.until != today.day {
+                    var earlier = pending
+                    earlier.until = today.day
+                    base.pastVersions?.append(earlier)
+                    kept.recurrenceStartDay = max(pending.recurrenceStartDay ?? today.day, today.day)
+                }
+                kept.categoryId = edited.categoryId
+            }
             base.pastVersions?.append(kept)
             return base.changingFuture(to: edited, from: boundary, createdDay: createdDay, restoring: restoring)
         }
         guard change.weakens else {
-            return changingFuture(to: edited, from: boundary, createdDay: createdDay, restoring: restoring)
+            // 始まった後は今日の内容が版に残るので、足した補助を含めた内容を土台にする
+            return change.today.changingFuture(to: edited, from: boundary, createdDay: createdDay, restoring: restoring)
         }
         if current.repeatType == .once && edited.repeatType == .once { throw PromiseTodayIsFixed() }
         var base = change.today

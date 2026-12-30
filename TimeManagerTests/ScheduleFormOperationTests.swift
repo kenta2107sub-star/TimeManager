@@ -107,14 +107,31 @@ final class ScheduleFormOperationTests: XCTestCase {
     }
 
     func testDeletedScheduleCannotBeDeletedOrChangedAgainFromThePast() async throws {
+        // 今日の約束が残っている間は、今日で終わることを伝える（ERR-44）
         let schedule = try dailySchedule()
         let store = FirestoreService(schedules: [schedule], categories: [], records: [], savedScheduleUserID: owner)
         try await store.deleteSchedule(id: schedule.id)
+        let ending = store.schedules
         let opened = try XCTUnwrap(store.schedules(on: try day(-3)).first)
         let form = ScheduleFormViewModel(editing: opened, firestoreService: store, targetDate: try day(-3))
         let deleted = await form.delete(scope: .all)
         XCTAssertFalse(deleted)
-        XCTAssertTrue(form.showDocumentNotFoundAlert)
+        XCTAssertEqual(form.saveErrorMessage, ScheduleFormViewModel.endsTomorrowMessage)
+        XCTAssertFalse(form.showDocumentNotFoundAlert)
+        XCTAssertEqual(store.schedules, ending)
+
+        // 前の日までに終わった予定は、削除済みとして扱う（ERR-11）
+        var ended = schedule
+        ended.endedFrom = try day(-1).dateKey
+        let past = FirestoreService(schedules: [ended], categories: [], records: [], savedScheduleUserID: owner)
+        let old = ScheduleFormViewModel(editing: try XCTUnwrap(past.schedules(on: try day(-3)).first), firestoreService: past, targetDate: try day(-3))
+        let deletedAgain = await old.delete(scope: .all)
+        XCTAssertFalse(deletedAgain)
+        XCTAssertTrue(old.showDocumentNotFoundAlert)
+        old.title = "寝る"
+        let saved = await old.save(scope: .all)
+        XCTAssertFalse(saved)
+        XCTAssertEqual(past.schedules, [ended])
     }
 
     func testChangingTheWeekdayOrPeriodIsNotOfferedForASingleOccurrence() throws {

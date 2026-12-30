@@ -7,6 +7,7 @@ import XCTest
 final class PromiseStoreTests: XCTestCase {
     private let owner = "isolated-promise"
     private let calendar = Calendar.current
+    private let endsTomorrow = "この予定は今日で終わります。明日からの予定があれば、そちらを開いて変えてください"
 
     /// 0時の前後で動かしても、今日の回がまだ始まっていない時刻
     private func now(_ offset: Int = 0) throws -> Date {
@@ -121,6 +122,149 @@ final class PromiseStoreTests: XCTestCase {
         XCTAssertEqual(next.startTime, "22:30")
         XCTAssertNil(next.promiseSupport.nag)
         XCTAssertEqual(store.schedules(on: try now(7)).count, 1)
+    }
+
+    /// 明日から普通の予定に切り替わった行を、同じ日にもう一度変えても、予定が二重にならない
+    func testClosedRowCannotBeChangedAgainOnTheSameDay() async throws {
+        let row = try appliedRow(), store = store([], applied: [row])
+        func form() throws -> ScheduleFormViewModel {
+            ScheduleFormViewModel(editing: try XCTUnwrap(occurrence(store, 0)), firestoreService: store, targetDate: Date())
+        }
+        let first = try form()
+        first.nag = nil
+        let switched = await first.save()
+        XCTAssertTrue(switched)
+
+        let second = try form()
+        second.nag = PromiseNag(everyMinutes: 10, times: 3)
+        let again = await second.save()
+        XCTAssertFalse(again)
+        XCTAssertEqual(second.saveErrorMessage, endsTomorrow)
+
+        let renamed = try form()
+        renamed.title = "寝る"
+        let savedName = await renamed.save(scope: .all)
+        XCTAssertFalse(savedName)
+        XCTAssertEqual(renamed.saveErrorMessage, endsTomorrow)
+        let deleted = await (try form()).delete(scope: .all)
+        XCTAssertFalse(deleted)
+
+        XCTAssertEqual(store.schedules(on: try now(7)).count, 1)
+        XCTAssertNil(try occurrence(store, 7)?.promiseSupport.nag)
+        XCTAssertEqual(try occurrence(store, 0)?.id, row.id)
+        let today = await { let form = try? form(); form?.title = "寝る"; return await form?.save(scope: .thisOnly) }()
+        XCTAssertEqual(today, true, "今日の回だけの名前の変更はできる")
+    }
+
+    /// 「今後すべて」で消した約束の、残っている今日の回から、消した予定が戻らない
+    func testDeletedPromiseDoesNotComeBackFromTodaysOccurrence() async throws {
+        let row = try appliedRow()
+        for store in [store([], applied: [row]), store([try promise()])] {
+            func form() throws -> ScheduleFormViewModel {
+                ScheduleFormViewModel(editing: try XCTUnwrap(occurrence(store, 0)), firestoreService: store, targetDate: Date())
+            }
+            let deleted = await (try form()).delete(scope: .all)
+            XCTAssertTrue(deleted)
+            let renamed = try form()
+            renamed.title = "寝る"
+            let saved = await renamed.save(scope: .all)
+            XCTAssertFalse(saved)
+            XCTAssertEqual(renamed.saveErrorMessage, endsTomorrow)
+            XCTAssertFalse(renamed.showDocumentNotFoundAlert)
+            XCTAssertNotNil(try occurrence(store, 0))
+            XCTAssertNil(try occurrence(store, 7))
+        }
+    }
+
+    /// 催促を強めて普通の予定に切り替わっても、前からある約束として今日は守る
+    func testStrengtheningAnAppliedPromiseDoesNotMakeItNew() async throws {
+        let row = try appliedRow(), store = store([], applied: [row]), noon = try now()
+        let original = try XCTUnwrap(occurrence(store, 0))
+        var stronger = original
+        stronger.id = UUID().uuidString
+        stronger.support = PromiseSupport(nag: PromiseNag(everyMinutes: 3, times: 6))
+        try await store.switchAppliedScheduleToManual(original: original, replacement: stronger, ownerID: owner, confirmedAt: noon, originalDay: noon)
+        XCTAssertEqual(try occurrence(store, 0)?.id, stronger.id, "強める変更は今日から")
+        XCTAssertEqual(try occurrence(store, 0)?.promiseSupport.nag?.everyMinutes, 3)
+        XCTAssertNotNil(store.fixedPromiseToday(id: stronger.id, now: noon))
+        try await store.deleteSchedule(id: stronger.id, now: noon)
+        XCTAssertNotNil(try occurrence(store, 0))
+        XCTAssertNil(try occurrence(store, 7))
+        XCTAssertNotNil(try occurrence(store, -7), "切り替える前の回も残る")
+    }
+
+    /// 0時を過ぎても、前の日から続いている約束は「今後すべて」で弱められない
+    func testRunningOvernightPromiseKeepsItsSupport() async throws {
+        let yesterday = try now(-1), early = try now().addingTimeInterval(-11 * 3600 - 50 * 60)
+        let weekday = try XCTUnwrap(Weekday(calendarWeekday: calendar.component(.weekday, from: yesterday)))
+        var overnight = try promise(.weekly)
+        overnight.repeatDays = [weekday]
+        overnight.startTime = "23:00"
+        overnight.endTime = "01:00"
+        overnight.followUpMinutesList = [5]
+        overnight.support = PromiseSupport(nag: PromiseNag(everyMinutes: 10, times: 3))
+
+        var quiet = overnight
+        quiet.support = PromiseSupport(nag: nil)
+        var ordinary = overnight
+        ordinary.isProtectedTime = false
+        ordinary.support = nil
+        ordinary.followUpMinutesList = []
+        for edited in [quiet, ordinary] {
+            let store = store([overnight])
+            try await store.updateSchedule(edited, now: early)
+            let running = try XCTUnwrap(occurrence(store, -1))
+            XCTAssertTrue(running.isProtectedTime)
+            XCTAssertEqual(running.promiseSupport.nag, PromiseNag(everyMinutes: 10, times: 3))
+            XCTAssertEqual(running.followUpMinutesList, [5])
+            XCTAssertNil(try occurrence(store, 6)?.promiseSupport.nag)
+        }
+
+        var once = overnight
+        once.repeatType = .once
+        once.repeatDays = []
+        once.date = yesterday.dateKey
+        let single = store([once])
+        await assertFixed { try await single.deleteSchedule(id: "s", now: early) }
+        var cut = once
+        cut.support = PromiseSupport(nag: nil)
+        await assertFixed { try await single.updateSchedule(cut, now: early) }
+        XCTAssertNotNil(try occurrence(single, -1))
+        try await single.deleteSchedule(id: "s", now: try now())
+        XCTAssertTrue(single.schedules.isEmpty, "終わった後は消せる")
+    }
+
+    /// 前に終わった「いつもの日」の行は、削除済みとして扱う
+    func testRowThatEndedEarlierIsTreatedAsDeleted() async throws {
+        var row = try appliedRow()
+        row.close(from: try now(-3).dateKey)
+        let store = store([], applied: [row])
+        let form = ScheduleFormViewModel(editing: try XCTUnwrap(occurrence(store, -7)), firestoreService: store, targetDate: try now(-7))
+        form.title = "寝る"
+        let saved = await form.save(scope: .all)
+        XCTAssertFalse(saved)
+        XCTAssertTrue(form.showDocumentNotFoundAlert)
+    }
+
+    /// 催促を変えた約束でも、明日の1回だけ約束を外せる。明日からの変更が決まった後の名前の変更は、今日から効く
+    func testSingleDayRestAndRenamingAfterAPendingChange() async throws {
+        var quick = try promise()
+        quick.support = PromiseSupport(nag: PromiseNag(everyMinutes: 3, times: 6))
+        let store = store([quick])
+        func form(_ offset: Int) throws -> ScheduleFormViewModel {
+            ScheduleFormViewModel(editing: try XCTUnwrap(occurrence(store, offset)), firestoreService: store, targetDate: try now(offset))
+        }
+        let rest = try form(1)
+        rest.isProtectedTime = false
+        XCTAssertTrue(rest.allowsSingleOccurrenceEdit)
+        let weaker = try form(0)
+        weaker.nag = nil
+        let saved = await weaker.save(scope: .all)
+        XCTAssertTrue(saved)
+        let renamed = try form(0)
+        renamed.title = "寝る"
+        XCTAssertFalse(renamed.changesPromiseFromTomorrow)
+        XCTAssertTrue(renamed.allowsSingleOccurrenceEdit)
     }
 
     // MARK: - 画面

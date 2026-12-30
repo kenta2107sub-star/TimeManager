@@ -32,6 +32,8 @@ struct PromiseChange {
 struct PromiseToday {
     let day: String
     let tomorrow: String
+    /// 今日の回が始まっているか、記録がある
+    let hasStarted: Bool
 }
 
 /// 今日1回だけの約束は、明日からの内容がないため、変更も削除もできない
