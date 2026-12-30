@@ -20,14 +20,15 @@ final class RecordGuidanceTests: XCTestCase {
     func testRemainingTimeOverAnHourShowsHours() {
         XCTAssertEqual(remaining(80 * 60).text, "あと1時間20分")
         XCTAssertEqual(remaining(120 * 60).text, "あと2時間")
-        XCTAssertEqual(remaining(-(65 * 60)).text, "1時間5分超過")
+        XCTAssertEqual(remaining(-(65 * 60)).text, "1時間5分すぎた")
     }
 
     func testLastMinuteAndFirstMinuteAfterTheEnd() {
         XCTAssertEqual(remaining(59).text, "まもなく終了")
-        XCTAssertNil(remaining(0).text)
-        XCTAssertNil(remaining(-29).text)
-        XCTAssertEqual(remaining(-60).text, "1分超過")
+        XCTAssertEqual(remaining(0).text, "終わりの時刻です")
+        XCTAssertEqual(remaining(-29).text, "終わりの時刻です")
+        XCTAssertFalse(remaining(-29).isOver)
+        XCTAssertEqual(remaining(-60).text, "1分すぎた")
     }
 
     /// 止める直前の超過と、記録後のバッジの分数が食い違わない
@@ -40,7 +41,7 @@ final class RecordGuidanceTests: XCTestCase {
             record.actualStartAt = day.addingTimeInterval(9 * 3600)
             record.actualEndAt = stop
             let delay = try XCTUnwrap(record.delayMinutes(scheduleStartTime: "09:00", scheduleEndTime: "10:00", mode: .endTimeOnly))
-            XCTAssertEqual(RemainingTime(end: end, now: stop).text, RemainingTime.duration(minutes: delay) + "超過", "\(seconds)秒")
+            XCTAssertEqual(RemainingTime(end: end, now: stop).text, RemainingTime.duration(minutes: delay) + "すぎた", "\(seconds)秒")
         }
     }
 

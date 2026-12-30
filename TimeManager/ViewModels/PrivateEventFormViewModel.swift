@@ -142,7 +142,7 @@ final class PrivateEventFormViewModel: ObservableObject {
                 errors["repeat"] = "曜日を1つ以上選択してください"
             }
         }
-        if endsOnDate && (try? PrivateEventDay(repeatUntil)) == nil { errors["repeatUntil"] = "繰返し終了日を選択してください" }
+        if endsOnDate && (try? PrivateEventDay(repeatUntil)) == nil { errors["repeatUntil"] = "繰り返し終了日を選択してください" }
         validationErrors = errors
         guard errors.isEmpty else { return false }
         var saved = event
@@ -152,7 +152,7 @@ final class PrivateEventFormViewModel: ObservableObject {
         saved.colorHex = colorHex.uppercased()
         let cleanMemo = memo.trimmingCharacters(in: .whitespacesAndNewlines)
         saved.memo = cleanMemo.isEmpty ? nil : cleanMemo
-        return await perform(.save(scope), successMessage: "「\(cleanTitle)」を保存しました。") {
+        return await perform(.save(scope)) {
             let owner = try service.requirePrivateEventOwner(openedOwnerID)
             let start = try PrivateEventDay(date), end = try PrivateEventDay(endDate)
             let oldRule = openedOccurrence?.content.rule ?? event.privateRecurrence?.rule ?? .init()
@@ -204,8 +204,7 @@ final class PrivateEventFormViewModel: ObservableObject {
 
     func delete(scope: PrivateEventEditScope = .all) async -> Bool {
         guard isEditing, !isSaving else { return false }
-        let title = openedOccurrence?.event.title ?? event.title
-        return await perform(.delete(scope), successMessage: "「\(title)」を削除しました。") {
+        return await perform(.delete(scope)) {
             let owner = try service.requirePrivateEventOwner(openedOwnerID)
             if isSeries {
                 guard let openedOccurrence else { throw PrivateEventRecurrenceError.invalidData }
@@ -216,20 +215,19 @@ final class PrivateEventFormViewModel: ObservableObject {
         }
     }
 
-    private func perform(_ operation: Operation, successMessage: String, write: () async throws -> Void) async -> Bool {
+    private func perform(_ operation: Operation, write: () async throws -> Void) async -> Bool {
         isSaving = true
         clearError()
         defer { isSaving = false }
         do {
             try await write()
             _ = try service.requirePrivateEventOwner(openedOwnerID)
-            OperationBanner.success(successMessage)
             return true
         } catch PrivateEventRecurrenceError.invalidScope {
             errorMessage = isWholeSeriesContext ? "この画面ではシリーズ全体を変更できます。入力は残っています。"
-                : "繰返し設定の変更は「この回以降」または「過去も含めてすべて」を選んでください。入力は残っています。"
+                : "繰り返し設定の変更は「この回以降」または「過去も含めてすべて」を選んでください。入力は残っています。"
         } catch PrivateEventRecurrenceError.noOccurrences {
-            let message = "この設定では表示される回がありません。開始日・曜日・繰返し終了日を確認してください。"
+            let message = "この設定では表示される回がありません。開始日・曜日・繰り返し終了日を確認してください。"
             if frequency != .once && endsOnDate { validationErrors["repeatUntil"] = message }
             else { errorMessage = message }
         } catch PrivateEventRecurrenceError.dateShiftToWeekend {
@@ -237,7 +235,7 @@ final class PrivateEventFormViewModel: ObservableObject {
         } catch PrivateEventRecurrenceError.dateShiftWithIndividualChanges {
             validationErrors["date"] = "1回だけの変更や削除がある毎月・毎年の予定は、全体の日付を動かせません。「この回だけ」を選んでください"
         } catch PrivateEventRecurrenceError.displayLimitExceeded {
-            errorMessage = "1週間の表示に必要な繰返しの候補が多すぎます。期間を短くするか、周期や繰返し終了日を変更してください。入力は残っています。"
+            errorMessage = "1週間の表示に必要な繰り返しの候補が多すぎます。期間を短くするか、周期や繰り返し終了日を変更してください。入力は残っています。"
         } catch FirestoreServiceError.documentNotFound {
             errorMessage = "このプライベートの予定は既に削除されています"
         } catch FirestoreServiceError.unauthenticated {

@@ -302,7 +302,30 @@ final class ScreenTimeServiceMonitoringTests: XCTestCase {
                           actualEndAt: day.addingTimeInterval(9.5 * 3600))
         try await refresh(service, schedules: [schedule("late"), schedule("missed")], records: [late])
         let items = try XCTUnwrap(service.yesterdayDelayBreakdownByFrameId[frame.id])
-        XCTAssertEqual(items.map(\.label), ["遅れ 90分", "未実施 90分"])
+        XCTAssertEqual(items.map(\.label), ["90分の遅れ", "できなかった 90分"])
         XCTAssertEqual(service.settings.todayAllowanceByFrameId.map(\.todayAllowanceMinutes), [120])
+    }
+
+    /// もう一方のタブのロックは1件と残りの件数、同じタブのロックはカードの中だけに出す（詳細設計16-5）
+    func testLocksAreShownOnceAndBrokenOnesStayVisible() {
+        typealias Lock = AppLockViewModel.NowLock
+        let limit = Lock(id: UUID(), selection: FamilyActivitySelection(), text: "今日は40分まで使えます", isLocked: false)
+        let broken = Lock(id: UUID(), selection: FamilyActivitySelection(), text: "まだロックされません。監視が外れています", isLocked: false, tab: .scheduledLock, kind: .date, isBroken: true)
+        let upcoming = Lock(id: UUID(), selection: FamilyActivitySelection(), text: "22:00〜翌07:00にロックします", isLocked: false, tab: .scheduledLock, kind: .weekdays)
+        let locked = Lock(id: UUID(), selection: FamilyActivitySelection(), text: "07:00までロック中です", isLocked: true, tab: .scheduledLock, kind: .weekdays)
+        // 効いていないものを先頭にする。1件しか出さない所で隠れないように
+        XCTAssertEqual(AppLockViewModel.ordered([limit, upcoming, locked, broken]).map(\.id), [broken.id, locked.id, limit.id, upcoming.id])
+        XCTAssertEqual(AppLockViewModel.hiddenLock([upcoming, broken], selected: .weekdays)?.lock.id, broken.id)
+        XCTAssertNil(AppLockViewModel.hiddenLock([upcoming, broken], selected: .date), "まだ先のロックは知らせない")
+        let locks = AppLockViewModel.ordered([limit, upcoming, broken])
+
+        XCTAssertEqual(AppLockViewModel.otherTabLock(locks, selectedTab: .usageLimit)?.lock.id, broken.id)
+        XCTAssertEqual(AppLockViewModel.otherTabLock(locks, selectedTab: .usageLimit)?.others, 1)
+        XCTAssertEqual(AppLockViewModel.otherTabLock(locks, selectedTab: .scheduledLock)?.lock.id, limit.id)
+        XCTAssertNil(AppLockViewModel.otherTabLock([limit], selectedTab: .usageLimit))
+
+        XCTAssertEqual(AppLockViewModel.notice(locks, for: broken.id), broken.text)
+        XCTAssertNil(AppLockViewModel.notice(locks, for: upcoming.id))
+        XCTAssertNil(AppLockViewModel.notice(locks, for: limit.id))
     }
 }

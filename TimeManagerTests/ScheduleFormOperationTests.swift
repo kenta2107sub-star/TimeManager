@@ -318,7 +318,7 @@ final class ScheduleFormOperationTests: XCTestCase {
         XCTAssertNil(store.privateEvents.first?.privateRecurrence?.rule.weekdayCondition)
     }
 
-    func testScheduleSaveAndDeleteFailuresCanRetryAndOnlySuccessPosts() async {
+    func testScheduleSaveAndDeleteFailuresCanRetryAndSuccessStaysQuiet() async {
         var rejectsWrites = true
         let store = FirestoreService(schedules: [], categories: [], records: [], privateEventUserID: owner, memoryWrite: { _ in
             if rejectsWrites { throw WriteFailure.rejected }
@@ -342,7 +342,6 @@ final class ScheduleFormOperationTests: XCTestCase {
         let retrySave = await form.retryFailedOperation()
         XCTAssertTrue(retrySave)
         XCTAssertNil(form.saveErrorMessage)
-        XCTAssertEqual(messages, ["「勉強」を保存しました。"])
         guard let schedule = store.schedules.first else { return XCTFail("保存した予定がありません") }
 
         let editor = ScheduleFormViewModel(editing: schedule, firestoreService: store)
@@ -351,17 +350,17 @@ final class ScheduleFormOperationTests: XCTestCase {
         XCTAssertFalse(firstDelete)
         XCTAssertTrue(editor.saveErrorMessage?.hasPrefix("削除") == true)
         XCTAssertEqual(store.schedules, [schedule])
-        XCTAssertEqual(messages.count, 1)
 
         rejectsWrites = false
         let retryDelete = await editor.retryFailedOperation()
         XCTAssertTrue(retryDelete)
         XCTAssertNil(editor.saveErrorMessage)
         XCTAssertTrue(store.schedules.isEmpty)
-        XCTAssertEqual(messages, ["「勉強」を保存しました。", "「勉強」を削除しました。"])
+        // 一覧を見れば分かるので、成功の知らせは出さない（詳細設計16-4）
+        XCTAssertTrue(messages.isEmpty)
     }
 
-    func testPrivateSaveAndDeleteFailuresCanRetryAndOnlySuccessPosts() async {
+    func testPrivateSaveAndDeleteFailuresCanRetryAndSuccessStaysQuiet() async {
         var rejectsWrites = true
         let store = FirestoreService(schedules: [], categories: [], records: [], privateEventUserID: owner, privateEventWrite: { _ in
             if rejectsWrites { throw WriteFailure.rejected }
@@ -385,7 +384,6 @@ final class ScheduleFormOperationTests: XCTestCase {
         XCTAssertTrue(retrySave)
         XCTAssertFalse(form.canRetryOperation)
         XCTAssertNil(form.errorMessage)
-        XCTAssertEqual(messages, ["「買い物」を保存しました。"])
         guard let event = store.privateEvents.first else { return XCTFail("保存した私用予定がありません") }
 
         let editor = PrivateEventFormViewModel(event: event, service: store)
@@ -394,7 +392,6 @@ final class ScheduleFormOperationTests: XCTestCase {
         XCTAssertFalse(firstDelete)
         XCTAssertTrue(editor.errorMessage?.hasPrefix("削除") == true)
         XCTAssertEqual(store.privateEvents, [event])
-        XCTAssertEqual(messages.count, 1)
 
         rejectsWrites = false
         let retryDelete = await editor.retryFailedOperation()
@@ -402,6 +399,18 @@ final class ScheduleFormOperationTests: XCTestCase {
         XCTAssertFalse(editor.canRetryOperation)
         XCTAssertNil(editor.errorMessage)
         XCTAssertTrue(store.privateEvents.isEmpty)
-        XCTAssertEqual(messages, ["「買い物」を保存しました。", "「買い物」を削除しました。"])
+        XCTAssertTrue(messages.isEmpty)
+    }
+
+    /// 計測は、止めた結果だけを知らせる（詳細設計16-4）
+    func testOnlyStoppingARecordHasAResultMessage() throws {
+        let occurrence = try XCTUnwrap(ScheduleOccurrence(schedule: dailySchedule(), startDate: day(0)))
+        let end = occurrence.interval.end
+        var record = Record(scheduleId: occurrence.schedule.id, date: occurrence.startDateKey, status: .inProgress)
+        record.actualStartAt = occurrence.interval.start
+
+        XCTAssertNil(HomeViewModel.resultMessage(.inProgress, occurrence: occurrence, previous: nil, at: end))
+        XCTAssertNil(HomeViewModel.resultMessage(.notStarted, occurrence: occurrence, previous: record, at: end))
+        XCTAssertEqual(HomeViewModel.resultMessage(.done, occurrence: occurrence, previous: record, at: end), "「朝活」：遅れなしで終わりました")
     }
 }

@@ -15,6 +15,7 @@ struct EventColorPicker: View {
                 ForEach(Self.presets, id: \.self) { hex in
                     Button { colorHex = hex } label: {
                         Circle().fill(Color(hex: hex)).frame(width: 32, height: 32)
+                            .overlay { Circle().strokeBorder(Color.appOutline, lineWidth: 1) }
                             .overlay { if hex == colorHex { Image(systemName: "checkmark").foregroundStyle(Color.readableTextColor(onHex: hex)) } }
                             .frame(minWidth: 44, minHeight: 44)
                     }.buttonStyle(.plain).accessibilityLabel(Self.name(of: hex)).accessibilityAddTraits(hex == colorHex ? .isSelected : [])
@@ -25,7 +26,7 @@ struct EventColorPicker: View {
                     Text("自由に色を選ぶ")
                     Spacer()
                     Circle().fill(Color(hex: colorHex)).frame(width: 28, height: 28)
-                        .overlay(Circle().stroke(Color.appBorder, lineWidth: 1))
+                        .overlay(Circle().strokeBorder(Color.appOutline, lineWidth: 1))
                 }
                 .frame(minHeight: 44)
                 .contentShape(Rectangle())
@@ -217,8 +218,8 @@ private final class EventColorPopupViewController: UIViewController, UIColorPick
         let confirm = UIButton(type: .system)
         var configuration = UIButton.Configuration.filled()
         configuration.title = "確定"
-        configuration.baseBackgroundColor = UIColor(Color.appLeaf)
-        configuration.baseForegroundColor = UIColor(Color.appPaper)
+        configuration.baseBackgroundColor = UIColor(Color.appButton)
+        configuration.baseForegroundColor = UIColor(Color.appButtonText)
         confirm.configuration = configuration
         confirm.heightAnchor.constraint(greaterThanOrEqualToConstant: 44).isActive = true
         confirm.addTarget(self, action: #selector(confirmSelection), for: .touchUpInside)

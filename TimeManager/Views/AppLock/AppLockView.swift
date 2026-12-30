@@ -59,7 +59,7 @@ struct AppLockView: View {
                 Button("削除", role: .destructive) {
                     viewModel.cancelScheduledLockReservation(frame)
                 }
-                Button("キャンセル", role: .cancel) {}
+                Button("やめる", role: .cancel) {}
             } message: { frame in
                 if let range = frame.dateRange {
                     Text("\(range.start.formatted(date: .abbreviated, time: .shortened)) 〜 \(range.end.formatted(date: .abbreviated, time: .shortened))")
@@ -96,11 +96,7 @@ struct AppLockView: View {
             Button("許可に進む") {
                 viewModel.requestAuthorization()
             }
-            .font(.appFont(.body, weight: .bold))
-            .foregroundStyle(Color.white)
-            .frame(maxWidth: .infinity)
-            .padding(.vertical, 14)
-            .background(Capsule().fill(Color.appButton))
+            .buttonStyle(PrimaryButtonStyle())
             .padding(.horizontal, 40)
             Spacer()
         }
@@ -120,11 +116,8 @@ struct AppLockView: View {
             Button("設定を開く") {
                 openAppSettings()
             }
-            .font(.appFont(.body, weight: .bold))
-            .foregroundStyle(Color.white)
-            .padding(.horizontal, 32)
-            .padding(.vertical, 12)
-            .background(Capsule().fill(Color.appButton))
+            .buttonStyle(PrimaryButtonStyle())
+            .padding(.horizontal, 40)
 
             Spacer()
         }
@@ -141,7 +134,7 @@ struct AppLockView: View {
         let nextReservationEnd = viewModel.nextScheduledLockReservationEnd
         return VStack(spacing: 0) {
             HStack(spacing: 0) {
-                lockTab("利用上限", tab: .usageLimit)
+                lockTab("使える時間", tab: .usageLimit)
                 lockTab("時間帯ロック", tab: .scheduledLock)
             }
             .background(alignment: .bottom) {
@@ -153,15 +146,16 @@ struct AppLockView: View {
             switch viewModel.selectedTab {
             case .usageLimit:
                 List {
-                    nowSection
                     if let message = viewModel.usageLimitErrorMessage {
                         Section {
                             OperationResultBanner(message: message, isError: true,
                                                   retry: { viewModel.retryUsageLimitRegistration() })
                         }
-                        .listRowBackground(Color.appDestructive.opacity(0.08))
+                        .listRowInsets(EdgeInsets())
+                        .listRowBackground(Color.clear)
                     }
                     frameListSection
+                    otherTabSection
                     if viewModel.canAddFrame {
                         addFrameSection
                     }
@@ -200,14 +194,23 @@ struct AppLockView: View {
     private var scheduledLockList: some View {
         let isDated = viewModel.scheduledLockRepeat == .date
         return List {
-            nowSection
-            scheduledLockRepeatMenu
+            VStack(alignment: .leading, spacing: 0) {
+                scheduledLockRepeatMenu.frame(minHeight: 32)
+                // 選んでいない側の枠は一覧に出ないので、ロック中か効いていないときだけ知らせる
+                TimelineView(.everyMinute) { context in
+                    if let hidden = AppLockViewModel.hiddenLock(viewModel.nowLocks(at: context.date), selected: viewModel.scheduledLockRepeat) {
+                        lockRow(title: hidden.lock.kind?.rawValue ?? "時間帯ロック", hidden) { viewModel.show(hidden.lock, in: .scheduledLock) }
+                    }
+                }
+            }
+            .listRowBackground(Color.appCard)
             if let error = viewModel.scheduledLockRegistrationError {
                 Section {
                     OperationResultBanner(message: error.message, isError: true,
                                           dismiss: { viewModel.clearScheduledLockRegistrationError() })
                 }
-                .listRowBackground(Color.appDestructive.opacity(0.08))
+                .listRowInsets(EdgeInsets())
+                .listRowBackground(Color.clear)
             }
 
             Section {
@@ -218,34 +221,41 @@ struct AppLockView: View {
                 } else {
                     ForEach(viewModel.visibleScheduledLockFrames) { frame in
                         if let range = frame.dateRange {
-                            ScheduledLockReservationCard(frame: frame, range: range) {
-                                reservationToCancel = frame
+                            VStack(alignment: .leading, spacing: 0) {
+                                scheduledLockNotice(frame)
+                                ScheduledLockReservationCard(frame: frame, range: range) {
+                                    reservationToCancel = frame
+                                }
                             }
                         } else {
-                            ScheduledLockFrameCard(
-                                frame: frame,
-                                pendingChange: viewModel.scheduledLockPendingChange(for: frame)
-                            ) {
-                                viewModel.beginEditingScheduledLockFrame(frame)
+                            VStack(alignment: .leading, spacing: 0) {
+                                scheduledLockNotice(frame)
+                                ScheduledLockFrameCard(
+                                    frame: frame,
+                                    pendingChange: viewModel.scheduledLockPendingChange(for: frame)
+                                ) {
+                                    viewModel.beginEditingScheduledLockFrame(frame)
+                                }
                             }
                             if viewModel.scheduledLockPendingChange(for: frame) == .pendingDeletion {
                                 Button("削除をやめる") { viewModel.restoreScheduledLockFrame(frame) }
-                                    .font(.appFont(.footnote, weight: .bold))
-                                    .foregroundStyle(Color.appLeafText)
-                                    .frame(minHeight: 44)
+                                    .buttonStyle(TextButtonStyle())
+                                    .accessibilityLabel("\(frame.startTime)からの枠の削除をやめる")
                             }
                         }
                     }
                 }
             } header: {
                 HStack {
-                    Text(isDated ? "予約済み" : "現在有効な枠")
+                    Text(isDated ? "予約済み" : "時間帯ロック").foregroundStyle(Color.appInkMuted)
                     if isDated, viewModel.canAddScheduledLockFrame {
                         Spacer()
                         Button(action: beginAddingScheduledLockFrame) {
-                            Label("枠を追加", systemImage: "plus")
-                                .font(.appFont(.footnote, weight: .bold))
+                            HStack(spacing: 4) { Image(systemName: "plus").accessibilityHidden(true); Text("予約を追加") }
+                                .font(.appFont(.subheadline, weight: .bold))
                                 .foregroundStyle(Color.appLeafText)
+                                .frame(minHeight: 44)
+                                .contentShape(Rectangle())
                         }
                         .buttonStyle(.borderless)
                     }
@@ -253,17 +263,11 @@ struct AppLockView: View {
             }
             .listRowBackground(Color.appCard)
 
+            otherTabSection
+
             if !isDated, viewModel.canAddScheduledLockFrame {
                 Section {
-                    Button(action: beginAddingScheduledLockFrame) {
-                        HStack {
-                            Spacer()
-                            Label("枠を追加", systemImage: "plus.circle.fill")
-                                .font(.appFont(.body, weight: .bold))
-                                .foregroundStyle(Color.appLeafText)
-                            Spacer()
-                        }
-                    }
+                    Button(action: beginAddingScheduledLockFrame) { addLabel("時間帯ロックを追加") }
                 }
                 .listRowBackground(Color.appCard)
             }
@@ -271,31 +275,51 @@ struct AppLockView: View {
         .scrollContentBackground(.hidden)
     }
 
-    /// 今日に関わるロックを、種類に関わらず1か所にまとめる（詳細設計14-5）
+    /// もう一方のタブにあるロックを1行で知らせる。押すとそのタブへ移る（詳細設計16-5）
     @ViewBuilder
-    private var nowSection: some View {
-        if !viewModel.activeFrames.isEmpty || !viewModel.scheduledLockActiveFrames.isEmpty {
-            Section("いまのロック") {
+    private var otherTabSection: some View {
+        let isUsageLimit = viewModel.selectedTab == .usageLimit
+        if isUsageLimit ? !viewModel.scheduledLockActiveFrames.isEmpty : !viewModel.activeFrames.isEmpty {
+            Section {
+                // 行があるかどうかは時刻で変えない。時刻で消すと、毎分の更新も止まって出てこなくなる
                 TimelineView(.everyMinute) { context in
-                    let locks = viewModel.nowLocks(at: context.date)
-                    VStack(alignment: .leading, spacing: 12) {
-                        if locks.isEmpty {
-                            Text("今日のロックはありません").foregroundStyle(Color.appInkMuted)
-                        }
-                        ForEach(locks) { lock in
-                            VStack(alignment: .leading, spacing: 4) {
-                                SelectedAppsIconRow(selection: lock.selection)
-                                Text(lock.text)
-                                    .fontWeight(lock.isLocked ? .bold : .regular)
-                                    .foregroundStyle(lock.isLocked ? Color.appDuskText : Color.appInk)
-                            }
-                            .accessibilityElement(children: .combine)
-                        }
+                    let next = AppLockViewModel.otherTabLock(viewModel.nowLocks(at: context.date), selectedTab: viewModel.selectedTab)
+                    lockRow(title: isUsageLimit ? "時間帯ロック" : "使える時間", next) {
+                        viewModel.show(next?.lock, in: isUsageLimit ? .scheduledLock : .usageLimit)
                     }
-                    .font(.appFont(.subheadline, weight: .regular))
                 }
             }
             .listRowBackground(Color.appCard)
+        }
+    }
+
+    private func lockRow(title: String, _ next: (lock: AppLockViewModel.NowLock, others: Int)?, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            HStack(spacing: 10) {
+                if let next { SelectedAppsIconRow(selection: next.lock.selection, limit: 2) }
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(title).font(.appFont(.footnote, weight: .regular)).foregroundStyle(Color.appInkMuted)
+                    Text(next.map { $0.lock.text + ($0.others > 0 ? "（ほか\($0.others)件）" : "") } ?? "今日はもうありません")
+                        .font(.appFont(.subheadline, weight: .bold))
+                        .foregroundStyle(next?.lock.needsAttention == true ? Color.appDuskText : Color.appInk)
+                }
+                .fixedSize(horizontal: false, vertical: true)
+                Spacer(minLength: 0)
+                Text("見る").font(.appFont(.subheadline, weight: .bold)).foregroundStyle(Color.appLeafText)
+            }
+            .frame(minHeight: 44)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityElement(children: .combine)
+    }
+
+    private func scheduledLockNotice(_ frame: ScheduledLockFrame) -> some View {
+        TimelineView(.everyMinute) { context in
+            if let text = AppLockViewModel.notice(viewModel.nowLocks(at: context.date), for: frame.id) {
+                Text(text).font(.appFont(.subheadline, weight: .bold)).foregroundStyle(Color.appDuskText)
+                    .fixedSize(horizontal: false, vertical: true).padding(.bottom, 4)
+            }
         }
     }
 
@@ -323,7 +347,6 @@ struct AppLockView: View {
         }
         .accessibilityLabel("繰り返し")
         .accessibilityValue(viewModel.scheduledLockRepeat.rawValue)
-        .listRowBackground(Color.appCard)
     }
 
     private func beginAddingScheduledLockFrame() {
@@ -348,31 +371,15 @@ struct AppLockView: View {
                     // 固定し、前面のゲージ行と一致させる
                     VStack(spacing: AppLockLayoutMetrics.frameCardSpacing) {
                         ForEach(viewModel.activeFrames) { frame in
-                            // ⚠️ 2026-08-13バグ修正（2回目）：`Button`でカード全体（`NavigationLink`を
-                            // 含む）を包む1回目の修正では直らなかった（`NavigationLink`を`Button`の
-                            // labelへ入れ子にする構成自体がSwiftUIでは未定義に近い挙動になり、
-                            // タップが依然届かないうえ「合計◯分」の表示位置もおかしくなる副作用が
-                            // 実機で確認された）。`AppLockFrameInfoCard`内部で「編集を開くタップ領域
-                            // （背面のColor.clear）」と「前日の遅れのNavigationLink（前面の兄弟要素）」
-                            // をZStackの兄弟同士にし、`NavigationLink`側は`allowsHitTesting`を
-                            // 明示的に外さないことで自分の領域のタップを正しく受け取れるようにした
-                            // （`onTap`クロージャで`beginEditing`を渡す設計に変更。詳細はカード側の
-                            // 実装コメント参照）
-                            //
-                            // ⚠️ 2026-08-13バグ修正（4回目）：上記のZStack兄弟要素分離でも直らず
-                            // （タップすると詳細ではなく編集モーダルが開いてしまうことが実機で判明）、
-                            // ZStackで領域が重なる兄弟要素同士のタップ優先度に頼る設計自体を廃止した。
-                            // `onTap`クロージャを渡す構成は変わらないが、`AppLockFrameInfoCard.body`側を
-                            // ZStackからHStackへ変更し、編集タップ領域と`rightSideInfo`を構造的に
-                            // 重ならない領域へ分離した（詳細はカード側の実装コメント参照）
                             AppLockFrameInfoCard(
                                 frame: frame,
                                 delayBreakdown: viewModel.yesterdayDelayBreakdownByFrameId[frame.id] ?? [],
                                 todayAllowance: viewModel.todayAllowance(for: frame),
                                 pendingChange: viewModel.pendingChange(for: frame),
-                                onTap: { beginEditing(frame) }
+                                isRegistered: viewModel.usageLimitErrors[frame.id] == nil,
+                                onEdit: { beginEditing(frame) }
                             )
-                            .frame(height: AppLockLayoutMetrics.cardHeight(for: frame.mode))
+                            .frame(height: AppLockLayoutMetrics.cardHeight)
                         }
                     }
 
@@ -392,18 +399,10 @@ struct AppLockView: View {
                 .listRowSeparator(.hidden)
                 .listRowBackground(Color.clear)
             }
-        } header: {
-            Text("今日の状態")
-        } footer: {
-            if !viewModel.activeFrames.isEmpty {
-                Text("本日の実使用時間を反映した残り時間です。60秒ごとに自動更新されます")
-                    .font(.appFont(.caption2, weight: .regular))
-                    .foregroundStyle(Color.appInkMuted)
-            }
         }
     }
 
-    /// カードタップで編集モーダルを開く（2026-08-05新設）。編集対象はdraft側の同idの枠
+    /// カードの「編集」で編集モーダルを開く（2026-08-05新設）。編集対象はdraft側の同idの枠
     /// （今日すでに一度編集済みならその内容、まだなら`active`のコピー）を渡す
     private func beginEditing(_ activeFrame: AppLockFrame) {
         Haptics.impact(.light)
@@ -437,8 +436,7 @@ struct AppLockView: View {
     private var totalFrameListHeight: CGFloat {
         let count = viewModel.activeFrames.count
         guard count > 0 else { return 0 }
-        return viewModel.activeFrames.reduce(0) { $0 + AppLockLayoutMetrics.cardHeight(for: $1.mode) }
-            + CGFloat(count - 1) * AppLockLayoutMetrics.frameCardSpacing
+        return CGFloat(count) * AppLockLayoutMetrics.cardHeight + CGFloat(count - 1) * AppLockLayoutMetrics.frameCardSpacing
     }
 
     /// 全active枠の対象アプリ・カテゴリを合算したfilterを作る（2026-08-05新設。技術前提
@@ -473,16 +471,20 @@ struct AppLockView: View {
                 Haptics.impact(.light)
                 viewModel.beginAddingFrame()
             } label: {
-                HStack {
-                    Spacer()
-                    Label("枠を追加", systemImage: "plus.circle.fill")
-                        .font(.appFont(.body, weight: .bold))
-                        .foregroundStyle(Color.appLeafText)
-                    Spacer()
-                }
+                addLabel("使える時間を決めるアプリを追加")
             }
         }
         .listRowBackground(Color.appCard)
+    }
+
+    private func addLabel(_ title: String) -> some View {
+        HStack(spacing: 6) {
+            Image(systemName: "plus").accessibilityHidden(true)
+            Text(title)
+        }
+        .font(.appFont(.body, weight: .bold))
+        .foregroundStyle(Color.appLeafText)
+        .frame(maxWidth: .infinity, minHeight: 32)
     }
 
     // MARK: - 編集モーダルの表示制御（2026-08-05新設）
@@ -502,259 +504,138 @@ struct AppLockView: View {
 
 // MARK: - 枠カード（2026-08-05新設。2026-08-07：自前の背景を持つ固定高さカードに変更）
 
-/// 枠1件ぶんの情報カード：モード・対象アプリのアイコン一覧・（`timeLimitWithDelay`のみ）
-/// 前日の遅れへの導線。カード自体のタップは`AppLockView.beginEditing(_:)`が処理する。
+/// 枠1件ぶんのカード（詳細設計16-5）。上に対象アプリと曜日、中に円と今日の上限、下にボタンを置く。
 ///
-/// 2026-08-07：残り時間ゲージ（背景に重なる単一`DeviceActivityReport`）と高さを一致させる
-/// 必要があるため、`.background()`で自前の角丸背景を持つ固定高さカードに変更した（以前は
-/// `List`の`.listRowBackground`に頼っていたが、複数カードを1つのZStackにまとめたことで
-/// 各カード自身が背景を持つ必要がある）。上部にテキスト、下部（背景ゲージと重なる領域）は
-/// あえて空けている
+/// 円と残り時間は、`RemainingGaugeListView`（Screen Timeの拡張）がこのカードに重ねて描く。
+/// 本体からは残り時間を読めず、拡張はカードの位置を知らないため、高さは`AppLockLayoutMetrics`で固定する。
+/// 押す場所は重ねない。重なった場所のタップは、どちらに届くかが決まらない（2026-08-13の不具合）
 private struct AppLockFrameInfoCard: View {
     let frame: AppLockFrame
     let delayBreakdown: [DelayBreakdownItem]
     /// 今日の上限。今日が対象の曜日でなければ`nil`
     let todayAllowance: Int?
-    /// カードに「翌日反映予定」／「翌日削除予定」バッジを表示するかどうか（2026-08-07新設。
-    /// ユーザー要望：編集を確定した後、リスト画面に戻っても見た目が変わらず「保存されたか
-    /// 分からない」との指摘を受け、確認ダイアログ〔`AppLockFrameEditSheet`〕とあわせて
-    /// カード側にも常時表示のバッジを追加した）
     let pendingChange: PendingFrameChange?
-    /// 2026-08-13新設：カードタップで編集モーダルを開く処理を呼び出し元（`AppLockView`）から
-    /// 受け取る。以前は呼び出し元が`.onTapGesture`/`Button`でカード全体を包んでいたが、
-    /// カード内部の`NavigationLink`（「前日の遅れ」）のタップと競合したため、タップ領域の
-    /// 設計自体をこのカード内部に持たせる方式に変更した（下記`body`参照）
-    let onTap: () -> Void
+    /// 監視を登録できているか。できていないときは、拡張が円の代わりに文を出す
+    let isRegistered: Bool
+    let onEdit: () -> Void
 
-    /// 今日がこの枠の対象曜日かどうか（2026-08-07新設）。`Date.weekday`拡張を直接使う
-    /// （このカードはstruct自体が軽量な表示専用のため、ViewModelを介さず自己完結で判定する）
-    private var isActiveToday: Bool { frame.activeWeekdays.contains(Date().weekday) }
-
-    /// 2026-08-13バグ修正（4回目）で新設：「前日の遅れ」タップ時のシート表示状態。カード（枠）
-    /// ごとに独立したstructインスタンスが持つため、行ごとに独立して開閉する
     @State private var showingDelayDetail = false
+    private var isActiveToday: Bool { frame.activeWeekdays.contains(Date().weekday) }
+    private var subtractsDelay: Bool { frame.mode == .timeLimitWithDelay }
 
-    /// ⚠️ 2026-08-13バグ修正（4回目・根本原因判明）：2回目の修正は、ZStackで領域が重なる
-    /// 兄弟要素同士（背面のColor.clearタップ領域／前面のNavigationLink）の間で「後に書いた方
-    /// （手前）がタップを受け取る」という前提に頼っていたが、実機確認で「矢印をタップすると
-    /// 前日の遅れの詳細ではなく編集モーダルが開いてしまう」ことが判明し、背面のColor.clearが
-    /// 依然タップを奪っていたと分かった（`debugging-approach`スキルの「3回直らなければ止まる」
-    /// 原則に従いユーザーへ相談し、方針転換の承認を得た）。ZStackで領域が重なる兄弟要素同士の
-    /// タップ優先度はSwiftUI上信頼できないと判断し、構造自体をHStackに変更して「編集タップ領域
-    /// （左：モード名・アイコン等）」と「`rightSideInfo`（右：対象曜日・前日の遅れ）」を
-    /// **そもそも重ならない領域**に分離した。これによりタップ優先度に依存せず確実に分離できる
     var body: some View {
-        VStack(alignment: .leading, spacing: AppLockLayoutMetrics.formulaSpacing) {
-            summary
-                .frame(height: AppLockLayoutMetrics.frameCardHeight - 32)
-            if frame.mode == .timeLimitWithDelay {
-                formula
-                    .frame(height: AppLockLayoutMetrics.formulaHeight)
-            }
+        VStack(alignment: .leading, spacing: 0) {
+            header
+            Spacer(minLength: 0)
+            allowance
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .frame(height: AppLockLayoutMetrics.ringDiameter)
+                .padding(.leading, AppLockLayoutMetrics.ringDiameter + 20)
+                .padding(.bottom, AppLockLayoutMetrics.ringCaptionSpace + AppLockLayoutMetrics.actionsSpacing)
+            actions
+                .frame(height: AppLockLayoutMetrics.actionsHeight)
         }
+        // 高さを拡張と合わせて固定しているため、文字の拡大に上限を付ける。計算の全部は「計算のしかた」で読める
+        .dynamicTypeSize(...DynamicTypeSize.xxLarge)
         .padding(16)
         .frame(maxWidth: .infinity, alignment: .topLeading)
         .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(Color.appCard))
+        .sheet(isPresented: $showingDelayDetail) { detail }
     }
 
-    private var summary: some View {
-        HStack(alignment: .center, spacing: 0) {
-            VStack(alignment: .leading, spacing: 8) {
-                HStack(spacing: 8) {
-                    Text(modeLabel)
-                        .font(.appFont(.body, weight: .bold))
-                        .foregroundStyle(Color.appInk)
-                    if !isActiveToday {
-                        offDayBadge
-                    }
-                    if let pendingChange {
-                        pendingChangeBadge(pendingChange)
-                    }
-                }
-
-                SelectedAppsIconRow(selection: frame.restrictedSelection)
-
-                Spacer(minLength: 0)
+    private var header: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 10) { targets; Spacer(minLength: 8); weekdays }
+                VStack(alignment: .leading, spacing: 4) { targets; weekdays }
             }
-            .frame(maxWidth: .infinity, alignment: .topLeading)
-            .contentShape(Rectangle())
-            .onTapGesture { onTap() }
+            if let pendingChange {
+                badge(pendingChange == .pendingDeletion ? "明日から削除" : "明日から変更", color: .appInkMuted)
+            }
+        }
+    }
+
+    private var targets: some View {
+        HStack(spacing: 10) {
+            SelectedAppsIconRow(selection: frame.restrictedSelection, limit: 3)
+            if frame.restrictedSelection.hasTargets {
+                Text(targetText).font(.appFont(.body, weight: .bold)).foregroundStyle(Color.appInk).lineLimit(1)
+            }
+        }
+    }
+
+    private var weekdays: some View {
+        Text(AppLockStatusText.weekdays(frame.activeWeekdays))
+            .font(.appFont(.subheadline, weight: .regular)).foregroundStyle(Color.appInkMuted).lineLimit(1)
+            .accessibilityLabel("対象の曜日、\(AppLockStatusText.weekdays(frame.activeWeekdays))")
+    }
+
+    private var targetText: String {
+        let selection = frame.restrictedSelection
+        return selection.categoryTokens.isEmpty && selection.webDomainTokens.isEmpty
+            ? "アプリ\(selection.applicationTokens.count)つ" : "\(selection.targetCount)件"
+    }
+
+    @ViewBuilder
+    private var allowance: some View {
+        if isActiveToday, isRegistered, let todayAllowance {
+            VStack(alignment: .leading, spacing: 4) {
+                Text("今日の上限 \(todayAllowance)分")
+                    .font(.appFont(.body, weight: .bold).monospacedDigit()).foregroundStyle(Color.appInk)
+                if let reduction = AppLockStatusText.reduction(base: frame.baseBudgetMinutes, allowance: todayAllowance, subtractsDelay: subtractsDelay) {
+                    Text(reduction).font(.appFont(.subheadline, weight: .regular)).foregroundStyle(Color.appInkMuted)
+                        .minimumScaleFactor(0.8)
+                }
+            }
             .accessibilityElement(children: .combine)
-            .accessibilityAddTraits(.isButton)
-            .accessibilityHint("枠を編集します")
-
-            // 2026-08-13改訂：対象曜日・前日の遅れを、ゲージ（拡張側`RemainingGaugeListView`が
-            // 左寄せで描画する120x120のリング）の右側にまとめて縦に並べる。対象曜日が上・
-            // 前日の遅れが下の順（ユーザー要望）。以前は「前日の遅れ」を左側の縦積みに、
-            // 「対象曜日」を右下に別々に配置していたが、見た目を統一してほしいとの指摘を受け、
-            // 同じ右側ブロックにまとめた。2026-08-13・2回目：右下ではなく右側の垂直中央に配置し
-            // （`ZStack`のalignmentを`.bottomTrailing`→`.trailing`に変更）、各ブロック内の
-            // ラベル・内容は`.trailing`ではなく`.leading`寄せに変更した（ユーザー要望）。
-            // ゲージ自体は拡張のサンドボックス内で描画されるためこのカード側から座標を合わせる
-            // ことはできないが、ゲージは常に左寄せ・カード幅より十分小さいため、カード右側に
-            // このブロックを置けば重ならずに収まる。2026-08-13・4回目：`ZStack`→`HStack`への
-            // 変更後も、`HStack(alignment: .center)`は左側VStack（`Spacer`で行の全高まで伸びる）
-            // に対してこのブロックを垂直中央に配置するため、見た目は変更前と同じになる
-            rightSideInfo
-                .padding(.trailing, 4)
+        } else {
+            Color.clear
         }
     }
 
-    /// ⚠️ 2026-08-13バグ修正（3回目）：`delaySection`（`timeLimitWithDelay`モードのみ）が
-    /// 加わると、このブロックがゲージ（左寄せ・120pt円）と重なって表示される不具合が実機で発覚
-    /// した。`weekdaysIndicator`単体（`timeLimitOnly`モード）では起きず、`delaySection`を
-    /// 含む場合のみ再現したことから、`delaySection`内`NavigationLink`のlabelに付けていた
-    /// `.fixedSize()`（前回・2026-08-13の1つ前の修正で追加）が、親の`VStack`の幅計算を
-    /// 意図しない形で変えてしまい、`ZStack`の`.trailing`寄せが効かなくなっていたと判断した
-    /// （このセッションで以前発生したLive Activityの`.fixedSize()`起因の重なりバグと同種の
-    /// パターン）。`.fixedSize()`を削除し、代わりにこのブロック自体に固定幅（`150pt`。
-    /// 曜日バッジ7個分の実測幅`144pt`に余裕を持たせた値）を明示することで、内部の要素が何を
-    /// しても列全体の幅が揺れないようにした
-    private var rightSideInfo: some View {
-        VStack(alignment: .leading, spacing: 20) {
-            weekdaysIndicator
-                .allowsHitTesting(false)
-        }
-        .frame(width: 150, alignment: .leading)
-    }
-
-    /// 2026-08-12新設・2026-08-13改訂：対象曜日（`frame.activeWeekdays`）を表示する。
-    /// 当初は「月火水木金土日」の1行テキストで対象日だけ色を変えていたが、「編集画面
-    /// （`WeekdaySelector`）と同じように丸で囲ってほしい」との指摘を受け、`WeekdaySelector`と
-    /// 同じ配色（対象＝appLeaf〜appLeafDeepのグラデーション塗りつぶし＋白文字、対象外＝appPaper
-    /// 塗りつぶし＋appInkFaint枠線）の読み取り専用の小さな丸バッジ（18pt）に変更した
-    /// （`WeekdaySelector`自体はタップ操作・30pt固定のため、この読み取り専用表示にはサイズを
-    /// 縮小したうえで見た目だけを揃えた別実装とした）。2026-08-13・2回目：ラベル・バッジ列とも
-    /// `.trailing`→`.leading`寄せに変更（ユーザー要望）
-    private var weekdaysIndicator: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Text("対象曜日")
-                .font(.appFont(.caption2, weight: .regular))
-                .foregroundStyle(Color.appInkMuted)
-            HStack(spacing: 3) {
-                ForEach(Weekday.allCases) { day in
-                    let isActive = frame.activeWeekdays.contains(day)
-                    Text(day.shortLabel)
-                        .font(.appFont(.caption2, weight: .bold))
-                        .frame(width: 18, height: 18)
-                        .background {
-                            if isActive {
-                                Circle().fill(
-                                    LinearGradient(
-                                        colors: [.appButton, .appButtonDeep],
-                                        startPoint: .topLeading,
-                                        endPoint: .bottomTrailing
-                                    )
-                                )
-                            } else {
-                                Circle().fill(Color.appPaper)
-                            }
-                        }
-                        .foregroundStyle(isActive ? Color.white : Color.appInkMuted)
-                        .overlay(Circle().stroke(Color.appInkFaint, lineWidth: isActive ? 0 : 1))
-                        .clipShape(Circle())
-                }
-            }
-        }
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel("対象曜日、" + Weekday.allCases.filter(frame.activeWeekdays.contains).map(\.shortLabel).joined(separator: "、"))
-    }
-
-    private var modeLabel: String {
-        switch frame.mode {
-        case .timeLimitOnly: return "時間だけで止める"
-        case .timeLimitWithDelay: return "遅れた分を引く"
+    private var actions: some View {
+        HStack {
+            if subtractsDelay { action("計算のしかた") { showingDelayDetail = true } }
+            Spacer(minLength: 8)
+            action("編集", run: onEdit)
         }
     }
 
-    private var totalDelayMinutes: Int {
-        delayBreakdown.reduce(0) { $0 + $1.delayMinutes }
+    private func action(_ title: String, run: @escaping () -> Void) -> some View {
+        Button(title, action: run)
+            .buttonStyle(TextButtonStyle())
+            .accessibilityLabel("\(targetText)、\(title)")
     }
 
-    /// 「翌日反映予定」／「翌日削除予定」バッジ（2026-08-07新設）
-    private func pendingChangeBadge(_ change: PendingFrameChange) -> some View {
-        Text(change == .pendingDeletion ? "翌日削除予定" : "翌日反映予定")
-            .font(.appFont(.caption2, weight: .bold))
-            .foregroundStyle(Color.appDuskText)
+    private func badge(_ text: String, color: Color) -> some View {
+        Text(text)
+            .font(.appFont(.caption, weight: .bold))
+            .foregroundStyle(color)
             .padding(.horizontal, 8)
             .padding(.vertical, 2)
-            .background(Capsule().fill(Color.appDuskText.opacity(0.15)))
+            .background(Capsule().fill(color.opacity(0.15)))
     }
 
-    /// 「本日は対象外」バッジ（2026-08-07新設。曜日指定機能）。今日がこの枠の`activeWeekdays`に
-    /// 含まれない場合に表示する。ゲージ自体の「本日は対象曜日ではありません」表示は拡張側
-    /// （`RemainingScreenTimeReport.swift`）が担当する
-    private var offDayBadge: some View {
-        Text("本日は対象外")
-            .font(.appFont(.caption2, weight: .bold))
-            .foregroundStyle(Color.appInkMuted)
-            .padding(.horizontal, 8)
-            .padding(.vertical, 2)
-            .background(Capsule().fill(Color.appInkFaint.opacity(0.5)))
-    }
-
-    /// 今日の上限を、計算と内訳ごと見せる（詳細設計14-5）。押すと内訳をすべて出す
-    private var formula: some View {
-        Button { showingDelayDetail = true } label: {
-            VStack(alignment: .leading, spacing: 3) {
-                if let todayAllowance {
-                    (Text("今日の上限 ").font(.appFont(.footnote, weight: .regular)) + Text("\(todayAllowance)分").font(.appFont(.body, weight: .bold)))
-                        .foregroundColor(Color.appInk)
-                    Text(AppLockStatusText.formula(base: frame.baseBudgetMinutes, delay: totalDelayMinutes, allowance: todayAllowance))
-                        .foregroundStyle(Color.appInkMuted)
-                } else {
-                    Text("今日は対象の曜日ではありません").foregroundStyle(Color.appInkMuted)
-                }
-                if delayBreakdown.isEmpty {
-                    Text("前日に約束の時間はありませんでした").foregroundStyle(Color.appInkMuted)
-                }
-                ForEach(delayBreakdown.sorted { $0.delayMinutes > $1.delayMinutes }.prefix(2)) { item in
-                    HStack {
-                        Text(item.title).foregroundStyle(Color.appInk)
-                        Spacer(minLength: 8)
-                        Text(item.label).monospacedDigit().foregroundStyle(item.delayMinutes > 0 ? Color.appDuskText : Color.appInkMuted)
+    private var detail: some View {
+        NavigationStack {
+            FrameDelayBreakdownDetailView(breakdown: delayBreakdown, missedPenaltyMinutes: frame.missedPenaltyMinutes ?? 0,
+                                          baseMinutes: frame.baseBudgetMinutes, todayAllowance: todayAllowance)
+                .toolbar {
+                    ToolbarItem(placement: .cancellationAction) {
+                        Button("閉じる") { showingDelayDetail = false }
+                            .foregroundStyle(Color.appInkMuted)
                     }
                 }
-                if delayBreakdown.count > 2 {
-                    Text("ほか\(delayBreakdown.count - 2)件の内訳を見る").fontWeight(.bold).foregroundStyle(Color.appLeafText)
-                }
-            }
-            .font(.appFont(.caption, weight: .regular))
-            .lineLimit(1)
-            .minimumScaleFactor(0.8)
-            // カードの高さは円グラフの拡張と合わせて固定のため、文字の拡大に上限を付ける。全部の内訳は押すと読める
-            .dynamicTypeSize(...DynamicTypeSize.xLarge)
-            .padding(.horizontal, 10)
-            .padding(.vertical, 8)
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-            .background(Color.appPaper, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .disabled(delayBreakdown.isEmpty)
-        .accessibilityElement(children: .combine)
-        .accessibilityHint(delayBreakdown.isEmpty ? "" : "内訳をすべて表示します")
-        .sheet(isPresented: $showingDelayDetail) {
-            NavigationStack {
-                FrameDelayBreakdownDetailView(breakdown: delayBreakdown, missedPenaltyMinutes: frame.missedPenaltyMinutes ?? 0)
-                    .toolbar {
-                        ToolbarItem(placement: .cancellationAction) {
-                            Button("閉じる") { showingDelayDetail = false }
-                                .foregroundStyle(Color.appInkMuted)
-                        }
-                    }
-            }
         }
     }
 }
 
-/// 「前日の遅れ」タップ時に開く内訳一覧（2026-08-07新設。枠カードのインライン展開を
-/// 廃止した代わりの遷移先。カードの高さを固定に保つための変更。2026-08-13・4回目：
-/// `NavigationLink`によるpush遷移から`.sheet`表示に変更したため、呼び出し側（`delaySection`）で
-/// `NavigationStack`に包んで表示する。`navigationTitle`等の指定はこのView自身が持ったままでよい）
+/// 今日の上限の計算と、前日の遅れの内訳（「計算のしかた」）
 private struct FrameDelayBreakdownDetailView: View {
     let breakdown: [DelayBreakdownItem]
     let missedPenaltyMinutes: Int
+    let baseMinutes: Int
+    let todayAllowance: Int?
 
     private var raisedPenalty: Int? {
         breakdown.first { $0.kind == .missed && $0.delayMinutes > missedPenaltyMinutes }?.delayMinutes
@@ -762,10 +643,26 @@ private struct FrameDelayBreakdownDetailView: View {
 
     var body: some View {
         List {
+            Section {
+                VStack(alignment: .leading, spacing: 4) {
+                    if let todayAllowance {
+                        Text("今日の上限 \(todayAllowance)分").font(.appFont(.title2, weight: .bold).monospacedDigit()).foregroundStyle(Color.appInk)
+                        Text(AppLockStatusText.formula(base: baseMinutes, delay: breakdown.reduce(0) { $0 + $1.delayMinutes }, allowance: todayAllowance))
+                            .foregroundStyle(Color.appInkMuted)
+                    } else {
+                        Text("今日は対象の曜日ではありません").foregroundStyle(Color.appInkMuted)
+                    }
+                    if breakdown.isEmpty {
+                        Text("前日に約束の時間はありませんでした").foregroundStyle(Color.appInkMuted)
+                    }
+                }
+                .font(.appFont(.subheadline, weight: .regular))
+            }
+            .listRowBackground(Color.appCard)
             ForEach(breakdown) { item in
                 HStack {
                     Text(item.title)
-                        .font(.appFont(.footnote, weight: .regular))
+                        .font(.appFont(.subheadline, weight: .regular))
                         .foregroundStyle(Color.appInk)
                     Spacer()
                     delayBadge(for: item)
@@ -773,18 +670,17 @@ private struct FrameDelayBreakdownDetailView: View {
                 .listRowBackground(Color.appCard)
             }
             if let raisedPenalty {
-                Text("未実施は、この日の一番大きい遅れ（\(raisedPenalty)分）に合わせています")
+                Text("できなかった予定は、この日の一番大きい遅れ（\(raisedPenalty)分）に合わせています")
                     .font(.appFont(.footnote, weight: .regular)).foregroundStyle(Color.appInkMuted)
                     .listRowBackground(Color.clear)
             }
         }
         .scrollContentBackground(.hidden)
         .background(Color.appPaper.ignoresSafeArea())
-        .navigationTitle("前日の遅れ内訳")
+        .navigationTitle("計算のしかた")
         .navigationBarTitleDisplayMode(.inline)
     }
 
-    /// SCR-03の遅れバッジ（`StartStopButton.delayBadge`）と表現を揃えた簡潔なバッジ
     private func delayBadge(for item: DelayBreakdownItem) -> some View {
         let isClean = item.kind == .delay && item.delayMinutes == 0
         return Text(item.label)
@@ -806,28 +702,34 @@ private struct FrameDelayBreakdownDetailView: View {
 /// 件数が多い場合に備え横スクロールにしている。
 struct SelectedAppsIconRow: View {
     let selection: FamilyActivitySelection
+    /// 出す数の上限。付けたときは横に送れる形にしない
+    var limit: Int?
 
     var body: some View {
-        let appTokens = Array(selection.applicationTokens)
-        let categoryTokens = Array(selection.categoryTokens)
-        let webDomainTokens = Array(selection.webDomainTokens)
+        let maximum = limit ?? .max
+        let appTokens = Array(selection.applicationTokens.prefix(maximum))
+        let categoryTokens = Array(selection.categoryTokens.prefix(max(0, maximum - appTokens.count)))
+        let webDomainTokens = Array(selection.webDomainTokens.prefix(max(0, maximum - appTokens.count - categoryTokens.count)))
         if !selection.hasTargets {
             Text("対象が選択されていません")
                 .font(.appFont(.footnote, weight: .regular))
                 .foregroundStyle(Color.appDuskText)
         } else {
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 8) {
-                    ForEach(appTokens, id: \.self) { token in
-                        chip { Label(token) }
-                    }
-                    ForEach(categoryTokens, id: \.self) { token in
-                        chip { Label(token) }
-                    }
-                    ForEach(webDomainTokens, id: \.self) { token in
-                        chip { Label(token) }
-                    }
+            let icons = HStack(spacing: 8) {
+                ForEach(appTokens, id: \.self) { token in
+                    chip { Label(token) }
                 }
+                ForEach(categoryTokens, id: \.self) { token in
+                    chip { Label(token) }
+                }
+                ForEach(webDomainTokens, id: \.self) { token in
+                    chip { Label(token) }
+                }
+            }
+            if limit == nil {
+                ScrollView(.horizontal, showsIndicators: false) { icons }
+            } else {
+                icons
             }
         }
     }
@@ -876,26 +778,23 @@ private struct AppLockFrameEditSheet: View {
             .scrollContentBackground(.hidden)
             .background(Color.appPaper.ignoresSafeArea())
             .tint(Color.appLeafText)
-            .navigationTitle(viewModel.isSelectingModeForNewFrame ? "枠を追加" : "枠を編集")
+            .navigationTitle(viewModel.isSelectingModeForNewFrame ? "使える時間を追加" : "使える時間を編集")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("キャンセル") { viewModel.closeEditSheet() }
                         .foregroundStyle(Color.appInkMuted)
                 }
+            }
+            .safeAreaInset(edge: .bottom) {
                 if !viewModel.isSelectingModeForNewFrame {
-                    ToolbarItem(placement: .confirmationAction) {
-                        Button("確定") {
-                            // 既存枠の編集のみ確認ダイアログを挟む。新規追加は即座に反映されるため
-                            // 「翌日から」という文言が当てはまらず、ダイアログなしで確定する
-                            if let frame = viewModel.editingFrame, isEditingExistingFrame(frame) {
-                                pendingConfirmAction = .save
-                            } else {
-                                viewModel.confirmEditingFrame()
-                            }
+                    SaveBar(isDisabled: !viewModel.canConfirmEditingFrame) {
+                        // 既存の枠は明日から変わるので、保存の前に確かめる。新しい枠はすぐ効くので、そのまま保存する
+                        if let frame = viewModel.editingFrame, isEditingExistingFrame(frame) {
+                            pendingConfirmAction = .save
+                        } else {
+                            viewModel.confirmEditingFrame()
                         }
-                        .foregroundStyle(Color.appLeafText)
-                        .disabled(!viewModel.canConfirmEditingFrame)
                     }
                 }
             }
@@ -908,7 +807,7 @@ private struct AppLockFrameEditSheet: View {
                 ),
                 presenting: pendingConfirmAction
             ) { action in
-                Button("キャンセル", role: .cancel) { pendingConfirmAction = nil }
+                Button("やめる", role: .cancel) { pendingConfirmAction = nil }
                 Button(action == .delete ? "削除する" : "保存する", role: action == .delete ? .destructive : nil) {
                     switch action {
                     case .save: viewModel.confirmEditingFrame()
@@ -928,16 +827,16 @@ private struct AppLockFrameEditSheet: View {
 
     private var modeSelectionView: some View {
         Form {
-            Section("モードを選択") {
+            Section(titled: "モードを選択") {
                 Button {
                     viewModel.selectMode(.timeLimitOnly)
                 } label: {
-                    modeOptionLabel(title: "時間だけで止める", description: "1日の許容時間だけで制限します")
+                    modeOptionLabel(title: "時間だけで止める", description: "1日に使える時間だけで止めます")
                 }
                 Button {
                     viewModel.selectMode(.timeLimitWithDelay)
                 } label: {
-                    modeOptionLabel(title: "遅れた分を引く", description: "前日の約束の時間の遅れ・未実施ぶんを許容時間から差し引きます")
+                    modeOptionLabel(title: "遅れた分を引く", description: "きのうの約束の時間の遅れと、できなかった分を、使える時間から引きます")
                 }
             }
             .listRowBackground(Color.appCard)
@@ -961,7 +860,7 @@ private struct AppLockFrameEditSheet: View {
 
     private func frameFieldsView(frame: AppLockFrame) -> some View {
         Form {
-            Section("モード") {
+            Section(titled: "モード") {
                 Picker("モード", selection: modeBinding) {
                     Text("時間だけで止める").tag(AppLockMode.timeLimitOnly)
                     Text("遅れた分を引く").tag(AppLockMode.timeLimitWithDelay)
@@ -970,7 +869,7 @@ private struct AppLockFrameEditSheet: View {
             }
             .listRowBackground(Color.appCard)
 
-            Section("対象アプリ") {
+            Section(titled: "対象アプリ") {
                 Button {
                     viewModel.isPickerPresented = true
                 } label: {
@@ -1000,10 +899,10 @@ private struct AppLockFrameEditSheet: View {
             Section {
                 HStack(spacing: 0) {
                     VStack(spacing: 4) {
-                        Text("1日の許容時間")
+                        Text("1日に使える時間")
                             .font(.appFont(.footnote, weight: .regular))
                             .foregroundStyle(Color.appInkMuted)
-                        Picker("1日の許容時間", selection: budgetBinding) {
+                        Picker("1日に使える時間", selection: budgetBinding) {
                             ForEach(Self.minuteOptions, id: \.self) { minutes in
                                 Text("\(minutes)分").tag(minutes)
                             }
@@ -1015,10 +914,10 @@ private struct AppLockFrameEditSheet: View {
 
                     if frame.mode == .timeLimitWithDelay {
                         VStack(spacing: 4) {
-                            Text("未実施ペナルティ")
+                            Text("できなかったら引く分")
                                 .font(.appFont(.footnote, weight: .regular))
                                 .foregroundStyle(Color.appInkMuted)
-                            Picker("未実施ペナルティ", selection: penaltyBinding) {
+                            Picker("できなかったら引く分", selection: penaltyBinding) {
                                 ForEach(Self.minuteOptions, id: \.self) { minutes in
                                     Text("\(minutes)分").tag(minutes)
                                 }
@@ -1033,7 +932,7 @@ private struct AppLockFrameEditSheet: View {
             .listRowBackground(Color.appCard)
 
             // 対象曜日（2026-08-07新設）。SCR-04（スケジュール登録）と同じ`WeekdaySelector`を再利用する
-            Section("対象曜日") {
+            Section(titled: "対象曜日") {
                 WeekdaySelector(selectedDays: weekdaysBinding)
                     .padding(.vertical, 4)
                 // ERR-19：1つも選択していない状態で「確定」しようとした場合の案内
@@ -1051,6 +950,7 @@ private struct AppLockFrameEditSheet: View {
                     Button("この枠を削除", role: .destructive) {
                         pendingConfirmAction = .delete
                     }
+                    .buttonStyle(TextButtonStyle(color: .appDestructive, fillsWidth: true))
                 }
                 .listRowBackground(Color.appCard)
             }
@@ -1060,7 +960,7 @@ private struct AppLockFrameEditSheet: View {
                 // 2026-08-07：新規追加は即座に反映されるため文言を分岐する（既存枠の編集・削除は
                 // 引き続き翌日0:00から反映。requirements.md FR-22 Step2.3/Step3参照）
                 Text(isEditingExistingFrame(frame) ? "変更は、明日アプリを最初に開いたときから効きます" : "今すぐ反映されます")
-                    .font(.appFont(.caption2, weight: .regular))
+                    .font(.appFont(.footnote, weight: .regular))
                     .foregroundStyle(Color.appInkMuted)
             }
         }
@@ -1128,24 +1028,27 @@ private struct ScheduledLockFrameCard: View {
         Button(action: onTap) {
             VStack(alignment: .leading, spacing: 10) {
                 HStack {
-                    Text("\(frame.startTime) 〜 \(frame.endTime)")
+                    Text("\(frame.startTime)〜\(frame.endTime < frame.startTime ? "翌" : "")\(frame.endTime)")
                         .font(.appFont(.title3, weight: .bold).monospacedDigit())
                         .foregroundStyle(Color.appInk)
                     Spacer()
                     if let pendingChange {
-                        Text(pendingChange == .pendingDeletion ? "翌日削除予定" : "翌日反映予定")
-                            .font(.appFont(.caption2, weight: .bold))
-                            .foregroundStyle(Color.appDuskText)
+                        Text(pendingChange == .pendingDeletion ? "明日から削除" : "明日から変更")
+                            .font(.appFont(.caption, weight: .bold))
+                            .foregroundStyle(Color.appInkMuted)
                             .padding(.horizontal, 8)
                             .padding(.vertical, 4)
-                            .background(Capsule().fill(Color.appDuskText.opacity(0.14)))
+                            .background(Capsule().fill(Color.appInkMuted.opacity(0.15)))
                     }
                 }
 
-                Text(weekdayText)
-                    .font(.appFont(.footnote, weight: .regular))
+                Text(AppLockStatusText.weekdays(frame.activeWeekdays))
+                    .font(.appFont(.subheadline, weight: .regular))
                     .foregroundStyle(Color.appInkMuted)
-                SelectedAppsIconRow(selection: frame.restrictedSelection)
+                HStack {
+                    SelectedAppsIconRow(selection: frame.restrictedSelection)
+                    Text("編集").font(.appFont(.subheadline, weight: .bold)).foregroundStyle(Color.appLeafText)
+                }
             }
             .padding(.vertical, 4)
             .contentShape(Rectangle())
@@ -1153,12 +1056,6 @@ private struct ScheduledLockFrameCard: View {
         .buttonStyle(.plain)
     }
 
-    private var weekdayText: String {
-        Weekday.allCases
-            .filter { frame.activeWeekdays.contains($0) }
-            .map(\.shortLabel)
-            .joined(separator: " ")
-    }
 }
 
 private struct ScheduledLockReservationCard: View {
@@ -1178,7 +1075,10 @@ private struct ScheduledLockReservationCard: View {
             HStack {
                 SelectedAppsIconRow(selection: frame.restrictedSelection)
                 Spacer()
-                Button("削除", role: .destructive, action: onCancel)
+                Button(role: .destructive, action: onCancel) {
+                    Text("削除").frame(minWidth: 44, minHeight: 44).contentShape(Rectangle())
+                }
+                    .foregroundStyle(Color.appDestructive)
                     .buttonStyle(.borderless)
                     .accessibilityLabel("\(range.start.formatted(date: .abbreviated, time: .shortened))の予約を削除")
             }
@@ -1224,7 +1124,8 @@ private struct ScheduledLockFrameEditSheet: View {
                         Section {
                             OperationResultBanner(message: error.message, isError: true)
                         }
-                        .listRowBackground(Color.appDestructive.opacity(0.08))
+                        .listRowInsets(EdgeInsets())
+                        .listRowBackground(Color.clear)
                     }
 
                     if let error = viewModel.scheduledLockValidationError,
@@ -1234,12 +1135,13 @@ private struct ScheduledLockFrameEditSheet: View {
                                 .font(.appFont(.caption, weight: .regular))
                                 .foregroundStyle(Color.appDuskText)
                         }
-                        .listRowBackground(Color.appDestructive.opacity(0.08))
+                        .listRowBackground(Color.appCard)
                     }
 
                     if isExisting(frame) {
                         Section {
                             Button("この枠を削除", role: .destructive) { isConfirmingDeletion = true }
+                                .buttonStyle(TextButtonStyle(color: .appDestructive, fillsWidth: true))
                                 .confirmationDialog("この枠を削除しますか？", isPresented: $isConfirmingDeletion, titleVisibility: .visible) {
                                     Button("枠を削除", role: .destructive) { viewModel.deleteScheduledLockEditingFrame() }
                                     Button("やめる", role: .cancel) {}
@@ -1254,7 +1156,7 @@ private struct ScheduledLockFrameEditSheet: View {
                         Section {
                         } footer: {
                             Text(isExisting(frame) ? "変更・削除は、明日アプリを最初に開いたときから効きます" : "新規追加は登録成功後に今すぐ反映されます")
-                                .font(.appFont(.caption2, weight: .regular))
+                                .font(.appFont(.footnote, weight: .regular))
                                 .foregroundStyle(Color.appInkMuted)
                         }
                     }
@@ -1262,20 +1164,18 @@ private struct ScheduledLockFrameEditSheet: View {
             }
             .scrollContentBackground(.hidden)
             .background(Color.appPaper.ignoresSafeArea())
-            .navigationTitle(isNew ? "時間帯ロック枠を追加" : "時間帯ロック枠を編集")
+            .navigationTitle(isNew ? "時間帯ロックを追加" : "時間帯ロックを編集")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("キャンセル") { viewModel.closeScheduledLockEditor() }
                         .foregroundStyle(Color.appInkMuted)
                 }
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("確定") {
-                        didSubmit = true
-                        Task { await viewModel.confirmScheduledLockFrame() }
-                    }
-                    .foregroundStyle(Color.appLeafText)
-                    .disabled(!viewModel.canConfirmScheduledLockFrame)
+            }
+            .safeAreaInset(edge: .bottom) {
+                SaveBar(isDisabled: !viewModel.canConfirmScheduledLockFrame) {
+                    didSubmit = true
+                    Task { await viewModel.confirmScheduledLockFrame() }
                 }
             }
             .familyActivityPicker(
@@ -1286,7 +1186,7 @@ private struct ScheduledLockFrameEditSheet: View {
     }
 
     private func targetSection(_ frame: ScheduledLockFrame) -> some View {
-        Section("対象アプリ・カテゴリ") {
+        Section(titled: "対象アプリ・カテゴリ") {
             Button {
                 viewModel.isScheduledLockPickerPresented = true
             } label: {
@@ -1346,7 +1246,7 @@ private struct ScheduledLockFrameEditSheet: View {
     }
 
     private func timeSection(_ frame: ScheduledLockFrame) -> some View {
-        Section("時間帯") {
+        Section(titled: "時間帯") {
             DatePicker("開始時刻", selection: startTimeBinding, displayedComponents: .hourAndMinute)
             DatePicker("終了時刻", selection: endTimeBinding, displayedComponents: .hourAndMinute)
             if frame.validationError == .invalidInterval {
@@ -1357,7 +1257,7 @@ private struct ScheduledLockFrameEditSheet: View {
     }
 
     private func weekdaySection(_ frame: ScheduledLockFrame) -> some View {
-        Section("対象曜日") {
+        Section(titled: "対象曜日") {
             WeekdaySelector(selectedDays: weekdayBinding)
                 .padding(.vertical, 4)
             if frame.validationError == .missingWeekdays {
@@ -1368,9 +1268,7 @@ private struct ScheduledLockFrameEditSheet: View {
     }
 
     private func validationText(_ message: String) -> some View {
-        Text(message)
-            .font(.appFont(.caption, weight: .regular))
-            .foregroundStyle(Color.appDuskText)
+        FormErrorText(message: message)
     }
 
     private var isNew: Bool {

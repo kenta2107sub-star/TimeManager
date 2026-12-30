@@ -22,31 +22,18 @@ struct WeekdaySelector: View {
                     else { selectedDays.insert(day) }
                 } label: {
                     Text(day.shortLabel)
-                        .font(.appFont(.caption, weight: .bold))
-                        .frame(width: 30, height: 30)
-                        .background {
-                            if isSelected {
-                                Circle().fill(
-                                    LinearGradient(
-                                        colors: [.appButton, .appButtonDeep],
-                                        startPoint: .topLeading,
-                                        endPoint: .bottomTrailing
-                                    )
-                                )
-                            } else {
-                                Circle().fill(Color.appPaper)
-                            }
-                        }
-                        .foregroundStyle(isSelected ? Color.white : Color.appInkMuted)
+                        .font(.appFont(.subheadline, weight: .bold))
+                        .lineLimit(1).minimumScaleFactor(0.6)
+                        .frame(width: 38, height: 38)
+                        .background(isSelected ? Color.appButton : Color.appCard, in: Circle())
+                        .foregroundStyle(isSelected ? Color.appButtonText : Color.appInk)
                         .overlay {
                             if !isSelected && excludedDays.contains(day) {
                                 Circle().strokeBorder(Color.appInkMuted, style: StrokeStyle(lineWidth: 1.5, dash: [3, 2.5]))
                             } else {
-                                Circle().stroke(Color.appInkFaint, lineWidth: isSelected ? 0 : 1)
+                                Circle().strokeBorder(Color.appOutline, lineWidth: isSelected ? 0 : 1)
                             }
                         }
-                        .clipShape(Circle())
-                        .appShadow(.raised, isPressed: !isSelected)
                         .animation(reduceMotion ? nil : DesignTokens.completionAnimation, value: isSelected)
                         .frame(maxWidth: .infinity, minHeight: 44)
                         .contentShape(Rectangle())

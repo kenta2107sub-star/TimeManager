@@ -203,14 +203,14 @@ final class HomeViewModel: ObservableObject {
             else if let message = Self.resultMessage(operation, occurrence: occurrence, previous: previous, at: timestamp) { OperationBanner.success(message) }
         }
     }
-    /// ストップ・取消の後の知らせ。遅れはバッジと同じ計算にする
+    /// ストップの後の知らせ。遅れはバッジと同じ計算にする。開始と取消は画面を見れば分かるので出さない（詳細設計16-4）
     static func resultMessage(_ operation: RecordStatus, occurrence: ScheduleOccurrence, previous: Record?, at timestamp: Date) -> String? {
-        guard operation == .done else { return operation == .notStarted ? "計測を取り消しました" : nil }
+        guard operation == .done else { return nil }
         var record = Record(scheduleId: occurrence.schedule.id, date: occurrence.startDateKey, status: .done)
         record.actualStartAt = previous?.actualStartAt
         record.actualEndAt = timestamp
         guard let delay = record.delayMinutes(scheduleStartTime: occurrence.schedule.startTime, scheduleEndTime: occurrence.schedule.endTime) else { return nil }
-        return delay > 0 ? "\(delay)分の遅れで終わりました" : "遅れなしで終わりました"
+        return "「\(occurrence.schedule.title)」：" + (delay > 0 ? "\(delay)分の遅れで終わりました" : "遅れなしで終わりました")
     }
     private func occurrence(for schedule: Schedule) -> ScheduleOccurrence? {
         ScheduleOccurrence(schedule: schedule, startDate: homeDate)

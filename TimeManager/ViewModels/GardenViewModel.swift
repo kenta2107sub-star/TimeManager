@@ -13,8 +13,8 @@ enum RateDefinition: String, CaseIterable {
 
     var label: String {
         switch self {
-        case .completion: return "完了率"
-        case .onTime: return "オンタイム率"
+        case .completion: return "できた割合"
+        case .onTime: return "時間どおりの割合"
         }
     }
 }

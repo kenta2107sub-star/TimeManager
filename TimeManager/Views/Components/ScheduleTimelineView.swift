@@ -2,79 +2,93 @@ import SwiftUI
 
 struct ScheduleTimelineView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    private static let timeColumnWidth: CGFloat = 48
     @Environment(\.scheduleInteractionsSuppressed) private var interactionsSuppressed
+    private static let timeColumnWidth: CGFloat = 48
+    private static let focusID = "focus"
     let displayDate: Date
     let segments: [ScheduleDaySegment]
     let category: (Schedule) -> Category?
+    var status: (ScheduleOccurrence) -> RecordStatus = { _ in .notStarted }
     var editDestination: ((ScheduleOccurrence) -> AnyView)? = nil
     var recordControls: ((ScheduleOccurrence) -> AnyView)? = nil
+    /// 記録のボタンを出す日か。出さない日は、約束の時間を鍵の印で示す
+    var showsRecordControls = true
+    /// 値が変わったら、開いたときの位置へ合わせ直す
+    var focusRequest = 0
     @State private var overlapGroup: ScheduleTimelineLayout.OverlapGroup?
     @State private var didInitialScroll = false
-    @State private var retainedContentHeight = 2204.0
+    @State private var retainedContentHeight = 2160.0
     @ScaledMetric(relativeTo: .caption) private var minimumBandHeight = 44.0
     @ScaledMetric(relativeTo: .caption) private var minimumControlHeight = 56.0
 
     var body: some View {
         let placements = ScheduleTimelineLayout.placements(segments, hasRecordControls: recordControls != nil,
             minimumBandHeight: minimumBandHeight, minimumControlHeight: minimumControlHeight)
+        let bands = ScheduleTimelineLayout.bands(placements, status: status)
         let map = ScheduleTimelineLayout.VerticalMap(segments, hasRecordControls: recordControls != nil,
             minimumBandHeight: minimumBandHeight, minimumControlHeight: minimumControlHeight)
         let hourPositions = (0...24).map { map.y(at: Double($0 * 60)) }
         let markerTops = ScheduleTimelineLayout.axisMarkerTops(placements, hourPositions: hourPositions)
         TimelineView(.everyMinute) { context in
             let currentMinute = ScheduleTiming.currentMinute(on: displayDate, at: context.date)
+            let focus = ScheduleTimelineLayout.FocusTarget(day: displayDate.dateKey, segmentsDay: segments.first?.displayDateKey, request: focusRequest)
+            // 復帰した直後は`context.date`が古いことがあるので、動かす先だけは今の時刻から求める
+            let focusTop = ScheduleTimelineLayout.focusTop(firstSegment: placements.first?.segment,
+                currentMinute: ScheduleTiming.currentMinute(on: displayDate, at: Date()), map: map)
             GeometryReader { geometry in
                 ScrollViewReader { proxy in
                     ScrollView(.vertical) {
                         ZStack(alignment: .topLeading) {
+                            // `offset`は位置の計算に入らないので、余白で押し下げた目印へ動かす
+                            Color.clear.frame(width: 1, height: 1).id(Self.focusID).padding(.top, focusTop)
+                                .allowsHitTesting(false).accessibilityHidden(true)
                             VStack(spacing: 0) {
                                 ForEach(0..<25, id: \.self) { hour in
                                     HStack(alignment: .top, spacing: 4) {
-                                        Text(String(format: "%02d:00", hour)).font(.caption2).monospacedDigit()
+                                        Text(String(format: "%02d:00", hour)).font(.caption).monospacedDigit()
+                                            .foregroundStyle(Color.appInkMuted)
+                                            .dynamicTypeSize(...DynamicTypeSize.xLarge)
                                             .frame(width: Self.timeColumnWidth - 4, alignment: .leading)
                                         Rectangle().fill(Color.appInkFaint).frame(height: 0.5)
                                     }
                                     .frame(width: geometry.size.width)
                                     .frame(height: hour < 24 ? hourPositions[hour + 1] - hourPositions[hour] : 44, alignment: .top)
-                                    .id(hour)
                                 }
                             }
-                            ForEach(placements) { placement in
-                                eventBand(placement, availableWidth: geometry.size.width)
+                            ForEach(bands) { band in
+                                eventBand(band, placements: placements, availableWidth: geometry.size.width)
+                                    .zIndex(band.zIndex)
                                     .transition(reduceMotion ? .identity : .asymmetric(
                                         insertion: .opacity.combined(with: .offset(y: 8)), removal: .identity))
                             }
                             .animation(reduceMotion ? nil : .easeOut(duration: 0.18),
                                        value: placements.map(\.id))
                             ForEach(placements.filter { $0.groupIDs.count > 1 && $0.id == $0.groupIDs.first }) { placement in
-                                Button {
-                                    overlapGroup = ScheduleTimelineLayout.OverlapGroup(placements: placements.filter { placement.groupIDs.contains($0.id) })
-                                } label: {
-                                    HStack(spacing: 2) {
-                                        Image(systemName: "square.on.square")
-                                        Text("\(placement.groupIDs.count)").monospacedDigit()
-                                    }
-                                    .font(.system(size: 10, weight: .bold))
-                                    .frame(width: 32, height: 24)
-                                    .background(Color.appPaper, in: RoundedRectangle(cornerRadius: 5))
-                                    .overlay { RoundedRectangle(cornerRadius: 5).stroke(Color.appInkFaint) }
-                                    .frame(width: 44, height: 44).contentShape(Rectangle())
+                                Button { openOverlaps(of: placement, in: placements) } label: {
+                                    Text("重なり\n\(placement.groupIDs.count)件")
+                                        .font(.system(size: 12, weight: .bold)).monospacedDigit()
+                                        .multilineTextAlignment(.center)
+                                        .foregroundStyle(Color.appLeafText)
+                                        .frame(width: 44, height: 40)
+                                        .background(Color.appRaised, in: RoundedRectangle(cornerRadius: 10))
+                                        .overlay { RoundedRectangle(cornerRadius: 10).stroke(Color.appOutline) }
+                                        .frame(width: 44, height: 44).contentShape(Rectangle())
                                 }
                                 .buttonStyle(.plain)
                                 .disabled(interactionsSuppressed)
                                 .accessibilityLabel("重なる予定\(placement.groupIDs.count)件をすべて表示")
                                 .offset(y: markerTops[placement.id] ?? placement.top)
+                                .zIndex(1001)
+                            }
+                            // 「重なりN件」のボタンを隠さないように、予定より手前、ボタンより奥に置く
+                            if let currentMinute {
+                                currentTimeMarker(minute: currentMinute, y: map.y(at: Double(currentMinute))).zIndex(1000)
                             }
                         }
                         .frame(width: geometry.size.width,
-                               height: max(retainedContentHeight, map.y(at: 1440) + 54, (markerTops.values.max() ?? 0) + 44), alignment: .topLeading)
+                               height: max(retainedContentHeight, map.y(at: 1440), (markerTops.values.max() ?? 0) + 44)
+                                + ScheduleTimelineLayout.bottomSpace(isToday: currentMinute != nil), alignment: .topLeading)
                         .opacity(segments.isEmpty && currentMinute == nil ? 0 : 1)
-                        .overlay(alignment: .topLeading) {
-                            if let currentMinute {
-                                currentTimeMarker(minute: currentMinute, y: map.y(at: Double(currentMinute)))
-                            }
-                        }
                     }
                     .safeAreaInset(edge: .top, spacing: 0) {
                         if segments.isEmpty {
@@ -84,102 +98,190 @@ struct ScheduleTimelineView: View {
                         }
                     }
                     .onAppear {
-                        retainedContentHeight = max(retainedContentHeight, map.y(at: 1440) + 54)
+                        retainedContentHeight = max(retainedContentHeight, map.y(at: 1440))
                         guard !didInitialScroll else { return }
                         didInitialScroll = true
-                        let hour = ScheduleTimelineLayout.initialScrollHour(firstSegment: placements.first?.segment, currentMinute: currentMinute)
-                        proxy.scrollTo(hour, anchor: .top)
+                        proxy.scrollTo(Self.focusID, anchor: .top)
                     }
-                    .onChange(of: map.y(at: 1440)) { height in retainedContentHeight = max(retainedContentHeight, height + 54) }
+                    // 目印は、日付や予定と同じ更新で動く。並べ終わってから動かさないと、前の日の位置へ動く
+                    .onChange(of: focus) { _ in
+                        DispatchQueue.main.async { proxy.scrollTo(Self.focusID, anchor: .top) }
+                    }
+                    .onChange(of: map.y(at: 1440)) { height in retainedContentHeight = max(retainedContentHeight, height) }
                 }
             }
-            .frame(height: 390)
+            .frame(height: ScheduleTimelineLayout.viewportHeight)
         }
         .sheet(item: $overlapGroup) { group in
-            let rows = group.placements(from: placements)
-            NavigationStack {
-                List(rows) { placement in
-                    let occurrence = placement.segment.occurrence
-                    HStack(spacing: 8) {
-                        NavigationLink(value: occurrence) {
-                            eventLabel(placement.segment, hex: category(occurrence.schedule)?.colorHex ?? "#CED4DA")
-                        }
-                        .buttonStyle(.plain)
-                        .disabled(interactionsSuppressed)
-                        .accessibilityLabel("\(occurrence.schedule.title)、\(occurrence.interval.start.formatted(date: .complete, time: .shortened))から\(occurrence.interval.end.formatted(date: .complete, time: .shortened))、\(occurrence.schedule.isProtectedTime ? "約束の時間" : "時間の予定")")
-                        if occurrence.schedule.isProtectedTime, let recordControls { recordControls(occurrence) }
-                    }
-                    .listRowBackground(Color(hex: category(occurrence.schedule)?.colorHex ?? "#CED4DA"))
-                }
-                .navigationTitle("重なる予定 \(rows.count)件")
-                .navigationBarTitleDisplayMode(.inline)
-                .toolbar { ToolbarItem(placement: .cancellationAction) { Button("閉じる") { overlapGroup = nil } } }
-                .navigationDestination(for: ScheduleOccurrence.self) { occurrence in
-                    if let editDestination { editDestination(occurrence) }
-                }
-            }
-            .onChange(of: rows.isEmpty) { isEmpty in
-                if isEmpty { overlapGroup = nil }
-            }
+            OverlapListSheet(occurrences: group.placements(from: placements).map(\.segment.occurrence), category: category, status: status,
+                             editDestination: editDestination, recordControls: recordControls) { overlapGroup = nil }
         }
+    }
+
+    private func openOverlaps(of placement: ScheduleTimelineLayout.Placement, in placements: [ScheduleTimelineLayout.Placement]) {
+        overlapGroup = ScheduleTimelineLayout.OverlapGroup(placements: placements.filter { placement.groupIDs.contains($0.id) })
     }
 
     private func currentTimeMarker(minute: Int, y: CGFloat) -> some View {
         let time = String(format: "%d:%02d", minute / 60, minute % 60)
         return ZStack(alignment: .leading) {
-            Rectangle().frame(height: 2).padding(.leading, Self.timeColumnWidth)
-            Circle().frame(width: 8, height: 8).offset(x: Self.timeColumnWidth - 4)
+            Rectangle().fill(Color.appSeal).frame(height: 2)
+                // 予定の帯の上でも線が埋もれないように、上下をカードの色で縁取る
+                .padding(.vertical, 2).background(Color.appCard)
+                .padding(.leading, Self.timeColumnWidth - 4)
+            Text(time).font(.system(size: 12, weight: .bold)).monospacedDigit()
+                .foregroundStyle(Color.appSealText)
+                .frame(width: Self.timeColumnWidth - 2, height: 20)
+                .background(Color.appSeal, in: RoundedRectangle(cornerRadius: 6))
         }
-        .foregroundStyle(Color.appSeal)
-        .offset(y: y - 4)
+        .frame(height: 20)
+        .offset(y: y - 10)
         .allowsHitTesting(false)
         .accessibilityRepresentation {
             Text("現在時刻 \(time)")
         }
     }
 
-    private func eventBand(_ placement: ScheduleTimelineLayout.Placement, availableWidth: CGFloat) -> some View {
-        let segment = placement.segment
-        let occurrence = segment.occurrence
+    private func eventBand(_ band: ScheduleTimelineLayout.Band, placements: [ScheduleTimelineLayout.Placement], availableWidth: CGFloat) -> some View {
+        let placement = band.placement
+        let occurrence = placement.segment.occurrence
         let schedule = occurrence.schedule
-        let hex = category(schedule)?.colorHex ?? "#CED4DA"
-        let startDescription = occurrence.interval.start.formatted(date: .complete, time: .shortened)
-        let endDescription = occurrence.interval.end.formatted(date: .complete, time: .shortened)
-        let protectionDescription = schedule.isProtectedTime ? "約束の時間" : "時間の予定"
-        let accessibilityLabel: String = "\(schedule.title)、\(startDescription)から\(endDescription)、\(protectionDescription)"
-        return HStack(alignment: .top, spacing: 4) {
-            NavigationLink(value: occurrence) {
-                eventLabel(segment, hex: hex)
-            }
-            .buttonStyle(.plain)
-            .disabled(interactionsSuppressed)
-            .accessibilityLabel(accessibilityLabel)
-            if schedule.isProtectedTime, let recordControls {
-                recordControls(occurrence).frame(width: 64).padding(.trailing, 4).padding(.top, 6).disabled(interactionsSuppressed)
+        let shape = RoundedRectangle(cornerRadius: 10)
+        return Group {
+            if band.showsLabel {
+                HStack(alignment: .top, spacing: 6) {
+                    NavigationLink(value: occurrence) {
+                        eventLabel(placement.segment)
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(interactionsSuppressed)
+                    .accessibilityLabel(occurrence.spokenSummary(category: category(schedule)))
+                    if schedule.isProtectedTime, let recordControls {
+                        recordControls(occurrence).fixedSize().dynamicTypeSize(...DynamicTypeSize.xxxLarge)
+                            .padding(.trailing, 6).padding(.top, 6).disabled(interactionsSuppressed)
+                    }
+                }
+            } else {
+                Button { openOverlaps(of: placement, in: placements) } label: {
+                    Color.clear.contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .disabled(interactionsSuppressed)
+                .accessibilityLabel(occurrence.spokenSummary(category: category(schedule)))
+                .accessibilityHint("重なる予定の一覧を開きます")
             }
         }
-        .frame(width: max(0, availableWidth - Self.timeColumnWidth - placement.horizontalOffset), height: placement.height, alignment: .topLeading)
-        .background(Color(hex: hex), in: RoundedRectangle(cornerRadius: 8))
-        .overlay { RoundedRectangle(cornerRadius: 8).stroke(Color.appInk.opacity(0.25), lineWidth: 0.5).allowsHitTesting(false) }
-        .offset(x: Self.timeColumnWidth + placement.horizontalOffset, y: placement.top)
+        .frame(width: max(0, availableWidth - Self.timeColumnWidth - band.horizontalOffset), height: placement.height, alignment: .topLeading)
+        .background { CategoryBandBackground(hex: category(schedule)?.colorHex ?? Self.fallbackHex) }
+        .clipShape(shape)
+        .overlay { shape.stroke(Color.appInkFaint, lineWidth: 1).allowsHitTesting(false) }
+        .offset(x: Self.timeColumnWidth + band.horizontalOffset, y: placement.top)
     }
 
-    private func eventLabel(_ segment: ScheduleDaySegment, hex: String) -> some View {
+    fileprivate static let fallbackHex = "#CED4DA"
+
+    private func eventLabel(_ segment: ScheduleDaySegment) -> some View {
         let schedule = segment.occurrence.schedule
-        return VStack(alignment: .leading, spacing: 2) {
+        return VStack(alignment: .leading, spacing: 1) {
             Text(schedule.title).font(.subheadline.weight(.bold)).lineLimit(1)
-            HStack(spacing: 2) {
-                Text(segment.visibleStart > segment.occurrence.interval.start
-                     ? "前日から〜" + schedule.endTime
-                     : schedule.startTime + "〜" + (schedule.endTime < schedule.startTime ? "翌" : "") + schedule.endTime)
+            HStack(spacing: 4) {
+                Text(segment.visibleStart > segment.occurrence.interval.start ? "前日から〜" + schedule.endTime : segment.occurrence.timeText)
                     .monospacedDigit().lineLimit(1)
-                Image(systemName: schedule.isProtectedTime ? "lock.fill" : "lock.open")
+                // 記録のボタンが出ない画面では、鍵の印だけが約束の時間の目印になる
+                if schedule.isProtectedTime && (recordControls == nil || (!showsRecordControls && status(segment.occurrence) == .notStarted)) { Image(systemName: "lock.fill").accessibilityHidden(true) }
             }
-            .font(.caption2)
+            .font(.footnote)
         }
-        .padding(.horizontal, 6).padding(.vertical, 3)
+        .padding(.leading, 14).padding(.trailing, 4).padding(.vertical, 4)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .foregroundStyle(Color.readableTextColor(onHex: hex))
+        .foregroundStyle(Color.appInk)
         .contentShape(Rectangle())
+    }
+}
+
+/// カテゴリの色は左の線だけ濃くし、中はカードの色に薄く重ねる。どの色でも文字（appInk）が読める（詳細設計16-2）
+struct CategoryBandBackground: View {
+    @Environment(\.colorScheme) private var colorScheme
+    let hex: String
+    var isTinted = true
+
+    var body: some View {
+        ZStack(alignment: .leading) {
+            Color.appCard
+            if isTinted { Color(hex: hex).opacity(colorScheme == .dark ? 0.14 : 0.20) }
+            Rectangle().fill(Color(hex: hex)).frame(width: 6)
+        }
+    }
+}
+
+extension ScheduleOccurrence {
+    var timeText: String { schedule.startTime + "〜" + (schedule.endTime < schedule.startTime ? "翌" : "") + schedule.endTime }
+
+    func spokenSummary(category: Category?) -> String {
+        let kind = schedule.isProtectedTime ? "約束の時間" : "時間の予定"
+        return "\(schedule.title)、\(interval.start.formatted(date: .complete, time: .shortened))から\(interval.end.formatted(date: .complete, time: .shortened))、\(kind)"
+            + (category.map { "、\($0.name)" } ?? "")
+    }
+}
+
+/// 重なる予定の一覧。行を押すと編集へ進み、開始すると閉じて下部のパネルを見せる
+private struct OverlapListSheet: View {
+    let occurrences: [ScheduleOccurrence]
+    let category: (Schedule) -> Category?
+    let status: (ScheduleOccurrence) -> RecordStatus
+    let editDestination: ((ScheduleOccurrence) -> AnyView)?
+    let recordControls: ((ScheduleOccurrence) -> AnyView)?
+    let close: () -> Void
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @State private var path: [ScheduleOccurrence] = []
+    @State private var detent = PresentationDetent.medium
+
+    var body: some View {
+        NavigationStack(path: $path) {
+            ScrollView {
+                LazyVStack(spacing: 8) {
+                    ForEach(occurrences) { row($0) }
+                }
+                .padding(16)
+            }
+            .background(Color.appPaper.ignoresSafeArea())
+            .navigationTitle("重なる予定 \(occurrences.count)件")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("閉じる", action: close) } }
+            .navigationDestination(for: ScheduleOccurrence.self) { occurrence in
+                if let editDestination { editDestination(occurrence) }
+            }
+        }
+        .tint(Color.appLeafText)
+        .presentationDetents([.medium, .large], selection: $detent)
+        .onChange(of: path) { if !$0.isEmpty { detent = .large } }
+        .onChange(of: occurrences.isEmpty) { if $0 { close() } }
+        .onChange(of: occurrences.filter { status($0) == .inProgress }.map(\.id)) { [running = occurrences.filter { status($0) == .inProgress }.map(\.id)] latest in
+            if path.isEmpty && !Set(latest).isSubset(of: running) { close() }
+        }
+    }
+
+    private func row(_ occurrence: ScheduleOccurrence) -> some View {
+        let schedule = occurrence.schedule
+        let layout = dynamicTypeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4)) : AnyLayout(HStackLayout(spacing: 12))
+        return layout {
+            // NavigationLinkは一覧の中で矢印が自動で付くため、押したら自分で移る
+            Button { path.append(occurrence) } label: {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(schedule.title).font(.appFont(.body, weight: .bold)).foregroundStyle(Color.appInk).lineLimit(2)
+                    Text(occurrence.timeText).font(.appFont(.subheadline, weight: .regular)).monospacedDigit().foregroundStyle(Color.appInkMuted)
+                }
+                .frame(maxWidth: .infinity, minHeight: 48, alignment: .leading)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(occurrence.spokenSummary(category: category(schedule)))
+            .accessibilityHint("編集します")
+            if schedule.isProtectedTime, let recordControls { recordControls(occurrence).fixedSize() }
+        }
+        .padding(.leading, 20).padding(.trailing, 12).padding(.vertical, 8)
+        .frame(minHeight: 64)
+        .background { CategoryBandBackground(hex: category(schedule)?.colorHex ?? ScheduleTimelineView.fallbackHex, isTinted: false) }
+        .clipShape(RoundedRectangle(cornerRadius: 14))
     }
 }

@@ -5,25 +5,17 @@ import SwiftUI
 /// （TimeManagerWidgetターゲットと共有するため）。
 /// モーションはOSの「視差効果を減らす」設定（accessibilityReduceMotion）に従って抑制する。
 
-// MARK: - スタート/ストップボタン（SCR-03。2026-07-30、完了状態を「済」印から遅れ状況バッジへ変更）
+// MARK: - 開始ボタンと記録の状態（SCR-03。詳細設計16章）
 
-/// 未着手＝「スタート」・進行中＝「ストップ」・完了＝遅れ状況バッジ（「遅れなし」／「n分の遅れ」）の
-/// 3状態を表示する。
-///
-/// 2026-07-30（ユーザー要望）：完了状態の表示だった朱の「済」印スタンプ（弾け演出込み）を廃止し、
-/// 一目で遅れの有無が分かるバッジに置き換えた。旧`SealBurstView`（見た目のみの部品）は
-/// この変更で完全に不要になったため削除した。
-/// 完了バッジは確認後に同じ対象の計測をやり直す。
-struct StartStopButton: View {
+/// 未着手＝「開始」、進行中＝「計測中」の印（止めるのは下部のパネル）、完了＝遅れの状態。
+/// 完了の印を押すと、確認のうえで計測をやり直す。
+struct RecordStatusControl: View {
     let status: RecordStatus
     /// 完了時に表示する遅れ状況（`HomeViewModel.delayText(for:)`）。「遅れなし」または「n分の遅れ」
     let delayText: String?
+    let scheduleTitle: String
     let onStart: () -> Void
-    let onStop: () -> Void
-    var scheduleTitle: String = ""
-    var bandColorHex: String = "#FFFFFF"
     @State private var isShowingRestartConfirmation = false
-    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     var body: some View {
         Group {
@@ -33,59 +25,45 @@ struct StartStopButton: View {
                     Haptics.impact(.medium)
                     onStart()
                 } label: {
-                    Label("開始", systemImage: "play.fill")
-                        .font(.appFont(.caption2, weight: .bold))
-                        .foregroundStyle(Color.readableTextColor(onHex: bandColorHex))
-                        .frame(minWidth: 64, minHeight: 44)
-                        .overlay { RoundedRectangle(cornerRadius: 7).stroke(Color.readableTextColor(onHex: bandColorHex), lineWidth: 1) }
+                    // Labelは一覧（List）の中で記号と文字が離れ、枠からはみ出す
+                    HStack(spacing: 5) {
+                        Image(systemName: "play.fill").font(.caption)
+                        Text("開始")
+                    }
+                }
+                .buttonStyle(CapsuleButtonStyle())
+                .accessibilityLabel("\(scheduleTitle)、開始")
+            case .inProgress:
+                badge("計測中", color: .appLeafText)
+                    .accessibilityLabel("\(scheduleTitle)、計測中")
+            case .done:
+                Button { isShowingRestartConfirmation = true } label: {
+                    badge(delayText ?? "完了", color: isDelayed ? .appDuskText : .appLeafText)
+                        .frame(minHeight: 44)
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
-                .accessibilityLabel("\(scheduleTitle)、開始")
-            case .inProgress:
-                pillButton(title: "ストップ", background: Color.appLeafDeep) {
-                    Haptics.impact(.medium)
-                    onStop()
-                }
-            case .done:
-                Button { isShowingRestartConfirmation = true } label: { delayBadge }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel("\(scheduleTitle)、\(delayText ?? "完了")、実績を記録し直す")
+                .accessibilityLabel("\(scheduleTitle)、\(delayText ?? "完了")、実績を記録し直す")
             }
         }
         .alert("実績を記録し直しますか？", isPresented: $isShowingRestartConfirmation) {
-            Button("キャンセル", role: .cancel) {}
+            Button("やめる", role: .cancel) {}
             Button("はい", action: onStart)
         } message: {
             Text("これまでの実際の開始・終了時刻は破棄され、今から新しく計測を始めます")
         }
     }
 
-    private func pillButton(title: String, background: Color, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            Text(title)
-                .font(.appFont(.caption2, weight: .bold))
-                .foregroundStyle(Color.white)
-                .frame(width: 64)
-                .frame(minHeight: 28)
-                .background(Capsule().fill(background))
-                .padding(.vertical, 8)
-                .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .accessibilityLabel("\(scheduleTitle)、\(title)")
-    }
-
-    private var delayBadge: some View {
-        Text(delayText ?? "完了")
-            .font(.appFont(.caption2, weight: .bold))
-            .foregroundStyle(isDelayed ? Color.appDuskText : Color.appLeafText)
-            .multilineTextAlignment(.center)
-            .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 2).fixedSize(horizontal: false, vertical: true)
-            .frame(width: 64).frame(minHeight: 44)
+    private func badge(_ text: String, color: Color) -> some View {
+        Text(text)
+            .font(.appFont(.footnote, weight: .bold))
+            .foregroundStyle(color)
+            .lineLimit(1)
+            .padding(.horizontal, 10)
+            .frame(minWidth: 72, minHeight: 32)
             // 透ける地にすると、カテゴリの色によって文字が読めなくなる
-            .background(Capsule().fill(Color.appCard))
-            .accessibilityLabel(delayText ?? "完了")
+            .background(Color.appCard, in: Capsule())
+            .overlay { Capsule().stroke(Color.appOutline) }
     }
 
     private var isDelayed: Bool {
@@ -98,7 +76,7 @@ struct StartStopButton: View {
 /// スタート後に行の下へ現れる拡張パネル。実際の開始→終了の時間帯、ストップウォッチ（進行中）、
 /// キャンセル操作（進行中のみ）、実績のやり直し（完了後のみ）を表示する（FR-09）。
 ///
-/// 2026-07-30（ユーザー要望・2回目の改訂）：完了時の遅れ状況は`StartStopButton`のバッジに
+/// 2026-07-30（ユーザー要望・2回目の改訂）：完了時の遅れ状況は`RecordStatusControl`のバッジに
 /// 一本化したため、ここで重複して表示していた「遅れなし」等のテキストは削除した。
 /// 実際の開始・終了は、ラベル＋値を横に2つ並べる汎用的な「統計タイル」風の見せ方をやめ、
 /// 搭乗券・発着案内板のように**1本の時間帯として`開始 → 終了`を繋げて見せる**構成に作り直した
@@ -184,7 +162,7 @@ struct RecordDetailPanel: View {
         }
         .padding(.top, 8)
         .alert("実績を記録し直しますか？", isPresented: $isShowingRestartConfirmation) {
-            Button("キャンセル", role: .cancel) {}
+            Button("やめる", role: .cancel) {}
             Button("はい", action: onRestart)
         } message: {
             Text("これまでの実際の開始・終了時刻は破棄され、今から新しく計測を始めます")
@@ -257,7 +235,8 @@ struct InkTabSwitcher<T: Hashable>: View {
                         .frame(width: distributeEvenly ? nil : 44, height: 4)
                         .frame(maxWidth: distributeEvenly ? .infinity : nil)
                     }
-                    .frame(maxWidth: distributeEvenly ? .infinity : nil)
+                    .frame(maxWidth: distributeEvenly ? .infinity : nil, minHeight: 44)
+                    .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
                 .accessibilityAddTraits(isSelected ? .isSelected : [])
@@ -274,7 +253,7 @@ struct InkUnderlineTextFieldStyle: TextFieldStyle {
                 .font(.appFont(.body, weight: .regular))
                 .foregroundStyle(Color.appInk)
             InkRule()
-                .stroke(Color.appInkFaint, style: StrokeStyle(lineWidth: 1, lineCap: .round))
+                .stroke(Color.appOutline, style: StrokeStyle(lineWidth: 1, lineCap: .round))
                 .frame(height: 3)
         }
     }

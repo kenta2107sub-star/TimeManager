@@ -154,7 +154,7 @@ struct RemainingGaugeListView: View {
         VStack(alignment: .leading, spacing: AppLockLayoutMetrics.frameCardSpacing) {
             ForEach(configuration.frames) { frame in
                 FrameGaugeRow(frame: frame)
-                    .frame(height: AppLockLayoutMetrics.cardHeight(for: frame.mode), alignment: .bottomLeading)
+                    .frame(height: AppLockLayoutMetrics.cardHeight, alignment: .bottomLeading)
             }
         }
         .padding(.leading, 16)
@@ -173,7 +173,7 @@ private struct FrameGaugeRow: View {
             case .offDay:
                 // 2026-08-07新設：曜日指定機能。今日が対象曜日でない枠はゲージのかわりに
                 // このテキストを表示する（ホスト側カードの「本日は対象外」バッジと対になる表示）
-                Text("本日は対象曜日ではありません")
+                Text("今日は対象の曜日ではありません")
                     .font(.appFont(.footnote, weight: .regular))
                     .foregroundStyle(Color.appInkMuted)
             case .notRegistered(let minutes):
@@ -186,7 +186,9 @@ private struct FrameGaugeRow: View {
                 .font(.appFont(.footnote, weight: .semibold))
             }
         }
-        .padding(.bottom, 16 + AppLockLayoutMetrics.formulaSpace(for: frame.mode))
+        // カードと同じ所で文字の拡大を止める。違うと、円とカードの文字の位置がずれる
+        .dynamicTypeSize(...DynamicTypeSize.xxLarge)
+        .padding(.bottom, 16 + AppLockLayoutMetrics.actionsSpace)
     }
 }
 
@@ -208,36 +210,40 @@ private struct GaugeContent: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
+        VStack(alignment: .leading, spacing: 4) {
             ZStack {
                 // 満量の目安を示す薄い下地の円（`EnsoShape`自体は目盛りを持たないため補助として敷く）
                 Circle()
-                    .stroke(Color.appInkFaint.opacity(0.4), lineWidth: 3)
+                    .stroke(Color.appInkFaint, lineWidth: 3)
 
                 EnsoShape(progress: remainingFraction)
                     .fill(ringColor)
 
-                VStack(spacing: 2) {
-                    Text("残り")
-                        .font(.appFont(.caption2, weight: .regular))
+                VStack(spacing: 0) {
+                    Text("あと")
+                        .font(.appFont(.footnote, weight: .regular))
                         .foregroundStyle(Color.appInkMuted)
                     HStack(alignment: .firstTextBaseline, spacing: 2) {
                         Text("\(remainingMinutes)")
-                            .font(.system(size: 32, weight: .bold, design: .serif))
+                            .font(.system(size: 42, weight: .bold, design: .serif))
                         Text("分")
-                            .font(.appFont(.footnote, weight: .regular))
+                            .font(.appFont(.footnote, weight: .semibold))
                     }
                     .foregroundStyle(Color.appInk)
                 }
+                .lineLimit(1).minimumScaleFactor(0.6)
+                .padding(.horizontal, 12)
             }
-            .frame(width: 120, height: 120)
+            .frame(width: AppLockLayoutMetrics.ringDiameter, height: AppLockLayoutMetrics.ringDiameter)
 
             // 2026-07-30追加：残り0分時のロック中バナー（requirements.md Step8.5。2026-08-05：枠ごとに表示）。
             // 2026-08-07：カードの高さを固定に揃えるため、表示の有無に関わらず常に同じ高さを
             // 確保する（テキストの`opacity`だけを切り替え、レイアウトの高さは変えない）
             Text(AppLockStatusText.usageLimit(allowance: todayAllowanceMinutes, isReached: true, subtractsDelay: subtractsDelay))
-                .font(.appFont(.caption2, weight: .bold))
+                .font(.appFont(.caption, weight: .bold))
+                .lineLimit(1).minimumScaleFactor(0.8)
                 .foregroundStyle(Color.appDuskText)
+                .frame(height: AppLockLayoutMetrics.ringCaptionSpace - 4)
                 .opacity(remainingMinutes == 0 ? 1 : 0)
         }
     }

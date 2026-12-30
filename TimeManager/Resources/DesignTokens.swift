@@ -59,8 +59,7 @@ private extension UIColor {
 }
 
 // MARK: - 「育つ帳面」トークン（2026-07-24デザイン刷新：緑基調＋やわらか立体）
-// 帳面の骨格（罫線・円相・墨線・印）は残したまま、基調を朱から緑へ移した。
-// 朱は「済」印（`appSeal`）だけに残し、達成した瞬間にだけ画面に現れるようにする。
+// 帳面の骨格（罫線・円相・墨線）は残したまま、基調を朱から緑へ移した。
 
 extension Color {
     /// 若葉色の紙（背景）
@@ -81,11 +80,17 @@ extension Color {
     static let appLeafFaint = Color(light: "#CFE6D6", dark: "#23402F")
     /// グラデーションの濃い側
     static let appLeafDeep = Color(light: "#1B5137", dark: "#2F6E4C")
-    /// 白い文字を載せる地。暗い表示でも明るくしない（白文字との比 5.0:1〜9.2:1）
-    static let appButton = Color(light: "#2E7D52", dark: "#2E7D52")
-    static let appButtonDeep = Color(light: "#1B5137", dark: "#1B5137")
-    /// 朱。「済」印にのみ使う（他の用途には使わない）
+    /// 塗りのボタンの地と文字（比 5.0:1 / 6.7:1）。暗い表示では、浮いた面の上でも沈まない明るい緑にする
+    static let appButton = Color(light: "#2E7D52", dark: "#4FB27B")
+    static let appButtonText = Color(light: "#FFFFFF", dark: "#121A15")
+    /// 浮いた面（計測中のパネル・操作の知らせ）と、その縁。面だけでは背景と見分けにくいので、必ず組で使う
+    static let appRaised = Color(light: "#FFFFFF", dark: "#2A3A30")
+    static let appOutline = Color(light: "#748A7B", dark: "#728C7C")
+    /// 朱。時間軸の現在時刻に使う
     static let appSeal = Color(light: "#B23A28", dark: "#E06046")
+    static let appSealText = Color(light: "#FFFFFF", dark: "#121A15")
+    /// 赤い地に載せる文字
+    static let appDestructiveText = Color(light: "#FFFFFF", dark: "#121A15")
     /// 立体の影に敷く色（黒ではなく深緑。くすませないため）
     static let appShadowTint = Color(light: "#1F2A22", dark: "#000000")
     static let privateEventText = Color(light: "#6C496F", dark: "#D3A7D8")
@@ -133,8 +138,8 @@ extension Font {
 extension Color {
     /// カードの縁（面だけでは輪郭が出ない場面の補助線）
     static let appBorder = Color(light: "#DCE7DA", dark: "#2C3B32")
-    /// 削除など破壊的操作の赤（「済」印の朱とは別物）
-    static let appDestructive = Color(light: "#DC2626", dark: "#EF4444")
+    /// 削除など破壊的操作の赤
+    static let appDestructive = Color(light: "#C81E1E", dark: "#F87171")
 }
 
 // MARK: - 立体（Depth）

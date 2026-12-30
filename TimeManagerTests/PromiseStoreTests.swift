@@ -1,3 +1,4 @@
+import Combine
 import XCTest
 @testable import TimeManager
 
@@ -148,6 +149,34 @@ final class PromiseStoreTests: XCTestCase {
         XCTAssertNil(try occurrence(store, 1)?.promiseSupport.nag)
         XCTAssertNil(try form(1).nag)
         XCTAssertTrue(try form(1).allowsSingleOccurrenceDelete)
+    }
+
+    /// 画面を見れば分かる保存では知らせない。今日の約束が残って明日から変わるときだけ知らせる（詳細設計16-4）
+    func testOnlyChangesThatStartTomorrowPostAMessage() async throws {
+        let store = store([try promise()])
+        var messages: [String] = []
+        let observer = NotificationCenter.default.publisher(for: .timeManagerOperationSucceeded)
+            .compactMap { $0.object as? String }.sink { messages.append($0) }
+        defer { observer.cancel() }
+        func form() throws -> ScheduleFormViewModel {
+            ScheduleFormViewModel(editing: try XCTUnwrap(occurrence(store, 0)), firestoreService: store, targetDate: try now())
+        }
+        let renamed = try form()
+        renamed.title = "寝る"
+        let savedName = await renamed.save(scope: .all)
+        XCTAssertTrue(savedName)
+        XCTAssertTrue(messages.isEmpty)
+
+        let weakened = try form()
+        weakened.nag = nil
+        let savedNag = await weakened.save(scope: .all)
+        XCTAssertTrue(savedNag)
+        XCTAssertEqual(messages, ["「寝る」：今日の約束はそのままで、明日から変わります"])
+
+        let deleted = await (try form()).delete(scope: .all)
+        XCTAssertTrue(deleted)
+        XCTAssertEqual(messages.last, "「寝る」：今日の約束は残り、明日からなくなります")
+        XCTAssertNotNil(try occurrence(store, 0))
     }
 
     func testFormTellsWhyTodaysOnlyPromiseCannotBeChanged() async throws {

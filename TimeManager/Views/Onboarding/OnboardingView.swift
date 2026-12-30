@@ -41,8 +41,7 @@ struct OnboardingView: View {
             Button("あとで登録する") {
                 onFinish()
             }
-            .font(.appFont(.footnote, weight: .regular))
-            .foregroundStyle(Color.appInkMuted)
+            .buttonStyle(TextButtonStyle(color: .appInkMuted))
 
             Spacer()
         }

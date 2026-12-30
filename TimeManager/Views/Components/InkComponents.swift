@@ -81,14 +81,8 @@ struct EnsoRateView: View {
 
     var body: some View {
         ZStack {
-            EnsoShape(progress: progress)
-                .fill(
-                    AngularGradient(
-                        colors: [.appLeaf, .appDawn, .appMustard, .appTeal, .appDay, .appNight, .appLeaf],
-                        center: .center,
-                        angle: .degrees(-119)
-                    )
-                )
+            Circle().inset(by: 4).stroke(Color.appInkFaint, lineWidth: 6)
+            EnsoShape(progress: progress).fill(Color.appLeaf)
             Group {
                 if let rate {
                     HStack(alignment: .firstTextBaseline, spacing: 1) {

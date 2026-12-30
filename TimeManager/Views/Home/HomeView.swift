@@ -24,6 +24,8 @@ struct HomeView: View {
     @State private var savedScheduleApply: SavedScheduleApplyViewModel?
     @Environment(\.scenePhase) private var scenePhase
     @State private var underlineProgress: CGFloat = 0
+    @State private var timelineFocus = 0
+    @State private var leftAt: Date?
 
     @MainActor
     init(viewModel: HomeViewModel? = nil, allowsScheduleEditing: Bool = true, resetRequest: Int = 0) {
@@ -67,12 +69,20 @@ struct HomeView: View {
             }
 
             if viewModel.loadError {
-                Button("読み込みに失敗しました。再読み込み") { viewModel.retryLoading() }
-                    .font(.footnote).padding(8)
+                OperationResultBanner(message: "読み込みに失敗しました", isError: true, retry: { viewModel.retryLoading() }, retryTitle: "再読み込み")
+                    .padding(.horizontal).padding(.vertical, 8)
             }
             journal
         }
-        .onChange(of: scenePhase) { _ in viewModel.objectWillChange.send() }
+        .onChange(of: scenePhase) { phase in
+            viewModel.objectWillChange.send()
+            if phase == .background { leftAt = Date() }
+            // しばらく離れて戻ったときは、時間軸を今の時刻に合わせ直す
+            if phase == .active, let left = leftAt {
+                leftAt = nil
+                if Date().timeIntervalSince(left) > 600 { timelineFocus += 1 }
+            }
+        }
         .onReceive(NotificationCenter.default.publisher(for: .NSCalendarDayChanged)) { _ in viewModel.objectWillChange.send() }
         .sheet(item: $privateEditor) { editor in
             PrivateEventFormSheet(event: editor.event, occurrence: editor.occurrence, initialDate: editor.date, service: viewModel.firestoreService)
@@ -95,55 +105,6 @@ struct HomeView: View {
         }
     }
 
-    // MARK: - いま／次の約束（詳細設計14-3）
-
-    @ViewBuilder
-    private var nextPromise: some View {
-        if viewModel.isDisplayingToday {
-            TimelineView(.everyMinute) { context in
-                if let promise = NextPromise.find(in: viewModel.daySegments.map(\.occurrence), now: context.date, status: { viewModel.status(for: $0) }) {
-                    let schedule = promise.occurrence.schedule
-                    HStack(spacing: 10) {
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(promiseLabel(promise.phase)).font(.appFont(.caption, weight: .bold)).foregroundStyle(Color.appLeafText)
-                            Text("\(schedule.startTime) \(schedule.title)").font(.appFont(.body, weight: .bold)).foregroundStyle(Color.appInk).lineLimit(2)
-                            Text(promiseDetail(promise)).font(.appFont(.caption, weight: .regular)).foregroundStyle(Color.appInkMuted)
-                        }
-                        .accessibilityElement(children: .combine)
-                        Spacer(minLength: 0)
-                        if promise.phase != .running {
-                            Button {
-                                Haptics.impact(.medium)
-                                viewModel.startRecord(for: promise.occurrence)
-                            } label: {
-                                Text("開始").font(.appFont(.subheadline, weight: .bold)).foregroundStyle(Color.white)
-                                    .padding(.horizontal, 18).frame(minWidth: 64, minHeight: 44)
-                                    .background(Capsule().fill(Color.appButton))
-                            }
-                            .buttonStyle(.plain)
-                            .disabled(viewModel.firestoreService.isMemoryOnly || interactionGate.isSuppressed)
-                            .accessibilityLabel("\(schedule.title)、開始")
-                        }
-                    }
-                    .padding(.leading, 14).padding(.trailing, 10).padding(.vertical, 10)
-                    .background(Color.appCard, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-                    .overlay { RoundedRectangle(cornerRadius: 14, style: .continuous).stroke(Color.appLeaf, lineWidth: 1.5) }
-                    .padding(.bottom, 16)
-                }
-            }
-        }
-    }
-
-    private func promiseLabel(_ phase: NextPromise.Phase) -> String {
-        if case .next = phase { return "次の約束" }
-        return "いま"
-    }
-
-    private func promiseDetail(_ promise: NextPromise) -> String {
-        if case .next(let minutes) = promise.phase { return "あと\(RemainingTime.duration(minutes: minutes))で始まります" }
-        return "\(promise.occurrence.schedule.endTime)まで"
-    }
-
     // MARK: - 日記帳（今日のページ）
 
     private var journal: some View {
@@ -156,8 +117,6 @@ struct HomeView: View {
                 AppLockAccessNotice()
                 header
                     .padding(.bottom, 20)
-                nextPromise
-
                 if holidayUnresolved {
                     Text(WeeklyDayCondition.unavailableHolidayMessage)
                         .font(.footnote).foregroundStyle(Color.appInkMuted).padding(.bottom, 12)
@@ -173,7 +132,7 @@ struct HomeView: View {
                     .padding(.bottom, 20)
                 VStack(alignment: .leading, spacing: 12) {
                     HStack {
-                        Label("時間の予定", systemImage: "clock").font(.appFont(.headline, weight: .bold)).foregroundStyle(Color.appInk)
+                        Text("時間の予定").font(.appFont(.headline, weight: .bold)).foregroundStyle(Color.appInk)
                         Spacer()
                         if allowsScheduleEditing {
                             SavedScheduleMenu(date: viewModel.homeDate, save: {
@@ -192,16 +151,16 @@ struct HomeView: View {
                         }
                     }
                     ScheduleTimelineView(displayDate: viewModel.homeDate, segments: viewModel.daySegments,
-                                         category: viewModel.category, editDestination: { occurrence in
+                                         category: viewModel.category, status: viewModel.status(for:), editDestination: { occurrence in
                         AnyView(ScheduleEditDestination(occurrence: occurrence, service: service, allowsAppliedPersonalization: true))
                     }, recordControls: { occurrence in
-                        AnyView(StartStopButton(status: viewModel.status(for: occurrence), delayText: viewModel.delayText(for: occurrence),
-                            onStart: { viewModel.startRecord(for: occurrence) }, onStop: { viewModel.stopRecord(for: occurrence) },
-                            scheduleTitle: occurrence.schedule.title,
-                            bandColorHex: viewModel.category(for: occurrence.schedule)?.colorHex ?? "#CED4DA")
-                            .frame(minHeight: 44)
+                        let status = viewModel.status(for: occurrence)
+                        // 今日以外の日は、押せない「開始」を並べない
+                        guard viewModel.isDisplayingToday || status != .notStarted else { return AnyView(EmptyView()) }
+                        return AnyView(RecordStatusControl(status: status, delayText: viewModel.delayText(for: occurrence),
+                                                           scheduleTitle: occurrence.schedule.title) { viewModel.startRecord(for: occurrence) }
                             .disabled(!viewModel.isDisplayingToday || viewModel.firestoreService.isMemoryOnly))
-                    })
+                    }, showsRecordControls: viewModel.isDisplayingToday, focusRequest: timelineFocus)
                 }.padding(16).softCard().padding(.bottom, 16)
 
             }
@@ -221,7 +180,10 @@ struct HomeView: View {
         }
         .modifier(SchedulePageSwipe(gate: interactionGate, move: swipeHomeDay, onInteraction: cancelHomeMotion,
                                     isTransitioning: returnScroll.isHomeDaySliding))
-        .onChange(of: resetRequest) { _ in beginHomeReturn() }
+        .onChange(of: resetRequest) { _ in
+            timelineFocus += 1
+            beginHomeReturn()
+        }
         .onChange(of: viewModel.homeDate) { date in
             returnScroll.cancelHomeDaySlide(unlessKey: date.dateKey)
             if returnPending && date != returnDate { cancelHomeReturn() }
@@ -337,10 +299,11 @@ struct HomeView: View {
             .overlay { dateOverlay }
             .overlay {
                 HStack {
-                    Button { moveHomeDay(-1) } label: { Image(systemName: "chevron.left").frame(width: 44, height: 44) }.accessibilityLabel("前日")
+                    dayStepButton("chevron.left", label: "前日") { moveHomeDay(-1) }
                     Spacer()
-                    Button { moveHomeDay(1) } label: { Image(systemName: "chevron.right").frame(width: 44, height: 44) }.accessibilityLabel("翌日")
+                    dayStepButton("chevron.right", label: "翌日") { moveHomeDay(1) }
                 }
+                .padding(.horizontal, 4)
             }
             .padding(.top, 8)
             .padding(.bottom, 6)
@@ -350,6 +313,40 @@ struct HomeView: View {
                 .trim(from: 0, to: underlineProgress)
                 .stroke(Color.appInkFaint, style: StrokeStyle(lineWidth: 1.2, lineCap: .round))
                 .frame(height: 4)
+
+            if !viewModel.isDisplayingToday {
+                Button {
+                    let today = viewModel.currentDate
+                    slideHomeDay(to: today, direction: today > viewModel.homeDate ? 1 : -1)
+                } label: { Text("今日へ戻る") }
+                .buttonStyle(TextButtonStyle(fillsWidth: true))
+                .disabled(interactionGate.isSuppressed || returnScroll.isHomeDaySliding)
+            }
+        }
+    }
+
+    /// 空の絵の色に関わらず読めるように、カードの色の丸に載せる
+    private func dayStepButton(_ symbol: String, label: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: symbol).font(.body.weight(.bold)).foregroundStyle(Color.appLeafText)
+                .frame(width: 36, height: 36)
+                .background(Color.appCard, in: Circle())
+                .appShadow(.soft)
+                .frame(width: 44, height: 44)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(label)
+    }
+
+    /// 今日の前後だけ、日付に言葉を添える
+    private var relativeDay: String? {
+        let calendar = Calendar.current
+        switch calendar.dateComponents([.day], from: calendar.startOfDay(for: viewModel.currentDate), to: calendar.startOfDay(for: viewModel.homeDate)).day {
+        case 0: return "今日"
+        case 1: return "明日"
+        case -1: return "昨日"
+        default: return nil
         }
     }
 
@@ -373,19 +370,18 @@ struct HomeView: View {
             Text(Self.dayFormatter.string(from: viewModel.homeDate))
                 .font(.appFont(.largeTitle, weight: .black))
                 .tracking(-1.5)
-                .foregroundStyle(currentPhase.textColor)
+                .foregroundStyle(Color.appInk)
 
             Capsule()
                 .fill(Color.appInkFaint)
                 .frame(width: 2.5, height: 26)
 
             VStack(alignment: .leading, spacing: 2) {
-                Text(Self.monthFormatter.string(from: viewModel.homeDate))
+                Text(Self.monthFormatter.string(from: viewModel.homeDate) + (relativeDay.map { "・\($0)" } ?? ""))
                     .font(.appFont(.footnote, weight: .bold))
                     .foregroundStyle(Color.appInk)
                 Text(Self.weekdayFormatter.string(from: viewModel.homeDate))
-                    .font(.appFont(.caption2, weight: .bold))
-                    .tracking(2)
+                    .font(.appFont(.footnote, weight: .bold))
                     .foregroundStyle(weekdayAccentColor)
             }
         }
@@ -396,6 +392,8 @@ struct HomeView: View {
                 .fill(Color.appCard)
         )
         .shadow(color: .black.opacity(0.25), radius: 4, y: 1)
+        // 絵の高さは決まっているので、左右の矢印に重ならない大きさで止める
+        .dynamicTypeSize(...DynamicTypeSize.xxLarge)
         .accessibilityElement(children: .combine)
     }
 
@@ -417,7 +415,7 @@ struct HomeView: View {
             .foregroundStyle(Color.appDuskText)
             .frame(maxWidth: .infinity)
             .padding(8)
-            .background(Color.appDusk.opacity(0.20))
+            .background(Color.appDusk.opacity(0.12))
             .overlay(alignment: .bottom) {
                 Rectangle()
                     .fill(Color.appDusk.opacity(0.5))
@@ -433,15 +431,11 @@ struct HomeView: View {
         } label: {
             Image(systemName: "plus")
                 .font(.system(size: 26, weight: .semibold))
-                .foregroundStyle(Color.white)
+                .foregroundStyle(Color.appButtonText)
                 .frame(width: 64, height: 64)
                 .background(
                     Circle().fill(
-                        LinearGradient(
-                            colors: [.appButton, .appButtonDeep],
-                            startPoint: .topLeading,
-                            endPoint: .bottomTrailing
-                        )
+                        Color.appButton
                     )
                 )
                 .appShadow(.raised)

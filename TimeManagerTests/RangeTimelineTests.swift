@@ -75,14 +75,10 @@ final class RangeTimelineTests: XCTestCase {
         XCTAssertNil(ScheduleTiming.currentMinute(on: day, at: next, calendar: cal))
         XCTAssertEqual(ScheduleTiming.currentMinute(on: next, at: next, calendar: cal), 0)
         XCTAssertEqual(ScheduleTimelineLayout.VerticalMap([]).y(at: Double(minute)), 811.5)
-        XCTAssertEqual(ScheduleTimelineLayout.initialScrollHour(firstSegment: nil, currentMinute: minute), 8)
-        XCTAssertEqual(ScheduleTimelineLayout.initialScrollHour(firstSegment: nil, currentMinute: nil), 0)
-        XCTAssertEqual(ScheduleTimelineLayout.initialScrollHour(firstSegment: nil, currentMinute: 1439), 22)
 
         let occurrence = try XCTUnwrap(ScheduleOccurrence(schedule: schedule("short", "09:00", "09:02"), startDate: day, calendar: cal))
         let segment = try XCTUnwrap(ScheduleDaySegment(occurrence: occurrence, on: day, calendar: cal))
         XCTAssertEqual(ScheduleTimelineLayout.VerticalMap([segment]).y(at: Double(minute)), 833)
-        XCTAssertEqual(ScheduleTimelineLayout.initialScrollHour(firstSegment: segment, currentMinute: 1439), 8)
     }
 
     func testShortPrivateDatesAlwaysKeepRangeAndBothCrossYearEndpoints() {

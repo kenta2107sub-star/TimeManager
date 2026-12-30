@@ -74,7 +74,6 @@ final class CategoryViewModel: ObservableObject {
             do {
                 if try await firestoreService.deleteCategory(id: category.id) {
                     self?.deleteErrorMessage = nil
-                    OperationBanner.success("カテゴリ「\(category.name)」を削除しました")
                 } else {
                     self?.refreshReferences()
                     self?.deleteErrorMessage = self?.deletionReasons[category.id] ?? "このカテゴリは使用中のため削除できません"

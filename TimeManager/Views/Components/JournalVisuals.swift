@@ -393,7 +393,7 @@ struct TapedPicture<Content: View>: View {
 
 /// 「約束の時間」（`isProtectedTime`）を表す朱の角印「誓」。
 /// 2026-07-30：ホーム画面型体の各画面（SCR-03・04・05）からは廃止し、ホーム画面ウィジェット
-/// （WG-01。`TodayScheduleWidget.swift`）専用の部品となった（ウィジェットには`StartStopButton`が
+/// （WG-01。`TodayScheduleWidget.swift`）専用の部品となった（ウィジェットには`RecordStatusControl`が
 /// 無く、他に「約束の時間」を示す手段がないため残置）。表示文言は「誓いの時間」→「約束の時間」に
 /// 統一したが、印字そのもの（「誓」の1文字）は変更していない。
 struct OathMark: View {

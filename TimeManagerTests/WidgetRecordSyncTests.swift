@@ -295,6 +295,22 @@ final class WidgetRecordProtectionTests: XCTestCase {
         XCTAssertTrue(WidgetScheduleEntry.canStart(dateKey: "2026-12-26", interval: nil, now: morning))
     }
 
+    func testLiveActivityTextNeverContainsTitlePledgeOrOwner() throws {
+        let attributes = TimeManagerActivityAttributes(title: "SECRET-TITLE", scheduleId: "s", dateKey: "2026-12-29", ownerID: "SECRET-OWNER")
+        let state = TimeManagerActivityAttributes.ContentState(scheduledStartAt: Date(), scheduledEndAt: Date(), pledge: "SECRET-PLEDGE",
+                                                               recordStatus: .notStarted, actualStartAt: nil, actualEndAt: nil)
+        var dumped = ""
+        dump(attributes, to: &dumped)
+        dump(state, to: &dumped)
+        for text in ["\(attributes)", String(describing: Optional(attributes)), String(reflecting: attributes),
+                     "\(state)", String(describing: Optional(state)), dumped] {
+            XCTAssertFalse(text.contains("SECRET"), text)
+        }
+        let decoded = try JSONDecoder().decode(TimeManagerActivityAttributes.self, from: JSONEncoder().encode(attributes))
+        XCTAssertEqual(decoded.title, "SECRET-TITLE")
+        XCTAssertEqual(decoded.ownerID, "SECRET-OWNER")
+    }
+
     func testTimelineSwitchesAtMidnightAndWhenEventsEnd() throws {
         let now = try date("2026-12-26", 6)
         let dates = WidgetScheduleEntry.timelineDates(for: [entry("2026-12-26", "07:00", "08:00"), entry("2026-12-27", "07:00", "08:00")], now: now)
@@ -303,5 +319,16 @@ final class WidgetRecordProtectionTests: XCTestCase {
         XCTAssertTrue(dates.contains(try date("2026-12-27", 0)))
         XCTAssertEqual(dates, dates.sorted())
         XCTAssertEqual(dates.count, 8)
+    }
+
+    /// 予定より早く始めても、ロック画面の残り時間がアプリと同じだけ減る
+    func testCountdownStartsAtTheEarlierOfPlannedAndActualStart() {
+        let start = Date(timeIntervalSince1970: 1_800_000_000), end = start.addingTimeInterval(3_600)
+        func state(_ actual: Date?) -> TimeManagerActivityAttributes.ContentState {
+            .init(scheduledStartAt: start, scheduledEndAt: end, pledge: nil, recordStatus: .inProgress, actualStartAt: actual, actualEndAt: nil)
+        }
+        XCTAssertEqual(state(start.addingTimeInterval(-180)).countdownRange, start.addingTimeInterval(-180)...end)
+        XCTAssertEqual(state(start.addingTimeInterval(180)).countdownRange, start...end)
+        XCTAssertEqual(state(nil).countdownRange, start...end)
     }
 }

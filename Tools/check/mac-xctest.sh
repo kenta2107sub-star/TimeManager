@@ -4,13 +4,14 @@
 # 使い方: /bin/bash Tools/check/mac-xctest.sh all      全部の組を並列で動かす
 #         /bin/bash Tools/check/mac-xctest.sh <offline|history|applock|guidance> ...
 #
-#   offline  圏外の保存、ウィジェットの記録、起動・復帰の順序
+#   offline  圏外の保存、ウィジェットの記録、起動・復帰の順序、Live Activityの文字列化
 #   history  「今後すべて」の履歴、私用の日付の移動、約束の変更は明日から
 #   applock  アプリロックの監視の判断（サービスを通すテストは含まない）
-#   guidance 残り時間、ウィジェットに出す回、予定の長さ、未実施の減点、次の約束
+#   guidance 残り時間、ウィジェットに出す回、予定の長さ、未実施の減点、重なる予定の並べ方
 #
 # 製品コードとテストの写しを DerivedData/checks/mac に作って動かす。元のファイルは変えない。
-# 写しでだけ変えること: Claude のサンドボックスで失敗する .atomic を外す、一時フォルダと Bundle.main を差し替える。
+# 写しでだけ変えること: Claude のサンドボックスで失敗する .atomic を外す、一時フォルダと Bundle.main を差し替える、
+#   Mac に無い ActivityKit の読込みを外す（代役は stubs/ActivityStub.swift）。
 # テストか製品のファイルが増えたら、下の組に足す。終了コードは、失敗があるか0件なら1。
 set -u
 # 日本語のパスは、呼び方で内部の文字の表し方が変わる。変わるとモジュールの控えが使えなくなるので、OSの返す形にそろえる
@@ -39,8 +40,8 @@ case "$NAME" in
     TESTS=(OfflineWriteTests WidgetRecordSyncTests ForegroundRefreshTests)
     SOURCES=("${COMMON[@]}" Services/ServerWrite Services/RecordOperationRunner Services/BackgroundTaskLease
              Services/WidgetRecordSyncService Services/ForegroundRefresh Services/LateFailureMessage
-             Models/WidgetScheduleEntry Utilities/TodayFollower Utilities/StreakCalculator)
-    STUBS=(FirestoreStub) ;;
+             Models/WidgetScheduleEntry Models/TimeManagerActivityAttributes Utilities/TodayFollower Utilities/StreakCalculator)
+    STUBS=(FirestoreStub ActivityStub) ;;
   history)
     TESTS=(ScheduleHistoryTests PrivateEventDateShiftTests PromiseChangeTests)
     SOURCES=("${COMMON[@]}" Models/ScheduleException Services/SavedSchedulePlan)
@@ -49,8 +50,8 @@ case "$NAME" in
     TESTS=(AppLockMonitoringTests)
     SOURCES=(Models/AppLockMonitoring) ;;
   guidance)
-    TESTS=(RecordGuidanceTests DelayPenaltyTests NextPromiseTests)
-    SOURCES=("${COMMON[@]}" Models/WidgetScheduleEntry Utilities/RemainingTime Utilities/DelayPenalty Utilities/NextPromise) ;;
+    TESTS=(RecordGuidanceTests DelayPenaltyTests TimelineBandTests)
+    SOURCES=("${COMMON[@]}" Models/WidgetScheduleEntry Utilities/RemainingTime Utilities/DelayPenalty) ;;
   *) echo "組の名前が違います: $NAME"; exit 2 ;;
 esac
 
@@ -67,7 +68,7 @@ if [ "$NAME" = applock ]; then   # DeviceActivity・FamilyControls を使う後�
       -e '/^\/\/\/ サービスを通して、監視の登録/,$d' "$W/src/AppLockMonitoringTests.swift"
 fi
 for s in "${SOURCES[@]}"; do
-  sed -e 's/, options: \.atomic//' -e 's/Bundle\.main/Bundle(for: HarnessMarker.self)/' \
+  sed -e '/^import ActivityKit/d' -e 's/, options: \.atomic//' -e 's/Bundle\.main/Bundle(for: HarnessMarker.self)/' \
       "$REPO/TimeManager/$s.swift" > "$W/src/${s##*/}.swift" || exit 1
 done
 for s in ${STUBS[@]+"${STUBS[@]}"}; do cp "$HERE/stubs/$s.swift" "$W/src/" || exit 1; done

@@ -10,6 +10,7 @@ struct RunningRecordDockView: View {
     let onStop: (ScheduleOccurrence) -> Void
     let onCancel: (ScheduleOccurrence) -> Void
     var allowsRecording = true
+    var colorHex: (ScheduleOccurrence) -> String = { _ in "#CED4DA" }
     /// 取り消してよいかを確認している回
     @State private var cancelTarget: ScheduleOccurrence?
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
@@ -70,68 +71,110 @@ struct RunningRecordDockView: View {
 
     private func card(_ occurrence: ScheduleOccurrence, index: Int) -> some View {
         VStack(alignment: .leading, spacing: 0) {
+            HStack(spacing: 8) {
+                Circle().fill(Color(hex: colorHex(occurrence))).frame(width: 12, height: 12)
+                    .overlay { Circle().stroke(Color.appOutline) }
+                    .accessibilityHidden(true)
+                Text(occurrence.schedule.title).font(.appFont(.body)).foregroundStyle(Color.appInk)
+                    .lineLimit(dynamicTypeSize.isAccessibilitySize ? 2 : 1)
+                Spacer(minLength: 0)
+                if occurrences.count > 1 { otherButton(index) }
+                moreMenu(occurrence)
+            }
             if dynamicTypeSize.isAccessibilitySize {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(occurrence.schedule.title).font(.caption.bold()).fixedSize(horizontal: false, vertical: true)
-                    metadata(occurrence, index: index)
+                VStack(alignment: .leading, spacing: 8) {
+                    time(occurrence)
+                    stopButton(occurrence)
                 }
             } else {
-                HStack(spacing: 8) {
-                    Text(occurrence.schedule.title).font(.caption.bold()).lineLimit(1)
-                    Spacer(minLength: 0)
-                    metadata(occurrence, index: index)
-                }
-            }
-            ViewThatFits(in: .horizontal) {
-                HStack(spacing: 8) {
-                    elapsed(occurrence)
-                    remaining(occurrence)
-                    Spacer(minLength: 0)
-                    actions(occurrence)
-                }
-                VStack(alignment: .leading, spacing: 0) {
-                    HStack(spacing: 8) {
-                        elapsed(occurrence)
-                        remaining(occurrence)
+                // 狭い画面では数字を1段小さくし、それでも入らなければボタンを下に置く
+                ViewThatFits(in: .horizontal) {
+                    timeRow(occurrence, font: .title)
+                    timeRow(occurrence, font: .title2)
+                    VStack(alignment: .leading, spacing: 8) {
+                        time(occurrence)
+                        stopButton(occurrence)
                     }
-                    actions(occurrence)
                 }
             }
         }
-        .padding(.horizontal, 12).padding(.vertical, 4)
-        .frame(maxWidth: .infinity, minHeight: 72, alignment: .leading)
-        .background(Color.appPaper, in: RoundedRectangle(cornerRadius: 14))
-        .overlay { RoundedRectangle(cornerRadius: 14).stroke(Color.appInkFaint) }
+        .padding(.leading, 18).padding(.trailing, 14).padding(.top, 4).padding(.bottom, 14)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Color.appRaised, in: RoundedRectangle(cornerRadius: 20))
+        .overlay { RoundedRectangle(cornerRadius: 20).stroke(Color.appOutline) }
+        .padding(1)
         .contentShape(Rectangle())
+        // 画面の下に置くので、最大の文字でも予定の一覧が見える大きさで止める
+        .dynamicTypeSize(...DynamicTypeSize.accessibility2)
     }
 
-    private func metadata(_ occurrence: ScheduleOccurrence, index: Int) -> some View {
-        HStack(spacing: 8) {
-            Text(occurrence.date.formatted(.dateTime.month().day().locale(Locale(identifier: "ja_JP"))))
-                .accessibilityLabel("元開始日 \(occurrence.startDateKey)")
-            Text("〜\(occurrence.schedule.endTime)").monospacedDigit()
-            Text("\(index + 1)/\(occurrences.count)").monospacedDigit()
+    private func timeRow(_ occurrence: ScheduleOccurrence, font: Font.TextStyle) -> some View {
+        HStack(spacing: 12) {
+            time(occurrence, font: font)
+            Spacer(minLength: 0)
+            stopButton(occurrence)
         }
-        .font(.caption2).fixedSize()
-        .accessibilityElement(children: .combine)
-        .accessibilityLabel("\(occurrence.schedule.title)、元開始日\(occurrence.startDateKey)、\(occurrence.schedule.endTime)まで、\(index + 1)/\(occurrences.count)")
     }
 
-    private func elapsed(_ occurrence: ScheduleOccurrence) -> some View {
-        let start = records.first { $0.id == occurrence.id }?.actualStartAt ?? now
-        let seconds = max(0, Int(now.timeIntervalSince(start)))
-        let value = String(format: "%02d:%02d:%02d", seconds / 3600, seconds / 60 % 60, seconds % 60)
-        return Text(value).font(.body.bold().monospacedDigit()).fixedSize()
-            .accessibilityLabel("\(occurrence.schedule.title)、経過\(value)")
-    }
-
-    @ViewBuilder
-    private func remaining(_ occurrence: ScheduleOccurrence) -> some View {
+    /// いちばん大きく出すのは、いつ止めればよいか。経過時間は出さない（2026-12-30に本人が選択）
+    private func time(_ occurrence: ScheduleOccurrence, font: Font.TextStyle = .title) -> some View {
         let remaining = RemainingTime(end: occurrence.interval.end, now: now)
-        if let text = remaining.text {
-            Text(text).font(.footnote.bold().monospacedDigit()).fixedSize()
-                .foregroundStyle(remaining.isOver ? Color.appDuskText : Color.appLeafText)
+        return VStack(alignment: .leading, spacing: 2) {
+            Text(remaining.text)
+                .font(.appFont(font, weight: .bold)).monospacedDigit()
+                .foregroundStyle(remaining.isOver ? Color.appDuskText : Color.appInk)
+                .lineLimit(dynamicTypeSize.isAccessibilitySize ? 2 : 1).minimumScaleFactor(0.7)
+            Text(endText(occurrence))
+                .font(.appFont(.subheadline, weight: .regular)).monospacedDigit()
+                .foregroundStyle(Color.appInkMuted)
         }
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel("\(occurrence.schedule.title)、\(remaining.text)、\(endText(occurrence))")
+    }
+
+    /// 前の日に始まった回は「昨日から」、翌日に終わる回は「翌」を添える
+    private func endText(_ occurrence: ScheduleOccurrence) -> String {
+        let calendar = Calendar.current
+        let startDay = calendar.startOfDay(for: occurrence.date), today = calendar.startOfDay(for: now)
+        let days = calendar.dateComponents([.day], from: startDay, to: today).day ?? 0
+        let origin = days == 0 ? "" : days == 1 ? "昨日から " : occurrence.date.formatted(.dateTime.month().day().locale(Locale(identifier: "ja_JP"))) + "から "
+        let endsLater = calendar.startOfDay(for: occurrence.interval.end) > today
+        return origin + (endsLater ? "翌" : "") + occurrence.schedule.endTime + "まで"
+    }
+
+    private func otherButton(_ index: Int) -> some View {
+        Button { onSelect(occurrences[(index + 1) % occurrences.count].id) } label: {
+            Text("ほか\(occurrences.count - 1)件").font(.appFont(.subheadline, weight: .bold)).foregroundStyle(Color.appLeafText)
+                .frame(minHeight: 44).contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("次の計測を表示、\(index + 1)/\(occurrences.count)")
+    }
+
+    /// 取り消すと開始の時刻が消えるので、ストップから離して置く
+    private func moreMenu(_ occurrence: ScheduleOccurrence) -> some View {
+        Menu {
+            Button(role: .destructive) { cancelTarget = occurrence } label: { Text("計測を取り消す") }
+        } label: {
+            Image(systemName: "ellipsis").font(.body.weight(.bold)).foregroundStyle(Color.appInkMuted)
+                .frame(width: 44, height: 44).contentShape(Rectangle())
+        }
+        .disabled(!allowsRecording)
+        .accessibilityLabel("\(occurrence.schedule.title)、その他の操作")
+    }
+
+    private func stopButton(_ occurrence: ScheduleOccurrence) -> some View {
+        Button {
+            Haptics.impact(.medium)
+            onStop(occurrence)
+        } label: {
+            Text("ストップ").font(.appFont(.body, weight: .bold)).lineLimit(1).padding(.horizontal, 20)
+                .frame(minWidth: 112, minHeight: 52)
+                .foregroundStyle(Color.appButtonText).background(Color.appButton, in: Capsule())
+                .contentShape(Capsule())
+        }
+        .buttonStyle(.plain).disabled(!allowsRecording)
+        .accessibilityLabel("\(occurrence.schedule.title)、ストップ")
     }
 
     private func isRunning(_ occurrence: ScheduleOccurrence) -> Bool {
@@ -140,24 +183,9 @@ struct RunningRecordDockView: View {
 
     private func cancelMessage(_ occurrence: ScheduleOccurrence) -> String {
         guard let start = records.first(where: { $0.id == occurrence.id })?.actualStartAt else {
-            return "「\(occurrence.schedule.title)」の開始の記録は消え、未実施に戻ります。"
+            return "「\(occurrence.schedule.title)」の開始の記録は消え、始める前に戻ります。"
         }
-        return "「\(occurrence.schedule.title)」の\(start.formatted(date: .omitted, time: .shortened))の開始の記録は消え、未実施に戻ります。"
-    }
-
-    private func actions(_ occurrence: ScheduleOccurrence) -> some View {
-        HStack(spacing: 8) {
-            Button { onStop(occurrence) } label: {
-                Text("ストップ").font(.caption.bold()).padding(.horizontal, 10).frame(minWidth: 44, minHeight: 44)
-                    .foregroundStyle(.white).background(Color.appLeafDeep, in: Capsule())
-            }
-            .accessibilityLabel("\(occurrence.schedule.title)、元開始日\(occurrence.startDateKey)、ストップ")
-            Button { cancelTarget = occurrence } label: {
-                Text("取り消す").font(.caption).padding(.horizontal, 6).frame(minWidth: 44, minHeight: 44)
-            }
-            .accessibilityLabel("\(occurrence.schedule.title)、元開始日\(occurrence.startDateKey)、計測を取り消す")
-        }
-        .buttonStyle(.plain).disabled(!allowsRecording)
+        return "「\(occurrence.schedule.title)」の\(start.formatted(date: .omitted, time: .shortened))の開始の記録は消え、始める前に戻ります。"
     }
 
     private func move(from index: Int, by offset: Int) {

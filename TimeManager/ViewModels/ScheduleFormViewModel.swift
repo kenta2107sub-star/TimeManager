@@ -311,8 +311,9 @@ final class ScheduleFormViewModel: ObservableObject {
 
         isSaving = false
         pendingEditScopeSchedule = nil
+        // 画面を見れば分かる保存では知らせない。今日の回が変わらないことは画面では分からないので、そのときだけ出す（詳細設計16-4）
         if didSucceed {
-            OperationBanner.success("「\(savedTitle)」を保存しました。" + (startsTomorrow ? "今日の約束はそのままで、明日から変わります。" : ""))
+            if startsTomorrow { OperationBanner.success("「\(savedTitle)」：今日の約束はそのままで、明日から変わります") }
         } else if !showDocumentNotFoundAlert {
             // 入力を直せば保存できる場合は、同じ内容の再試行を出さない
             if rejectedMessage == nil { failedOperation = .save(scope) }
@@ -454,7 +455,7 @@ final class ScheduleFormViewModel: ObservableObject {
             }
         }
         if didSucceed {
-            OperationBanner.success("「\(editingSchedule.title)」を削除しました。" + (endsTomorrow ? "今日の約束は残ります。" : ""))
+            if endsTomorrow { OperationBanner.success("「\(editingSchedule.title)」：今日の約束は残り、明日からなくなります") }
         } else if let rejectedMessage {
             saveErrorMessage = rejectedMessage
         } else if !showDocumentNotFoundAlert {

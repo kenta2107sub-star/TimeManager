@@ -13,7 +13,7 @@ struct SavedScheduleMenu: View {
         } label: {
             HStack(spacing: 4) {
                 Text("保存・適用").font(.appFont(.subheadline, weight: .semibold))
-                Image(systemName: "chevron.down").font(.caption2.bold())
+                Image(systemName: "chevron.down").font(.caption.bold())
             }
             .foregroundStyle(Color.appLeafText)
             .padding(.horizontal, 10).padding(.vertical, 6)

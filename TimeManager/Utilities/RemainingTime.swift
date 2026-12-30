@@ -2,8 +2,7 @@ import Foundation
 
 /// 計測中の回の、終了予定までの残りか超過（詳細設計14-1）
 struct RemainingTime: Equatable {
-    /// 画面に出す文。終了から30秒までは何も出さない
-    let text: String?
+    let text: String
     let isOver: Bool
 
     init(end: Date, now: Date) {
@@ -17,9 +16,9 @@ struct RemainingTime: Equatable {
         } else if seconds > 0 {
             text = "まもなく終了"
         } else if isOver {
-            text = Self.duration(minutes: overMinutes) + "超過"
+            text = Self.duration(minutes: overMinutes) + "すぎた"
         } else {
-            text = nil
+            text = "終わりの時刻です"
         }
     }
 

@@ -97,6 +97,14 @@ def main():
         new = dict(base, startTime="06:00", endTime="06:30", pastVersions=[past], recurrenceStartDay="2026-12-26", categoryId="work")
         commit("「今後すべて」の変更（pastVersions・recurrenceStartDay）",
                [put(f"{user}/schedules/s1", new, mask=list(new), exists=True), cat("work"), bump(uid)], me, 200)
+        # 催促（support）は省略できる項目。切った状態は、中身のない support で表す（詳細設計15-1）
+        nag = {"nag": {"everyMinutes": 5, "times": 6}}
+        promise = dict(base, id="s2", title="寝る準備", support=nag)
+        commit("催促を付けた約束を作る", [put(f"{user}/schedules/s2", promise), cat("study"), bump(uid)], me, 200)
+        kept = dict(past, until="2026-12-31", support=nag, preNotifyMinutesList=[], followUpMinutesList=[15])
+        weak = {"support": {}, "pastVersions": [kept], "recurrenceStartDay": "2026-12-31"}
+        commit("催促を明日から切り、今日までの内容を残す", [put(f"{user}/schedules/s2", weak, mask=list(weak), exists=True), bump(uid)], me, 200)
+        commit("別の利用者の催促の変更は断る", [put(f"{user}/schedules/s2", {"support": {}}, mask=["support"], exists=True)], token(other), 403)
         excl = [{"from": "2026-12-07", "weekday": "mon", "holidayScope": "any"}]
         commit("上書きで曜日を外す", [put(f"{user}/schedules/s1", {"occurrenceExclusions": excl}, mask=["occurrenceExclusions"], exists=True), bump(uid)], me, 200)
         cut = [dict(excl[0], until="2026-12-26")]

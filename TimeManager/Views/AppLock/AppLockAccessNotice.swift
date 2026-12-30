@@ -30,19 +30,16 @@ struct AppLockAccessNotice: View {
             .padding(.bottom, 16)
         } else if let restored = log.restoredOn, restored == Date().dateKey, dismissedOn != restored {
             VStack(alignment: .leading, spacing: 8) {
-                Label("ロックを戻しました。「遅れた分を引く」枠は、明日の上限から未実施1回分を引きます", systemImage: "checkmark.circle.fill")
+                Label("ロックを戻しました。「遅れた分を引く」枠は、明日の上限から、できなかった1回分を引きます", systemImage: "checkmark.circle.fill")
                     .font(.appFont(.footnote, weight: .bold)).foregroundStyle(Color.appLeafText)
                 Text("iPhoneのスクリーンタイムに専用の暗証番号をかけ、信頼できる人に預けると、自分では外しにくくなります。")
                     .font(.appFont(.footnote, weight: .regular)).foregroundStyle(Color.appInk)
                 HStack {
                     Button("設定のしかたを見る") { isShowingGuide = true }
-                        .foregroundStyle(Color.appLeafText)
+                        .buttonStyle(TextButtonStyle())
                     Spacer()
-                    Button("閉じる") { dismissedOn = restored }.foregroundStyle(Color.appInkMuted)
+                    Button("閉じる") { dismissedOn = restored }.buttonStyle(TextButtonStyle(color: .appInkMuted))
                 }
-                .font(.appFont(.footnote, weight: .bold))
-                .buttonStyle(.plain)
-                .frame(minHeight: 44)
             }
             .padding(14)
             .background(Color.appCard, in: RoundedRectangle(cornerRadius: 14, style: .continuous))

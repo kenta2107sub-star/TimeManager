@@ -42,9 +42,15 @@ struct ScheduleFormView: View {
                         .padding(16)
                         .softCard()
                 }
+                if viewModel.isEditMode {
+                    Button("この予定を削除", role: .destructive) {
+                        Haptics.impact(.medium)
+                        showDeleteConfirmation = true
+                    }
+                    .buttonStyle(TextButtonStyle(color: .appDestructive, fillsWidth: true))
+                }
             }
             .padding(20)
-            .padding(.bottom, 100) // 画面下部中央の保存ボタンに隠れないよう余白を確保（2026-07-24変更）
         }
         .disabled(viewModel.isSaving)
         .background(Color.appPaper.ignoresSafeArea())
@@ -57,8 +63,10 @@ struct ScheduleFormView: View {
                     .accessibilityIdentifier("schedule-save-error")
             }
         }
-        .overlay(alignment: .bottom) {
-            saveButton
+        .safeAreaInset(edge: .bottom) {
+            SaveBar(isBusy: viewModel.isSaving, isDisabled: viewModel.businessDaysError != nil) {
+                Task { if await viewModel.save() { onSaved() } }
+            }
         }
         .navigationTitle(viewModel.isEditMode ? "時間の予定を編集" : "時間の予定を追加")
         .navigationBarTitleDisplayMode(.inline)
@@ -69,15 +77,6 @@ struct ScheduleFormView: View {
                 Button("キャンセル") { if hasChanges { isConfirmingDiscard = true } else { dismiss() } }
                     .foregroundStyle(Color.appInkMuted)
                     .disabled(viewModel.isSaving)
-            }
-            if viewModel.isEditMode {
-                ToolbarItem(placement: .topBarTrailing) {
-                    Button("削除", role: .destructive) {
-                        Haptics.impact(.medium)
-                        showDeleteConfirmation = true
-                    }
-                    .disabled(viewModel.isSaving)
-                }
             }
         }
         .onAppear { if openedInput == nil { openedInput = viewModel.input } }
@@ -152,39 +151,6 @@ struct ScheduleFormView: View {
         }
     }
 
-    /// 画面下部中央に固定表示する保存ボタン（2026-07-24：ナビゲーションバー右上から変更。
-    /// スクロールしても位置が変わらないよう`ScrollView`の`overlay`として配置する）
-    private var saveButton: some View {
-        Button {
-            Haptics.impact()
-            Task {
-                if await viewModel.save() {
-                    onSaved()
-                }
-            }
-        } label: {
-            Text(viewModel.isSaving ? "保存中..." : "保存")
-                .font(.appFont(.body, weight: .bold))
-                .foregroundStyle(Color.white)
-                .frame(maxWidth: .infinity)
-                .padding(.vertical, 16)
-                .background(
-                    Capsule().fill(
-                        LinearGradient(
-                            colors: [.appButton, .appButtonDeep],
-                            startPoint: .topLeading,
-                            endPoint: .bottomTrailing
-                        )
-                    )
-                )
-                .appShadow(.raised)
-        }
-        .padding(.horizontal, 20)
-        .padding(.bottom, 16)
-        .disabled(viewModel.isSaving || viewModel.businessDaysError != nil)
-        .opacity(viewModel.isSaving ? 0.6 : 1)
-    }
-
     private func fieldLabel(_ text: String) -> some View {
         Text(text)
             .font(.appFont(.caption))
@@ -196,9 +162,7 @@ struct ScheduleFormView: View {
     /// （2026-07-24：緑基調に統一したところ「エラーだと気づきにくい」との指摘を受けて復旧。
     /// 時間帯パレットの色を流用し、新規トークンは追加しない）
     private func errorText(_ message: String) -> some View {
-        Text(message)
-            .font(.appFont(.footnote, weight: .regular))
-            .foregroundStyle(Color.appDuskText)
+        FormErrorText(message: message)
     }
 
     // MARK: - 基本項目
@@ -233,11 +197,12 @@ struct ScheduleFormView: View {
                     // 引き伸ばされ、`Spacer`がその差分を吸収して下線をちょうど時刻チップの下端に揃える
                     VStack(spacing: 0) {
                         TextField("読書", text: $viewModel.title)
+                            .accessibilityLabel("予定名")
                             .font(.appFont(.body, weight: .regular))
                             .foregroundStyle(Color.appInk)
                         Spacer(minLength: 4)
                         InkRule()
-                            .stroke(Color.appInkFaint, style: StrokeStyle(lineWidth: 1, lineCap: .round))
+                            .stroke(Color.appOutline, style: StrokeStyle(lineWidth: 1, lineCap: .round))
                             .frame(height: 3)
                     }
                     .frame(maxHeight: .infinity, alignment: .top)
@@ -250,7 +215,7 @@ struct ScheduleFormView: View {
                 VStack(alignment: .leading, spacing: 6) {
                     fieldLabel("実施時刻")
                     HStack(spacing: 10) {
-                        DatePicker("", selection: $viewModel.startTime, displayedComponents: .hourAndMinute)
+                        DatePicker("開始時刻", selection: $viewModel.startTime, displayedComponents: .hourAndMinute)
                             .labelsHidden()
                             .tint(Color.appLeafText)
                             .onChange(of: viewModel.startTime) { _ in
@@ -262,9 +227,9 @@ struct ScheduleFormView: View {
                         // SF Symbolに置き換えた（アプリ内の他の矢印・アイコン類と同じ方式に統一）
                         Image(systemName: "arrow.right")
                             .font(.system(size: 13, weight: .semibold))
-                            .foregroundStyle(Color.appInkFaint)
+                            .foregroundStyle(Color.appInkMuted)
                             .fixedSize()
-                        DatePicker("", selection: $viewModel.endTime, displayedComponents: .hourAndMinute)
+                        DatePicker("終了時刻", selection: $viewModel.endTime, displayedComponents: .hourAndMinute)
                             .labelsHidden()
                             .tint(Color.appLeafText)
                     }
@@ -289,7 +254,7 @@ struct ScheduleFormView: View {
                     if !viewModel.repeatsEnabled {
                         VStack(alignment: .leading, spacing: 6) {
                             fieldLabel("日付")
-                            DatePicker("", selection: $viewModel.onceDate, displayedComponents: .date)
+                            DatePicker("日付", selection: $viewModel.onceDate, displayedComponents: .date)
                                 .labelsHidden()
                                 .tint(Color.appLeafText)
                         }
@@ -325,26 +290,23 @@ struct ScheduleFormView: View {
                             get: { viewModel.weekdayCondition }, set: { viewModel.setWeekdayCondition($0) }
                         ))
                         if viewModel.weekdayCondition == .businessDaysOnly {
-                            Text(WeeklyDayCondition.businessDaysDescription).font(.footnote).foregroundStyle(.secondary)
+                            Text(WeeklyDayCondition.businessDaysDescription).font(.footnote).foregroundStyle(Color.appInkMuted)
                         }
                         if let notice = viewModel.weekdayConditionNotice {
-                            Text(notice).font(.footnote).foregroundStyle(.secondary)
+                            Text(notice).font(.footnote).foregroundStyle(Color.appInkMuted)
                         }
                         if let error = viewModel.businessDaysError ?? viewModel.validationErrors[.weekdays] {
                             errorText(error)
                         }
                     }
                     if let notice = viewModel.excludedWeekdayNotice {
-                        Text(notice).font(.footnote).foregroundStyle(.secondary)
+                        Text(notice).font(.footnote).foregroundStyle(Color.appInkMuted)
                             .fixedSize(horizontal: false, vertical: true)
                         if viewModel.repeatType == .daily, !viewModel.stillExcludedWeekdays.isEmpty {
                             Button("\(viewModel.stillExcludedWeekdays.map(\.shortLabel).joined(separator: "・"))曜を戻す") {
                                 viewModel.restoreExcludedWeekdays()
                             }
-                            .font(.appFont(.footnote, weight: .bold))
-                            .foregroundStyle(Color.appLeafText)
-                            .frame(minHeight: 44)
-                            .buttonStyle(.borderless)
+                            .buttonStyle(TextButtonStyle())
                         }
                     }
                 }
@@ -364,7 +326,7 @@ struct ScheduleFormView: View {
             .tint(Color.appLeaf)
 
             if viewModel.isProtectedTime {
-                HStack(alignment: .top, spacing: 12) {
+                VStack(alignment: .leading, spacing: 16) {
                     NotifyTimesCard(
                         icon: "bell",
                         title: "事前通知",
@@ -377,10 +339,9 @@ struct ScheduleFormView: View {
                         timingSuffix: "後",
                         minutes: $viewModel.followUpMinutesList
                     )
+                    NagPicker(nag: $viewModel.nag)
                 }
                 .transition(.opacity)
-                NagPicker(nag: $viewModel.nag)
-                    .transition(.opacity)
             }
         }
     }
@@ -472,6 +433,7 @@ private struct CategoryInkPotPicker: View {
                         VStack(spacing: 6) {
                             Circle()
                                 .fill(Color(hex: category.colorHex))
+                                .overlay { Circle().strokeBorder(Color.appOutline, lineWidth: 1) }
                                 .frame(width: 38, height: 38)
                                 .padding(4)
                                 .background {
@@ -481,7 +443,7 @@ private struct CategoryInkPotPicker: View {
                                     }
                                 }
                             Text(category.name)
-                                .font(.appFont(.caption2, weight: isSelected ? .bold : .regular))
+                                .font(.appFont(.caption, weight: isSelected ? .bold : .regular))
                                 .foregroundStyle(isSelected ? Color.appInk : Color.appInkMuted)
                         }
                     }
@@ -572,15 +534,6 @@ private struct NotifyTimesCard: View {
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(14)
-        .background(
-            RoundedRectangle(cornerRadius: DesignTokens.cornerRadiusChip, style: .continuous)
-                .fill(Color.appPaper)
-                .overlay(
-                    RoundedRectangle(cornerRadius: DesignTokens.cornerRadiusChip, style: .continuous)
-                        .strokeBorder(Color.appBorder, lineWidth: 1)
-                )
-        )
     }
 
     /// 追加済みの1件を表す行。値タップで編集、「×」で削除（入れ子Buttonを避け兄弟`Button`にする）
@@ -614,7 +567,7 @@ private struct NotifyTimesCard: View {
         .padding(.leading, 10)
         .background(
             RoundedRectangle(cornerRadius: 8, style: .continuous)
-                .fill(Color.appCard)
+                .fill(Color.appPaper)
         )
     }
 
@@ -626,10 +579,11 @@ private struct NotifyTimesCard: View {
             }
             .font(.appFont(.footnote, weight: .bold))
             .foregroundStyle(Color.appLeafText)
-            .padding(.vertical, 4)
-            .frame(maxWidth: .infinity)
+            .frame(maxWidth: .infinity, minHeight: 44)
+            .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .accessibilityLabel("\(title)を追加")
     }
 
     private func addTime() {
@@ -649,14 +603,12 @@ private struct NotifyTimesCard: View {
         }
     }
 
-    /// ホイールピッカーを閉じる「完了」ボタン(SCR-12の`AppLockView.doneButton`と同じ見た目)
+    /// ホイールピッカーを閉じる「完了」ボタン
     private func doneButton(action: @escaping () -> Void) -> some View {
-        Button("完了", action: action)
-            .font(.appFont(.footnote, weight: .bold))
-            .foregroundStyle(Color.white)
-            .frame(maxWidth: .infinity)
-            .padding(.vertical, 10)
-            .background(Capsule().fill(Color.appButton))
+        Button(action: action) {
+            Text("完了").frame(maxWidth: .infinity)
+        }
+        .buttonStyle(CapsuleButtonStyle())
     }
 }
 
@@ -666,9 +618,11 @@ private struct NagPicker: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Label("開始するまで繰り返す", systemImage: "bell")
-                .font(.appFont(.footnote))
-                .foregroundStyle(Color.appInkMuted)
+            HStack(spacing: 6) {
+                Image(systemName: "bell.badge").font(.system(size: 13, weight: .regular)).foregroundStyle(Color.appLeafText)
+                    .accessibilityHidden(true)
+                Text("開始するまで繰り返す").font(.appFont(.footnote)).foregroundStyle(Color.appInkMuted)
+            }
             HStack(spacing: 8) {
                 ForEach(PromiseNag.intervals, id: \.self) { minutes in
                     chip("\(minutes)分おき", isSelected: nag?.everyMinutes == minutes) {
@@ -693,10 +647,13 @@ private struct NagPicker: View {
         } label: {
             Text(title)
                 .font(.appFont(.subheadline))
-                .foregroundStyle(isSelected ? Color.white : Color.appInk)
+                .foregroundStyle(isSelected ? Color.appButtonText : Color.appInk)
                 .frame(maxWidth: .infinity, minHeight: 44)
                 .background(RoundedRectangle(cornerRadius: DesignTokens.cornerRadiusChip, style: .continuous)
-                    .fill(isSelected ? Color.appButton : Color.appPaper))
+                    .fill(isSelected ? Color.appButton : Color.appCard))
+                .overlay {
+                    if !isSelected { RoundedRectangle(cornerRadius: DesignTokens.cornerRadiusChip, style: .continuous).strokeBorder(Color.appOutline) }
+                }
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)

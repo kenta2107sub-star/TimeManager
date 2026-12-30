@@ -77,8 +77,28 @@ struct TodayScheduleWidgetView: View {
         family == .systemMedium ? 3 : WidgetSharedStorage.maxVisibleEntries
     }
 
-    private var visibleSchedules: [WidgetScheduleEntry] {
-        WidgetScheduleEntry.visible(entry.schedules, now: entry.date, limit: maxVisible)
+    /// 高さに入る件数だけを出す。途中で切れた行を見せない
+    @ViewBuilder
+    private var fittingRows: some View {
+        ViewThatFits(in: .vertical) {
+            rows(limit: maxVisible)
+            rows(limit: maxVisible - 1)
+            if family != .systemMedium {
+                rows(limit: maxVisible - 2)
+                rows(limit: maxVisible - 3)
+            }
+            rows(limit: 1)
+        }
+        .frame(maxHeight: .infinity, alignment: .topLeading)
+    }
+
+    private func rows(limit: Int) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            ForEach(Array(WidgetScheduleEntry.visible(entry.schedules, now: entry.date, limit: limit).enumerated()), id: \.offset) { _, schedule in
+                WidgetScheduleRow(schedule: schedule)
+                    .softCard(cornerRadius: DesignTokens.cornerRadiusChip)
+            }
+        }
     }
 
     private var currentPhase: DayPhase {
@@ -107,18 +127,10 @@ struct TodayScheduleWidgetView: View {
                 Text("本日の予定はありません")
                     .font(.appFont(.footnote, weight: .regular))
                     .foregroundStyle(Color.appInkMuted)
+                    .frame(maxHeight: .infinity, alignment: .topLeading)
             } else {
-                // 2026-08-08：装飾を削減しシンプルな表示にする要望に伴い、「一日の糸」
-                // （時間帯色グラデーションの縦線）と「他N件」の省略表示テキストを削除した。
-                // 表示件数の絞り込み（visibleSchedules）自体は引き続き行う
-                VStack(alignment: .leading, spacing: 6) {
-                    ForEach(Array(visibleSchedules.enumerated()), id: \.offset) { _, schedule in
-                        WidgetScheduleRow(schedule: schedule)
-                            .softCard(cornerRadius: DesignTokens.cornerRadiusChip)
-                    }
-                }
+                fittingRows
             }
-            Spacer(minLength: 0)
         }
         .padding()
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
@@ -132,20 +144,19 @@ struct TodayScheduleWidgetView: View {
 private struct WidgetScheduleRow: View {
     let schedule: WidgetScheduleEntry
 
-    private var phase: DayPhase { DayPhase.from(timeString: schedule.startTime) }
     private var isRecording: Bool { schedule.recordStatus == .inProgress }
 
     var body: some View {
         HStack(spacing: 8) {
             Text(schedule.startTime)
                 .font(.appFont(.subheadline).monospacedDigit())
-                .foregroundStyle(phase.textColor)
+                .foregroundStyle(Color.appInkMuted)
                 .lineLimit(1)
                 .frame(width: 54, alignment: .center)
 
             Text(schedule.title)
                 .font(.appFont(.subheadline, weight: isRecording ? .bold : .regular))
-                .foregroundStyle(isRecording ? Color.appDuskText : Color.appInk)
+                .foregroundStyle(Color.appInk)
                 .lineLimit(1)
 
             Spacer(minLength: 0)
@@ -155,41 +166,28 @@ private struct WidgetScheduleRow: View {
             }
         }
         .padding(.horizontal, 8)
-        .padding(.vertical, 7)
+        .padding(.vertical, 5)
     }
 
-    /// 「スタート」「ストップ＋経過時間のライブ表示」「開始–終了時刻」の3状態（2026-08-11新設）。
-    /// 点滅はWidgetKitの仕組み上実現できないため、進行中はタイトルのハイライト（上記）＋
-    /// `Text(timerInterval:)`（公式サポートのライブ更新テキスト）で代替する
+    /// 「開始」「ストップ」「開始–終了時刻」の3状態。計測した時間は、狭いので出さない（詳細設計16-9）
     @available(iOS 17.0, *)
     @ViewBuilder
     private var recordingControl: some View {
         switch schedule.recordStatus {
         case .notStarted:
             Button(intent: StartWidgetRecordIntent(scheduleId: schedule.scheduleId, dateKey: schedule.dateKey, ownerID: schedule.ownerID)) {
-                Text("開始")
-                    .font(.appFont(.caption, weight: .bold))
+                RecordButtonLabel(title: "開始", isCompact: true)
             }
-            .tint(Color.appLeaf)
-            .controlSize(.small)
+            .buttonStyle(.plain)
         case .inProgress:
-            HStack(spacing: 6) {
-                if let start = schedule.actualStartAt {
-                    Text(timerInterval: start...start.addingTimeInterval(24 * 60 * 60), countsDown: false)
-                        .font(.appFont(.caption2, weight: .regular).monospacedDigit())
-                        .foregroundStyle(Color.appDuskText)
-                }
-                Button(intent: StopWidgetRecordIntent(scheduleId: schedule.scheduleId, dateKey: schedule.dateKey, ownerID: schedule.ownerID)) {
-                    Text("ストップ")
-                        .font(.appFont(.caption, weight: .bold))
-                }
-                .tint(Color.appDuskText)
-                .controlSize(.small)
+            Button(intent: StopWidgetRecordIntent(scheduleId: schedule.scheduleId, dateKey: schedule.dateKey, ownerID: schedule.ownerID)) {
+                RecordButtonLabel(title: "ストップ", isCompact: true)
             }
+            .buttonStyle(.plain)
         case .done:
             if let start = schedule.actualStartAt, let end = schedule.actualEndAt {
                 Text("\(start.formatted(.dateTime.hour().minute()))–\(end.formatted(.dateTime.hour().minute()))")
-                    .font(.appFont(.caption2, weight: .regular).monospacedDigit())
+                    .font(.appFont(.caption, weight: .regular).monospacedDigit())
                     .foregroundStyle(Color.appInkMuted)
             }
         }
@@ -204,6 +202,8 @@ struct TodayScheduleWidget: Widget {
         .configurationDisplayName("今日の予定")
         .description("今日の時間の予定を表示します。")
         .supportedFamilies([.systemMedium, .systemLarge])
+        // 余白は画面の側で付けている。標準の余白と二重にしない
+        .contentMarginsDisabled()
     }
 }
 

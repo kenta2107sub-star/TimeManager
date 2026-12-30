@@ -12,18 +12,18 @@ struct PrivateEventCard: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack {
-                Label("プライベートの予定", systemImage: "calendar")
+                Text("プライベートの予定")
                     .font(.appFont(.headline, weight: .bold))
                     .foregroundStyle(Color.appInk)
+                if display.occurrences.isEmpty && display.limited.isEmpty {
+                    Text("なし").font(.appFont(.subheadline, weight: .regular)).foregroundStyle(Color.appInkMuted)
+                }
                 Spacer()
                 Button(action: onAdd) {
                     Image(systemName: "plus").frame(width: 44, height: 44)
                 }
                 .accessibilityLabel("プライベートの予定を追加")
                 .disabled(interactionsSuppressed)
-            }
-            if display.occurrences.isEmpty && display.limited.isEmpty {
-                Text("本日の予定はありません").foregroundStyle(Color.appInkMuted)
             }
             ForEach(display.occurrences) { event in
                 Button { onEdit(event) } label: {
@@ -35,7 +35,7 @@ struct PrivateEventCard: View {
                 PrivateSeriesLimitNotice(series: display.limited, onEdit: onEdit)
             }
             if hasSeries {
-                DisclosureGroup("繰返しシリーズを管理", isExpanded: $showSeries) {
+                DisclosureGroup("繰り返しシリーズを管理", isExpanded: $showSeries) {
                     if showSeries {
                         ForEach(series()) { context in
                             Button { onEdit(context) } label: {
@@ -60,7 +60,7 @@ struct PrivateSeriesLimitNotice: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
-            Text("表示範囲の繰返し候補が上限を超えたシリーズがあります。期間・周期・終了日を調整できます。")
+            Text("表示範囲の繰り返し候補が上限を超えたシリーズがあります。期間・周期・終了日を調整できます。")
                 .font(.footnote).foregroundStyle(Color.appInkMuted)
                 .fixedSize(horizontal: false, vertical: true)
             ForEach(series) { context in
@@ -81,33 +81,25 @@ struct PrivateEventRow: View {
     let event: PrivateEvent
     var body: some View {
         HStack(alignment: .top, spacing: 12) {
-            Image(systemName: "calendar")
-                .foregroundStyle(Color(hex: event.effectiveColorHex))
-                .padding(8)
-                .background(Color.privateEventBackground, in: RoundedRectangle(cornerRadius: 10))
+            Circle().fill(Color(hex: event.effectiveColorHex))
+                .overlay { Circle().strokeBorder(Color.appOutline, lineWidth: 1) }
+                .frame(width: 12, height: 12).padding(.top, 4)
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 4) {
                 Text(event.title).font(.appFont(.subheadline, weight: .bold)).foregroundStyle(Color.appInk)
-                detail(event.shortDateRangeText, symbol: "calendar")
+                detail(event.shortDateRangeText)
                     .accessibilityLabel(event.dateRangeText)
-                if let memo = event.memo, !memo.isEmpty {
-                    detail(memo, symbol: "note.text")
-                }
+                if let memo = event.memo, !memo.isEmpty { detail(memo) }
             }
             Spacer(minLength: 0)
-            Image(systemName: "chevron.right").font(.caption).foregroundStyle(Color.appInkMuted)
-                .accessibilityHidden(true)
         }
         .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
         .contentShape(Rectangle())
         .accessibilityElement(children: .combine)
     }
 
-    private func detail(_ text: String, symbol: String) -> some View {
-        HStack(alignment: .top, spacing: 4) {
-            Image(systemName: symbol).font(.system(size: 14)).frame(width: 14, height: 17).accessibilityHidden(true)
-            Text(text).fixedSize(horizontal: false, vertical: true).multilineTextAlignment(.leading)
-        }
+    private func detail(_ text: String) -> some View {
+        Text(text).fixedSize(horizontal: false, vertical: true).multilineTextAlignment(.leading)
         .font(.appFont(.footnote)).foregroundStyle(Color.appInkMuted)
     }
 }

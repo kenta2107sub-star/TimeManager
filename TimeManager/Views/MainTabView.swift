@@ -108,9 +108,13 @@ struct MainTabView: View {
                         records: homeViewModel.firestoreService.records, now: context.date,
                         selectedID: homeViewModel.selectedRunningID, onSelect: homeViewModel.selectRunningRecord,
                         onStop: homeViewModel.stopRecord, onCancel: homeViewModel.cancelRecord,
-                        allowsRecording: !homeViewModel.firestoreService.isMemoryOnly)
+                        allowsRecording: !homeViewModel.firestoreService.isMemoryOnly,
+                        colorHex: { homeViewModel.category(for: $0.schedule)?.colorHex ?? "#CED4DA" })
                 }
-                .padding(.horizontal, 16).padding(.bottom, 8)
+                .appShadow(.raised)
+                .padding(.horizontal, 12).padding(.vertical, 8)
+                // 後ろの予定が、パネルの左右と下のすき間から見えないようにする
+                .background(Color.appPaper)
             }
         }
     }

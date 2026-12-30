@@ -10,6 +10,11 @@ import SwiftUI
 struct GardenView: View {
     @StateObject private var viewModel: GardenViewModel
     @ObservedObject private var screenTimeService = ScreenTimeService.shared
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @State private var showsDetails = false
+    /// 「次の回を直す」で開く回。戻る動きの間も中身を残すため、開いているかとは別に持つ
+    @State private var editing: ScheduleOccurrence?
+    @State private var isEditing = false
 
     // FR-17（Gemini連携）は環境制約により保留中のため、再開するまで週次レポートUIを非表示にする
     // （2026-07-29：旧ReviewView.swiftから引き継いだフラグ。変更なし）
@@ -21,10 +26,6 @@ struct GardenView: View {
     @MainActor
     init(viewModel: GardenViewModel? = nil) {
         _viewModel = StateObject(wrappedValue: viewModel ?? GardenViewModel())
-    }
-
-    private var periodLabel: String {
-        viewModel.periodType == .week ? "週" : "月"
     }
 
     private var previousPeriodLabel: String {
@@ -45,8 +46,10 @@ struct GardenView: View {
         .background(Color.appPaper.ignoresSafeArea())
         .navigationTitle("振り返り")
         .navigationBarTitleDisplayMode(.inline)
-        .navigationDestination(for: ScheduleOccurrence.self) { occurrence in
-            ScheduleEditDestination(occurrence: occurrence, allowsAppliedPersonalization: true)
+        .navigationDestination(isPresented: $isEditing) {
+            if let editing {
+                ScheduleEditDestination(occurrence: editing, allowsAppliedPersonalization: true).id(editing.id)
+            }
         }
         .task {
             if isAICommentEnabled {
@@ -61,13 +64,10 @@ struct GardenView: View {
                 errorBannerSection
             }
             periodSection
-            streakSection
-            rateSection
-            missedCountSection
-            revocationSection
-            worstRankingSection
-            averageDelaySection
-            excuseTendencySection
+            summarySection
+            missedSection
+            categorySection
+            detailsSection
             if isAICommentEnabled {
                 aiCommentSectionWrapped
             }
@@ -82,19 +82,10 @@ struct GardenView: View {
 
     private var errorBannerSection: some View {
         Section {
-            VStack(spacing: 6) {
-                Text("読み込みに失敗しました")
-                    .font(.appFont(.footnote, weight: .regular))
-                    .foregroundStyle(Color.appDuskText)
-                Button("再読み込み") {
-                    viewModel.reload()
-                }
-                .font(.appFont(.footnote, weight: .bold))
-                .foregroundStyle(Color.appLeafText)
-            }
-            .frame(maxWidth: .infinity)
+            OperationResultBanner(message: "読み込みに失敗しました", isError: true, retry: { viewModel.reload() }, retryTitle: "再読み込み")
         }
-        .listRowBackground(Color.appDusk.opacity(0.20))
+        .listRowInsets(EdgeInsets())
+        .listRowBackground(Color.clear)
     }
 
     // MARK: - 期間切替
@@ -102,8 +93,9 @@ struct GardenView: View {
     private var periodSection: some View {
         Section {
             InkTabSwitcher(
-                options: ReviewPeriodType.allCases.map { ($0, $0.rawValue) },
-                selection: $viewModel.periodType
+                options: [(.week, "今週"), (.month, "今月")],
+                selection: $viewModel.periodType,
+                distributeEvenly: true
             )
             .padding(.vertical, 4)
             Text(viewModel.periodText)
@@ -113,84 +105,71 @@ struct GardenView: View {
         .listRowBackground(Color.appCard)
     }
 
-    // MARK: - FR-14 連続達成
+    // MARK: - できた割合と3つの数字（FR-10・FR-14・FR-24。詳細設計16-8）
 
-    private var streakSection: some View {
+    private var summarySection: some View {
         Section {
-            if viewModel.loadError {
-                Text("連続達成 -")
-                    .font(.appFont(.subheadline, weight: .regular))
-                    .foregroundStyle(Color.appInkMuted)
-            } else {
-                streakText
-                    .accessibilityElement(children: .ignore)
-                    .accessibilityLabel("連続達成\(viewModel.currentStreak)日、自己ベスト\(viewModel.bestStreak)日")
-            }
-        } header: {
-            Text("連続達成")
-        }
-        .listRowBackground(Color.appCard)
-    }
-
-    private var streakText: Text {
-        Text("連続達成 ")
-            .font(.appFont(.subheadline, weight: .regular))
-            .foregroundColor(Color.appInkMuted)
-        + Text("\(viewModel.currentStreak)日")
-            .font(.appFont(.subheadline, weight: .bold).monospacedDigit())
-            .foregroundColor(Color.appLeafText)
-        + Text("（自己ベスト\(viewModel.bestStreak)日）")
-            .font(.appFont(.footnote, weight: .regular))
-            .foregroundColor(Color.appInkMuted)
-    }
-
-    // MARK: - FR-10 実施率
-
-    private var rateSection: some View {
-        Section {
-            Picker("実施率の定義", selection: $viewModel.rateDefinition) {
-                ForEach(RateDefinition.allCases, id: \.self) { definition in
-                    Text(definition.label).tag(definition)
+            VStack(alignment: .leading, spacing: 16) {
+                let layout = dynamicTypeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 12)) : AnyLayout(HStackLayout(spacing: 20))
+                layout {
+                    // .idにより週・月と数え方の切替のたびに、円相が一筆で描き直される
+                    EnsoRateView(rate: viewModel.overallRate, diameter: 120)
+                        .id("\(viewModel.periodType)_\(viewModel.rateDefinition)_\(viewModel.overallRate ?? -1)")
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(rateTitle).font(.appFont(.headline, weight: .bold)).foregroundStyle(Color.appInk)
+                        Text(rateNote).font(.appFont(.subheadline, weight: .regular)).foregroundStyle(Color.appInkMuted)
+                        if (viewModel.overallRate ?? 100) < 50 { LowRateTag() }
+                    }
+                    .fixedSize(horizontal: false, vertical: true)
                 }
-            }
-            .pickerStyle(.segmented)
-
-            ensoSection
-
-            if !viewModel.categoryRates.isEmpty {
-                rateRows
-            }
-        } header: {
-            Text("実施率")
-        }
-        .listRowBackground(Color.appCard)
-    }
-
-    private var ensoSection: some View {
-        HStack(spacing: 22) {
-            // .idにより週次⇄月次・完了率⇄オンタイム率の切替のたび、実施率の値そのものが変わる
-            // たびに円相が一筆で描き直される
-            EnsoRateView(rate: viewModel.overallRate)
-                .id("\(viewModel.periodType)_\(viewModel.rateDefinition)_\(viewModel.overallRate ?? -1)")
                 .accessibilityElement(children: .ignore)
-                .accessibilityLabel(viewModel.overallRate.map { "全体実施率\($0)パーセント" } ?? "全体実施率 データなし")
+                .accessibilityLabel("\(rateTitle)、\(viewModel.overallRate.map { "\($0)パーセント" } ?? "データなし")、\(rateNote)")
 
-            VStack(alignment: .leading, spacing: 6) {
-                HStack(spacing: 6) {
-                    Text("全体実施率")
-                        .font(.appFont(.headline))
-                        .foregroundStyle(Color.appInk)
-                    if (viewModel.overallRate ?? 100) < 50 { LowRateTag() }
+                Divider().overlay(Color.appInkFaint)
+
+                let stats = dynamicTypeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8)) : AnyLayout(HStackLayout(alignment: .top, spacing: 8))
+                stats {
+                    stat("続けて守れた", viewModel.loadError ? "-" : "\(viewModel.currentStreak)日")
+                    stat("できなかった", viewModel.missedCount.map { "\($0)回" } ?? "-")
+                    stat("平均の遅れ", viewModel.averageDelayMinutes.map { "\(Int($0.rounded()))分" } ?? "-")
                 }
-                Text("この\(periodLabel)、決めたことを守れた割合（\(viewModel.rateDefinition.label)）")
-                    .font(.appFont(.caption, weight: .regular))
-                    .foregroundStyle(Color.appInkMuted)
-                    .lineSpacing(3)
             }
-            Spacer(minLength: 0)
+            .padding(.vertical, 8)
         }
-        .padding(.vertical, 4)
+        .listRowBackground(Color.appCard)
     }
+
+    private var rateTitle: String { viewModel.rateDefinition == .completion ? "できた割合" : "時間どおりの割合" }
+
+    private var rateNote: String {
+        guard viewModel.countedOccurrences > 0 else { return "この期間に終わった約束の時間はありません" }
+        guard viewModel.rateDefinition == .completion, let missed = viewModel.missedCount else { return "遅れなしで終えた回を数えています" }
+        return "\(viewModel.countedOccurrences)回のうち\(viewModel.countedOccurrences - missed)回"
+    }
+
+    private func stat(_ title: String, _ value: String) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(value).font(.appFont(.title2, weight: .bold).monospacedDigit()).foregroundStyle(Color.appInk)
+            Text(title).font(.appFont(.footnote, weight: .regular)).foregroundStyle(Color.appInkMuted)
+        }
+        .lineLimit(1).minimumScaleFactor(0.8)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("\(title)、\(value)")
+    }
+
+    // MARK: - カテゴリごと（FR-10）
+
+    @ViewBuilder
+    private var categorySection: some View {
+        if !viewModel.categoryRates.isEmpty {
+            Section(titled: "カテゴリごと") { rateRows }
+                .listRowBackground(Color.appCard)
+        }
+    }
+
+    /// 赤系は、割合が低いときだけに使う
+    private static let rateColors: [Color] = [.appDay, .appTeal, .appMustard, .appNight, .appLeaf]
 
     private var rateRows: some View {
         VStack(alignment: .leading, spacing: 14) {
@@ -201,7 +180,7 @@ struct GardenView: View {
                     isLow: (item.rate ?? 100) < 50,
                     strokeColor: (item.rate ?? 100) < 50
                         ? .appDuskText
-                        : DesignTokens.playfulPalette[index % DesignTokens.playfulPalette.count],
+                        : Self.rateColors[index % Self.rateColors.count],
                     delay: 0.25 + Double(index) * 0.12
                 )
             }
@@ -211,62 +190,103 @@ struct GardenView: View {
         .padding(.vertical, 4)
     }
 
-    // MARK: - FR-24① 未実施回数
-
-    private var missedCountSection: some View {
-        Section {
-            Text(viewModel.missedCount.map { "\(viewModel.countedOccurrences)回中\($0)回" } ?? "-")
-                .font(.appFont(.title2, weight: .bold).monospacedDigit())
-                .foregroundStyle(Color.appInk)
-            ForEach(viewModel.missedSchedules) { entry in
-                if let next = entry.next {
-                    NavigationLink(value: next) {
-                        missedRow(entry) {
-                            Text("次の回を直す").font(.appFont(.footnote, weight: .bold)).foregroundStyle(Color.appLeafText)
-                        }
-                    }
-                } else {
-                    missedRow(entry) { EmptyView() }
-                }
-            }
-        } header: {
-            Text("未実施")
-        }
-        .listRowBackground(Color.appCard)
-    }
-
-    private func missedRow<Trailing: View>(_ entry: MissedEntry, @ViewBuilder trailing: () -> Trailing) -> some View {
-        HStack(spacing: 8) {
-            Text(entry.label).font(.appFont(.subheadline, weight: .regular)).foregroundStyle(Color.appInk)
-            Text("\(entry.count)回").font(.appFont(.subheadline, weight: .bold).monospacedDigit()).foregroundStyle(Color.appDuskText)
-            Spacer(minLength: 0)
-            trailing()
-        }
-    }
-
-    // MARK: - ロックを外した日（FR-22。詳細設計14-5）
+    // MARK: - 直したほうがいい予定（FR-24①）
 
     @ViewBuilder
-    private var revocationSection: some View {
-        let keys = Set(viewModel.periodDates.map(\.dateKey))
-        let days = screenTimeService.revocationLog.days.filter(keys.contains).sorted()
-        if !days.isEmpty {
-            Section {
-                Text("\(days.count)日").font(.appFont(.title2, weight: .bold).monospacedDigit()).foregroundStyle(Color.appDuskText)
-                Text(days.compactMap { Date.mockDateFormatter.date(from: $0) }
-                    .map { $0.formatted(.dateTime.month().day().weekday(.abbreviated).locale(Locale(identifier: "ja_JP"))) }.joined(separator: "、"))
-                    .font(.appFont(.footnote, weight: .regular)).foregroundStyle(Color.appInkMuted)
-            } header: {
-                Text("ロックを外した日")
+    private var missedSection: some View {
+        if !viewModel.missedSchedules.isEmpty {
+            Section(titled: "直したほうがいい予定") {
+                ForEach(viewModel.missedSchedules) { entry in
+                    HStack(spacing: 8) {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(entry.label).font(.appFont(.body, weight: .regular)).foregroundStyle(Color.appInk)
+                            Text("\(entry.count)回できなかった").font(.appFont(.footnote, weight: .bold).monospacedDigit())
+                                .foregroundStyle(Color.appDuskText)
+                        }
+                        Spacer(minLength: 0)
+                        // NavigationLinkは一覧の中で矢印が自動で付くため使わない（詳細設計16-2）
+                        if let next = entry.next {
+                            Button("次の回を直す") { editing = next; isEditing = true }
+                            .buttonStyle(TextButtonStyle())
+                            .accessibilityLabel("\(entry.label)の次の回を直す")
+                        }
+                    }
+                }
             }
             .listRowBackground(Color.appCard)
         }
     }
 
-    // MARK: - FR-24② ワーストランキング
+    // MARK: - ロックを外した日（FR-22。詳細設計14-5）
 
-    private var worstRankingSection: some View {
+    private var revocationDays: [String] {
+        let keys = Set(viewModel.periodDates.map(\.dateKey))
+        return screenTimeService.revocationLog.days.filter(keys.contains).sorted()
+    }
+
+    private func revocationText(_ days: [String]) -> String {
+        days.compactMap { Date.mockDateFormatter.date(from: $0) }
+            .map { $0.formatted(.dateTime.month().day().weekday(.abbreviated).locale(Locale(identifier: "ja_JP"))) }.joined(separator: "、")
+    }
+
+    // MARK: - くわしく見る（FR-24②〜④）
+
+    private var detailsSection: some View {
         Section {
+            Button { withAnimation { showsDetails.toggle() } } label: {
+                HStack {
+                    Text(showsDetails ? "とじる" : "くわしく見る").font(.appFont(.body, weight: .bold)).foregroundStyle(Color.appLeafText)
+                    Spacer(minLength: 8)
+                    if !showsDetails {
+                        Text("数え方・遅れの順位・理由").font(.appFont(.footnote, weight: .regular)).foregroundStyle(Color.appInkMuted)
+                    }
+                }
+                .frame(minHeight: 44)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.borderless)
+            .accessibilityValue(showsDetails ? "開いています" : "閉じています")
+            if showsDetails {
+                detail("割合の数え方") {
+                    Picker("割合の数え方", selection: $viewModel.rateDefinition) {
+                        ForEach(RateDefinition.allCases, id: \.self) { definition in
+                            Text(definition.label).tag(definition)
+                        }
+                    }
+                    .pickerStyle(.segmented)
+                }
+                detail("続けて守れた日数の最高") {
+                    Text(viewModel.loadError ? "-" : "\(viewModel.bestStreak)日").font(.appFont(.body, weight: .bold).monospacedDigit()).foregroundStyle(Color.appInk)
+                }
+                if let average = viewModel.averageDelayMinutes, let trend = averageDelayTrendText(current: average) {
+                    detail("平均の遅れ") {
+                        Text(trend).font(.appFont(.subheadline, weight: .regular)).foregroundStyle(averageDelayTrendColor(current: average))
+                    }
+                }
+                detail("遅れが多い順（平均）") { worstRanking }
+                detail("できなかった理由") { excuseTendency }
+                let days = revocationDays
+                if !days.isEmpty {
+                    detail("ロックを外した日") {
+                        Text("\(days.count)日").font(.appFont(.body, weight: .bold).monospacedDigit()).foregroundStyle(Color.appDuskText)
+                        Text(revocationText(days)).font(.appFont(.footnote, weight: .regular)).foregroundStyle(Color.appInkMuted)
+                    }
+                }
+            }
+        }
+        .listRowBackground(Color.appCard)
+    }
+
+    private func detail<Content: View>(_ title: String, @ViewBuilder content: () -> Content) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text(title).font(.appFont(.footnote, weight: .bold)).foregroundStyle(Color.appInkMuted)
+            content()
+        }
+        .padding(.vertical, 4)
+    }
+
+    @ViewBuilder
+    private var worstRanking: some View {
             if viewModel.worstCategories.isEmpty && viewModel.worstSchedules.isEmpty {
                 Text("この期間の完了記録はまだありません")
                     .font(.appFont(.subheadline, weight: .regular))
@@ -276,12 +296,7 @@ struct GardenView: View {
                     rankingColumn(title: "カテゴリ", entries: viewModel.worstCategories)
                     rankingColumn(title: "予定", entries: viewModel.worstSchedules)
                 }
-                .padding(.vertical, 4)
             }
-        } header: {
-            Text("ワースト（平均遅れ時間が多い順）")
-        }
-        .listRowBackground(Color.appCard)
     }
 
     private func rankingColumn(title: String, entries: [RankingEntry]) -> some View {
@@ -314,41 +329,15 @@ struct GardenView: View {
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
-    // MARK: - FR-24③ 平均遅れ時間
-
-    private var averageDelaySection: some View {
-        Section {
-            if let average = viewModel.averageDelayMinutes {
-                HStack(alignment: .firstTextBaseline, spacing: 6) {
-                    Text("\(Int(average.rounded()))分")
-                        .font(.appFont(.title2, weight: .bold).monospacedDigit())
-                        .foregroundStyle(Color.appInk)
-                    if let trendText = averageDelayTrendText(current: average) {
-                        Text(trendText)
-                            .font(.appFont(.footnote, weight: .regular))
-                            .foregroundStyle(averageDelayTrendColor(current: average))
-                    }
-                }
-            } else {
-                Text("-")
-                    .font(.appFont(.subheadline, weight: .regular))
-                    .foregroundStyle(Color.appInkMuted)
-            }
-        } header: {
-            Text("平均遅れ時間")
-        }
-        .listRowBackground(Color.appCard)
-    }
-
     private func averageDelayTrendText(current: Double) -> String? {
         guard let previous = viewModel.previousAverageDelayMinutes else { return nil }
         let diff = Int((current - previous).rounded())
         if diff == 0 {
-            return "\(previousPeriodLabel)比 変化なし"
+            return "\(previousPeriodLabel)と同じです"
         } else if diff < 0 {
-            return "\(previousPeriodLabel)比 \(diff)分／改善"
+            return "\(previousPeriodLabel)より\(-diff)分へりました"
         } else {
-            return "\(previousPeriodLabel)比 +\(diff)分／悪化"
+            return "\(previousPeriodLabel)より\(diff)分ふえました"
         }
     }
 
@@ -359,12 +348,10 @@ struct GardenView: View {
         return Color.appInkMuted
     }
 
-    // MARK: - FR-24④ 言い訳の傾向
-
-    private var excuseTendencySection: some View {
-        Section {
+    @ViewBuilder
+    private var excuseTendency: some View {
             if let reason = viewModel.topExcuseReason {
-                Text("今\(periodLabel)最多：「\(reason.label)」（\(viewModel.topExcuseReasonCount)回）")
+                Text("いちばん多いのは「\(reason.label)」（\(viewModel.topExcuseReasonCount)回）")
                     .font(.appFont(.subheadline, weight: .regular))
                     .foregroundStyle(Color.appInk)
             } else {
@@ -372,10 +359,6 @@ struct GardenView: View {
                     .font(.appFont(.footnote, weight: .regular))
                     .foregroundStyle(Color.appInkMuted)
             }
-        } header: {
-            Text("できなかった理由")
-        }
-        .listRowBackground(Color.appCard)
     }
 
     // MARK: - AIコメント（朱書き。FR-16。2026-07-29追加、旧SCR-06から統合。2026-08-12：マスコット
@@ -514,7 +497,7 @@ struct GardenView: View {
 /// 50%未満の実施率に付ける印。色だけに頼らない
 private struct LowRateTag: View {
     var body: some View {
-        Text("要注意").font(.appFont(.caption2, weight: .bold)).foregroundStyle(Color.appDuskText)
+        Text("要注意").font(.appFont(.caption, weight: .bold)).foregroundStyle(Color.appDuskText)
             .padding(.horizontal, 7).padding(.vertical, 1)
             .background(Capsule().fill(Color.appDuskText.opacity(0.12)))
     }

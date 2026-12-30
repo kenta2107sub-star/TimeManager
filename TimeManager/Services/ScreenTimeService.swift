@@ -546,8 +546,8 @@ struct DelayBreakdownItem: Identifiable {
 
     var label: String {
         switch kind {
-        case .delay: return delayMinutes == 0 ? "遅れなし" : "遅れ \(delayMinutes)分"
-        case .missed: return "未実施 \(delayMinutes)分"
+        case .delay: return delayMinutes == 0 ? "遅れなし" : "\(delayMinutes)分の遅れ"
+        case .missed: return "できなかった \(delayMinutes)分"
         case .revocation: return "\(delayMinutes)分"
         }
     }
