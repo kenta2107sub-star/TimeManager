@@ -6,13 +6,16 @@
 <title>約束の改善プレビュー</title>
 <meta name="claude:search" content="TimeManagerの約束の時間、アプリロック連動、ホーム、予定の設定、設定画面の改善案を、iPhone風の画面で押して試せる操作プレビュー。場面を切り替え、いまと改善後を見比べる。緑の紙の色を使ったモックアップ。">
 <link rel="icon" href="data:,">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+JP:wght@400;500;600;700&family=Zen+Kaku+Gothic+New:wght@400;500;700&display=swap">
 <style>
-:root{color-scheme:light;--paper:#edf3ea;--card:#fff;--ink:#1f2a22;--muted:#55655a;--line:#cbd9c9;--leaf:#206045;--soft:#cfe6d6;--fill:#2e7d52;--deep:#1b5137;--dusk:#a6402f;--warn:#f6e4e0;--track:#dfe8dc;--edge:#84978a;--seal:#b23a28;--sky1:#acd8ef;--sky2:#e5f2ed;--hill1:#79a967;--hill2:#548552;--desk:#dce8db;--violet:#6c496f}
+b,strong,h1,h2,h3{font-weight:600}
+:root{--f:"IBM Plex Sans JP",-apple-system,"Hiragino Sans",sans-serif;color-scheme:light;--paper:#edf3ea;--card:#fff;--ink:#1f2a22;--muted:#55655a;--line:#cbd9c9;--leaf:#206045;--soft:#cfe6d6;--fill:#2e7d52;--deep:#1b5137;--dusk:#a6402f;--warn:#f6e4e0;--track:#dfe8dc;--edge:#84978a;--seal:#b23a28;--sky1:#acd8ef;--sky2:#e5f2ed;--hill1:#79a967;--hill2:#548552;--desk:#dce8db;--violet:#6c496f}
 @media(prefers-color-scheme:dark){:root:not([data-theme=light]){color-scheme:dark;--paper:#121a15;--card:#1e2a22;--ink:#e6efe5;--muted:#a3b5a6;--line:#33453a;--leaf:#6fcb95;--soft:#23402f;--dusk:#ee8a70;--warn:#43251f;--track:#2b3a30;--edge:#768e7b;--seal:#e06046;--sky1:#263e51;--sky2:#344b44;--hill1:#40684b;--hill2:#31533c;--desk:#0b110d;--violet:#d3a7d8}}
 :root[data-theme=dark]{color-scheme:dark;--paper:#121a15;--card:#1e2a22;--ink:#e6efe5;--muted:#a3b5a6;--line:#33453a;--leaf:#6fcb95;--soft:#23402f;--dusk:#ee8a70;--warn:#43251f;--track:#2b3a30;--edge:#768e7b;--seal:#e06046;--sky1:#263e51;--sky2:#344b44;--hill1:#40684b;--hill2:#31533c;--desk:#0b110d;--violet:#d3a7d8}
 *{box-sizing:border-box;min-width:0}
 [hidden]{display:none!important}
-body{margin:0;background:var(--desk);color:var(--ink);font:16px/1.5 -apple-system,BlinkMacSystemFont,"Hiragino Sans","Yu Gothic",sans-serif;overflow-x:clip}
+body{margin:0;background:var(--desk);color:var(--ink);font:16px/1.5 var(--f);font-feature-settings:"palt" 0;overflow-x:clip}
 h1,h2,h3,p,ul{margin:0;padding:0}ul{list-style:none}
 button{min-height:44px;border:0;background:none;color:inherit;font:inherit;cursor:pointer;padding:0 10px}
 button:focus-visible{outline:3px solid #3e8fc4;outline-offset:2px}
@@ -21,29 +24,29 @@ button:disabled{opacity:.45;cursor:default}
 .side{position:sticky;top:28px}
 .side h1{font-size:1.75rem;line-height:1.2;margin-bottom:14px}
 .scenes{display:grid;grid-template-columns:1fr 1fr;gap:6px}
-.scenes button{border-radius:10px;background:var(--card);font-size:.875rem;font-weight:700;padding:6px 10px;text-align:left;line-height:1.3}
+.scenes button{border-radius:10px;background:var(--card);font-size:.875rem;font-weight:600;padding:6px 10px;text-align:left;line-height:1.3}
 .scenes [aria-pressed=true]{background:var(--deep);color:#fff}
 .note{margin-top:18px}.note h2{font-size:1.125rem;line-height:1.35}
 .note li{position:relative;padding-left:1.1em;margin-top:6px;font-size:.9375rem;color:var(--muted)}
 .note li::before{content:"";position:absolute;left:.15em;top:.62em;width:6px;height:6px;border-radius:50%;background:var(--fill)}
-.note .try{margin-top:10px;font-size:.9375rem;font-weight:700;color:var(--leaf)}
+.note .try{margin-top:10px;font-size:.9375rem;font-weight:600;color:var(--leaf)}
 .ver{display:flex;gap:4px;padding:4px;border-radius:99px;background:var(--track);margin-bottom:12px}
-.ver button{flex:1;min-height:44px;border-radius:99px;font-weight:700;font-size:.9375rem}
+.ver button{flex:1;min-height:44px;border-radius:99px;font-weight:600;font-size:.9375rem}
 .ver [aria-pressed=true]{background:var(--card);color:var(--leaf);box-shadow:0 1px 4px #0002}
-.tool{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:10px;font-size:.875rem;font-weight:700}
+.tool{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:10px;font-size:.875rem;font-weight:600}
 .band.over{background:none!important;border:2px solid var(--c);color:var(--ink)}.band.over .act{background:#2e7d52}.pin{position:absolute;left:0;right:0;z-index:2;display:flex;align-items:center;pointer-events:none}.pin::before{content:"";width:9px;height:9px;margin-left:44px;border-radius:50%;background:var(--seal)}.pin::after{content:"";flex:1;height:2px;background:var(--seal)}
 .device{position:relative;display:flex;flex-direction:column;height:760px;border-radius:38px;overflow:hidden;background:var(--paper);box-shadow:0 0 0 8px #18211b,0 18px 46px #173e2644}
-.bar{display:flex;justify-content:space-between;padding:10px 26px 4px;font-size:.8125rem;font-weight:700;font-variant-numeric:tabular-nums}
+.bar{display:flex;justify-content:space-between;padding:10px 26px 4px;font-size:.8125rem;font-weight:600;font-variant-numeric:tabular-nums}
 .screen{flex:1;overflow-y:auto;overscroll-behavior:contain;padding:0 16px 24px}
 .nav{position:sticky;top:0;z-index:3;display:grid;grid-template-columns:1fr auto 1fr;align-items:center;margin:0 -16px;padding:2px 8px;background:var(--paper)}
 .nav h2{font-size:1rem}.nav>:last-child{justify-self:end}.nav>:first-child{justify-self:start}
 .tabs{display:grid;grid-template-columns:repeat(5,1fr);border-top:1px solid var(--line);background:var(--card);padding:4px 4px 10px}.tabs button{padding:0;font-size:.75rem;font-weight:600;color:var(--muted);line-height:1.3}.tabs svg{display:block;margin:2px auto;width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linejoin:round;stroke-linecap:round}.tabs [aria-current]{color:var(--leaf)}
 .foot{padding:8px 16px 14px;background:var(--paper)}
-.main{width:100%;min-height:50px;border-radius:99px;color:#fff;font-weight:700;background:linear-gradient(135deg,#2e7d52,#1b5137)}
-.act{border-radius:99px;color:#fff;background:#2e7d52;font-weight:700;font-size:.875rem;padding:0 16px;white-space:nowrap}
-.link{color:var(--leaf);font-weight:700;font-size:.875rem;padding:0 4px}.red{color:var(--dusk)}.quiet{color:var(--muted);font-size:.875rem}
+.main{width:100%;min-height:50px;border-radius:12px;color:#fff;font-weight:600;background:#256b46}
+.act{border-radius:99px;color:#fff;background:#2e7d52;font-weight:600;font-size:.875rem;padding:0 16px;white-space:nowrap}
+.link{color:var(--leaf);font-weight:600;font-size:.875rem;padding:0 4px}.red{color:var(--dusk)}.quiet{color:var(--muted);font-size:.875rem}
 .card{background:var(--card);border-radius:16px;padding:12px 14px;margin-top:12px;box-shadow:0 2px 8px #1f2a221a}
-.card h3{font-size:.875rem;color:var(--muted);font-weight:700}
+.card h3{font-size:.875rem;color:var(--muted);font-weight:600}
 .row{display:flex;align-items:center;justify-content:space-between;gap:10px}
 .line{display:flex;align-items:center;justify-content:space-between;gap:10px;min-height:48px;border-top:1px solid var(--line);width:100%;padding:6px 0;text-align:left}
 .card>h3+.line,.card>.line:first-child{border-top:0}
@@ -58,102 +61,102 @@ button:disabled{opacity:.45;cursor:default}
 .chips [aria-pressed=true]{background:#2e7d52;border-color:#2e7d52;color:#fff}
 .chips.days{flex-wrap:nowrap;gap:0;justify-content:space-between}.chips.days button{padding:0;width:42px;min-width:0;border-radius:50%}
 .seg{display:flex;padding:3px;border-radius:11px;background:var(--track)}
-.seg button{flex:1 0 auto;min-height:44px;border-radius:9px;font-size:.8125rem;font-weight:700;padding:0 10px;white-space:nowrap}
+.seg button{flex:1 0 auto;min-height:44px;border-radius:9px;font-size:.8125rem;font-weight:600;padding:0 10px;white-space:nowrap}
 .seg [aria-pressed=true]{background:var(--card);color:var(--leaf)}
 .sky{position:relative;height:104px;margin:0 -16px;overflow:hidden;background:linear-gradient(var(--sky1),var(--sky2))}
 .sky::before,.sky::after{content:"";position:absolute;border-radius:50%}
 .sky::before{width:340px;height:110px;left:-60px;bottom:-76px;background:var(--hill1)}.sky::after{width:320px;height:120px;right:-70px;bottom:-90px;background:var(--hill2)}
-.hero{position:relative;margin:0 -16px}.hero svg{display:block;width:100%;height:auto;touch-action:manipulation}.hero .d{position:absolute;left:50%;top:7px;transform:translateX(-50%);padding:3px 14px;border-radius:99px;background:#ffffffe6;color:#1f2a22;font-size:.875rem;font-weight:700;white-space:nowrap}.hero .d.sat{color:#17608e}.hero .d.sun{color:#a6402f}.hero button{position:absolute;top:0;width:44px;padding:0;color:#fff;font-size:1.5rem;text-shadow:0 1px 3px #0009}
+.hero{position:relative;margin:0 -16px}.hero svg{display:block;width:100%;height:auto;touch-action:manipulation}.hero .d{position:absolute;left:50%;top:7px;transform:translateX(-50%);padding:3px 14px;border-radius:99px;background:#ffffffe6;color:#1f2a22;font-size:.875rem;font-weight:600;white-space:nowrap}.hero .d.sat{color:#17608e}.hero .d.sun{color:#a6402f}.hero button{position:absolute;top:0;width:44px;padding:0;color:#fff;font-size:1.5rem;text-shadow:0 1px 3px #0009}
 /* 予定の設定：絵を見て押す。文字は名前と時刻だけ */
-.k{background:var(--card);border-radius:20px;padding:10px 12px;margin-top:8px;box-shadow:0 2px 8px #1f2a221a}
+.k{background:var(--card);border-radius:14px;padding:10px 12px;margin-top:8px;box-shadow:0 2px 8px #1f2a221a}
 .cats{display:flex;gap:6px;overflow-x:auto;margin:-4px -12px 0;padding:4px 12px 2px;scrollbar-width:none}
-.cats button{flex:1 0 60px;padding:0;border-radius:16px;font-size:.8125rem;font-weight:700;line-height:1.2;color:var(--muted)}
-.cats i{display:grid;place-items:center;width:46px;height:46px;margin:4px auto 9px;border-radius:15px;background:var(--c);color:#fff;opacity:.5;transition:transform .15s}
-.cats [aria-pressed=true]{color:var(--ink)}.cats [aria-pressed=true] i{opacity:1;box-shadow:0 0 0 2.5px var(--card),0 0 0 5px var(--c)}.cats.none i{opacity:1}
-.name{display:flex;align-items:center;gap:8px;width:100%;margin-top:6px;padding:0 14px;border-radius:14px;background:var(--paper);font-size:1.125rem;font-weight:700;text-align:left}.name svg{margin-left:auto;color:var(--muted)}
+.cats button{flex:1 0 60px;padding:0;border-radius:16px;font-size:.8125rem;font-weight:600;line-height:1.2;color:var(--muted)}
+.cats i{display:grid;place-items:center;width:46px;height:46px;margin:4px auto 9px;border-radius:12px;background:color-mix(in srgb,var(--c) 13%,var(--card));color:color-mix(in srgb,var(--c) 82%,var(--ink))}
+.cats [aria-pressed=true]{color:var(--ink)}.cats [aria-pressed=true] i{background:var(--c);color:#fff}
+.name{display:flex;align-items:center;gap:8px;width:100%;margin-top:6px;padding:0 14px;border-radius:14px;background:var(--paper);font-size:1.125rem;font-weight:600;text-align:left}.name svg{margin-left:auto;color:var(--muted)}
 .when{display:flex;align-items:center;justify-content:center;gap:4px}
-.when .pm{flex:none;width:52px;height:52px;border-radius:50%;padding:0;background:var(--soft);color:var(--leaf);display:grid;place-items:center}
-.when .big1{flex:1;padding:0;font-size:2.625rem;font-weight:800;line-height:1.1;font-variant-numeric:tabular-nums;letter-spacing:-.02em}
-.when .big1 small{display:block;font-size:1rem;font-weight:700;color:var(--muted);letter-spacing:0;line-height:1.3}
+.when .pm{flex:none;width:46px;height:46px;border-radius:50%;padding:0;background:var(--soft);color:var(--leaf);display:grid;place-items:center}
+.when .big1{flex:1;padding:0;font-size:2.25rem;font-weight:500;line-height:1.15;font-variant-numeric:tabular-nums}
+.when .big1 small{display:block;font-size:1rem;font-weight:600;color:var(--muted);letter-spacing:0;line-height:1.3}
 .lens{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;margin-top:6px}
-.lens button{padding:0 6px;border-radius:14px;background:var(--paper);font-size:.9375rem;font-weight:700;white-space:nowrap}
+.lens button{padding:0 6px;border-radius:14px;background:var(--paper);font-size:.9375rem;font-weight:600;white-space:nowrap}
 .lens i{display:block;height:8px;margin:5px auto 2px;border-radius:9px;background:var(--edge)}
 .lens [aria-pressed=true]{background:#2e7d52;color:#fff}.lens [aria-pressed=true] i{background:#fff}
 .week{display:grid;grid-template-columns:repeat(7,1fr);gap:4px}
-.week button{padding:0;height:44px;border-radius:50%;background:var(--paper);font-size:1.0625rem;font-weight:700;color:var(--muted)}
+.week button{padding:0;height:44px;border-radius:10px;background:var(--paper);font-size:1.0625rem;font-weight:600;color:var(--muted)}
 .week [aria-pressed=true]{background:#2e7d52;color:#fff}
-.cap{margin-top:2px;line-height:1.35;text-align:center;font-weight:700;font-size:.9375rem;color:var(--leaf)}
-.prom{display:flex;align-items:center;gap:10px;width:100%;padding:0;font-size:1.125rem;font-weight:800;text-align:left}
-.prom .st{display:grid;place-items:center;width:44px;height:44px;border-radius:14px;background:var(--track);color:var(--edge)}.prom[aria-checked=true] .st{background:#ffd54a;color:#7a5200}
+.cap{margin-top:2px;line-height:1.35;text-align:center;font-weight:600;font-size:.9375rem;color:var(--leaf)}
+.prom{display:flex;align-items:center;gap:10px;width:100%;padding:0;font-size:1.0625rem;font-weight:600;text-align:left}
+.prom .st{display:grid;place-items:center;width:34px;height:34px;border-radius:10px;background:var(--track);color:var(--edge)}.prom[aria-checked=true] .st{background:var(--soft);color:var(--leaf)}
 .prom .kn{margin-left:auto;position:relative;width:56px;height:34px;border-radius:99px;background:var(--edge)}.prom .kn::after{content:"";position:absolute;top:3px;left:3px;width:28px;height:28px;border-radius:50%;background:#fff;transition:left .15s}.prom[aria-checked=true] .kn{background:#2e7d52}.prom[aria-checked=true] .kn::after{left:25px}
 .help{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-top:6px}
-.help>div{border-radius:18px;background:var(--paper);text-align:center;overflow:hidden}
-.help .tg{position:relative;width:100%;padding:7px 0 0;color:var(--muted);font-size:.9375rem;font-weight:700;line-height:1.3}.help .tg svg{display:block;margin:0 auto 1px}
+.help>div{border-radius:12px;background:var(--paper);text-align:center;overflow:hidden}
+.help .tg{position:relative;width:100%;padding:7px 0 0;color:var(--muted);font-size:.9375rem;font-weight:600;line-height:1.3}.help .tg svg{display:block;margin:0 auto 1px}
 .help .on{background:var(--soft)}.help .on .tg{color:var(--leaf)}
 .help .ck{position:absolute;top:6px;right:8px;width:22px;height:22px;border-radius:50%;border:2px solid var(--edge)}.help .on .ck{border:0;background:#2e7d52;color:#fff;display:grid;place-items:center}
-.help .dt{width:100%;padding:0 4px;font-size:.8125rem;font-weight:700;color:var(--leaf);line-height:1.25}.help .dt:disabled{color:var(--muted);opacity:1}
+.help .dt{width:100%;padding:0 4px;font-size:.8125rem;font-weight:600;color:var(--leaf);line-height:1.25}.help .dt:disabled{color:var(--muted);opacity:1}
 .flowbar{position:relative;display:flex;align-items:flex-start;justify-content:space-between;gap:2px;padding-bottom:23px}
 .flowbar::before{content:"";position:absolute;left:18px;right:18px;top:15px;height:4px;border-radius:9px;background:var(--line)}
-.flowbar span{position:relative;display:grid;justify-items:center;gap:1px;font-size:.8125rem;font-weight:700;font-variant-numeric:tabular-nums}
+.flowbar span{position:relative;display:grid;justify-items:center;gap:1px;font-size:.8125rem;font-weight:600;font-variant-numeric:tabular-nums}
 .flowbar b{display:grid;place-items:center;width:34px;height:34px;border-radius:50%;background:var(--track);color:var(--leaf)}
 .flowbar .go b{background:#2e7d52;color:#fff}.flowbar .nag b{width:auto;height:34px;background:none;color:var(--dusk);display:flex;gap:1px}
-.lockbar{position:absolute;bottom:0;right:0;height:20px;border-radius:9px;background:#3b4a7a;color:#fff;font-size:.8125rem;font-weight:700;display:flex;align-items:center;justify-content:space-between;padding:0 8px;line-height:1}
+.lockbar{position:absolute;bottom:0;right:0;height:20px;border-radius:9px;background:#3b4a7a;color:#fff;font-size:.8125rem;font-weight:600;display:flex;align-items:center;justify-content:space-between;padding:0 8px;line-height:1}
 .pick{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-top:12px}
 .sheet .pick button{margin:0;padding:12px 6px;min-height:92px;display:grid;justify-items:center;align-content:center;gap:4px;font-size:.9375rem;border:3px solid transparent}
 .sheet .pick [aria-pressed=true]{border-color:#2e7d52;background:var(--soft);color:var(--leaf)}
-.ask{display:flex;align-items:center;gap:10px;margin-top:16px;font-weight:700;text-align:left}.ask svg{flex:none;color:var(--leaf)}
-.sheet .chips{margin:8px 0 0;flex-wrap:nowrap}.sheet .chips button{flex:1;width:auto;margin:0;min-height:48px;border-radius:14px;padding:0 4px;font-weight:700;background:var(--card)}.sheet .chips [aria-pressed=true]{background:#2e7d52;color:#fff}
-.sheet .ok{background:linear-gradient(135deg,#2e7d52,#1b5137);color:#fff;border-radius:99px;margin-top:18px}
+.ask{display:flex;align-items:center;gap:10px;margin-top:16px;font-weight:600;text-align:left}.ask svg{flex:none;color:var(--leaf)}
+.sheet .chips{margin:8px 0 0;flex-wrap:nowrap}.sheet .chips button{flex:1;width:auto;margin:0;min-height:48px;border-radius:14px;padding:0 4px;font-weight:600;background:var(--card)}.sheet .chips [aria-pressed=true]{background:#2e7d52;color:#fff}
+.sheet .ok{background:#256b46;color:#fff;border-radius:12px;margin-top:18px}
 .strip{position:relative;height:30px;border-radius:10px;background:var(--paper);overflow:hidden}.strip i{position:absolute;top:0;bottom:0;border-radius:6px}.strip .nw{width:3px;margin-left:-1.5px;background:var(--seal);border-radius:0;z-index:2}
 .strip.lk{background:linear-gradient(90deg,#2b3568 0,#8fc7ea 28%,#bfe6f7 50%,#8fc7ea 72%,#2b3568 100%)}.strip.lk i{background:#1d2650;display:grid;place-items:center;color:#fff;border:2px solid #fff}.strip.lk .nw{width:5px;margin-left:-2.5px;border:0;background:#ff4b3a;box-shadow:0 0 0 2px #fff}
-.ax2{display:flex;justify-content:space-between;font-size:.8125rem;font-weight:700;color:var(--muted);font-variant-numeric:tabular-nums;margin-top:2px}
-.now2{display:flex;align-items:center;gap:12px;font-size:1.375rem;font-weight:800}.now2 b{display:grid;place-items:center;width:56px;height:56px;border-radius:18px;background:#2e7d52;color:#fff}.now2.off b{background:#3b4a7a}.now2.bad b{background:#b5432f}
-.tile{display:block;width:100%;text-align:left;border-radius:20px;padding:12px;margin-top:8px;background:var(--card);box-shadow:0 2px 8px #1f2a221a}
-.tile .t{display:flex;align-items:center;gap:8px;white-space:nowrap;font-size:1.1875rem;font-weight:800;font-variant-numeric:tabular-nums}.tile .t>svg{color:var(--leaf);flex:none}.tile .t .apps{margin-left:auto}
-.dd{display:flex;gap:3px;margin-top:8px}.dd span{display:grid;place-items:center;width:26px;height:26px;border-radius:50%;font-size:.8125rem;font-weight:700;color:var(--muted)}.dd .on{background:#2e7d52;color:#fff}.dd .bd{width:auto;margin-left:auto;padding:0 10px;border-radius:99px;background:#ffd54a;color:#5f4100;display:flex;gap:4px;align-items:center}
-.ring{position:relative;flex:none;width:92px;height:92px;border-radius:50%;display:grid;place-content:center;text-align:center;background:radial-gradient(var(--card) 58%,transparent 59%),conic-gradient(#2e7d52 var(--v),var(--track) 0)}.ring b{font-size:1.5rem;line-height:1}.ring span{font-size:.8125rem;font-weight:700;color:var(--muted)}
-.addb{display:flex;align-items:center;justify-content:center;gap:8px;width:100%;min-height:56px;margin-top:10px;border-radius:20px;border:2.5px dashed var(--edge);color:var(--leaf);font-weight:800;font-size:1.0625rem}
-.two{margin-top:8px;display:grid;grid-template-columns:1fr 28px 1fr;align-items:center;gap:4px}.two>div{border-radius:20px;padding:12px 8px;text-align:center;background:var(--card);box-shadow:0 2px 8px #1f2a221a}.two>svg{color:var(--leaf)}
-.two .hd{display:flex;align-items:center;justify-content:center;gap:4px;font-weight:800;font-size:1rem}.two .h{font-size:2rem;font-weight:800;font-variant-numeric:tabular-nums;line-height:1.25}.two .sm{font-size:.9375rem;font-weight:700;color:var(--muted)}
+.ax2{display:flex;justify-content:space-between;font-size:.8125rem;font-weight:600;color:var(--muted);font-variant-numeric:tabular-nums;margin-top:2px}
+.now2{display:flex;align-items:center;gap:12px;font-size:1.1875rem;font-weight:600}.now2 b{display:grid;place-items:center;width:44px;height:44px;border-radius:12px;background:#2e7d52;color:#fff}.now2.off b{background:#3b4a7a}.now2.bad b{background:#b5432f}
+.tile{display:block;width:100%;text-align:left;border-radius:14px;padding:12px;margin-top:8px;background:var(--card);box-shadow:0 2px 8px #1f2a221a}
+.tile .t{display:flex;align-items:center;gap:8px;white-space:nowrap;font-size:1.1875rem;font-weight:600;font-variant-numeric:tabular-nums}.tile .t>svg{color:var(--leaf);flex:none}.tile .t .apps{margin-left:auto}
+.dd{display:flex;gap:3px;margin-top:8px}.dd span{display:grid;place-items:center;width:26px;height:24px;border-radius:6px;font-size:.8125rem;font-weight:600;color:var(--muted)}.dd .on{background:#2e7d52;color:#fff}.dd .bd{width:auto;margin-left:auto;padding:0 10px;border-radius:99px;background:var(--soft);color:var(--leaf);display:flex;gap:4px;align-items:center}
+.ring{position:relative;flex:none;width:92px;height:92px;border-radius:50%;display:grid;place-content:center;text-align:center;background:radial-gradient(var(--card) 58%,transparent 59%),conic-gradient(#2e7d52 var(--v),var(--track) 0)}.ring b{font-size:1.5rem;line-height:1}.ring span{font-size:.8125rem;font-weight:600;color:var(--muted)}
+.addb{display:flex;align-items:center;justify-content:center;gap:8px;width:100%;min-height:52px;margin-top:10px;border-radius:14px;border:1.5px dashed var(--edge);color:var(--leaf);font-weight:600;font-size:1.0625rem}
+.two{margin-top:8px;display:grid;grid-template-columns:1fr 28px 1fr;align-items:center;gap:4px}.two>div{border-radius:14px;padding:12px 8px;text-align:center;background:var(--card);box-shadow:0 2px 8px #1f2a221a}.two>svg{color:var(--leaf)}
+.two .hd{display:flex;align-items:center;justify-content:center;gap:4px;font-weight:600;font-size:1rem}.two .h{font-size:1.75rem;font-weight:500;font-variant-numeric:tabular-nums;line-height:1.25}.two .sm{font-size:.9375rem;font-weight:600;color:var(--muted)}
 .two .td{background:var(--track);box-shadow:none}.two .ch{color:var(--dusk)}.two .new{outline:3px solid #2e7d52}
 .hi{display:flex;justify-content:center;gap:6px;margin-top:8px}.hi b{display:grid;place-items:center;width:36px;height:36px;border-radius:12px;background:var(--soft);color:var(--leaf)}.hi .no{background:none;color:var(--edge);border:2px dashed var(--edge)}.hi .df{outline:2.5px solid var(--dusk)}
 .g2{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:8px}.g3{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-top:8px}
-.bt{display:grid;justify-items:center;align-content:center;gap:4px;min-height:88px;padding:8px 4px;border-radius:20px;background:var(--card);box-shadow:0 2px 8px #1f2a221a;font-weight:700;font-size:.9375rem;line-height:1.25;position:relative}.bt svg{color:var(--leaf)}.bt.del,.bt.del svg{color:var(--dusk)}
+.bt{display:grid;justify-items:center;align-content:center;gap:4px;min-height:88px;padding:8px 4px;border-radius:14px;background:var(--card);box-shadow:0 2px 8px #1f2a221a;font-weight:600;font-size:.9375rem;line-height:1.25;position:relative}.bt svg{color:var(--leaf)}.bt.del,.bt.del svg{color:var(--dusk)}
 .bt .ck{position:absolute;top:8px;right:8px;width:24px;height:24px;border-radius:50%;background:#2e7d52;display:grid;place-items:center}.bt .ck svg{color:#fff}.bt.ng{background:var(--warn);color:var(--dusk)}.bt.ng svg{color:var(--dusk)}.bt.ng .ck{background:#b5432f}.bt.ng .ck svg{color:#fff}
-.thumbs{display:flex;gap:10px;overflow-x:auto;margin:0 -12px;padding:7px 12px 4px;scrollbar-width:none}.thumbs button{flex:none;width:124px;padding:0;border-radius:14px;font-size:.875rem;font-weight:700;line-height:1.5}.thumbs .im{margin-bottom:7px;display:grid;place-items:center;height:62px;border-radius:14px;overflow:hidden;background:linear-gradient(135deg,#2e7d52,#1b5137);color:#fff}.thumbs .im svg.sc{width:167px;height:62px}.thumbs [aria-pressed=true] .im{box-shadow:0 0 0 2.5px var(--card),0 0 0 5.5px #2e7d52}
-.lab{font-weight:800;font-size:1rem;margin:2px 0 6px;display:flex;align-items:center;gap:6px}.lab svg{color:var(--leaf)}
-.gc{display:grid;grid-template-columns:repeat(4,1fr);gap:10px 6px}.gc button{padding:0;font-size:.875rem;font-weight:700;line-height:1.3}.gc i,.face{display:grid;place-items:center;width:58px;height:58px;margin:0 auto 4px;border-radius:19px;background:var(--c);color:#fff;font-style:normal;font-size:1.5rem;font-weight:800}.gc .ad{background:none;border:2.5px dashed var(--edge);color:var(--leaf)}
+.thumbs{display:flex;gap:10px;overflow-x:auto;margin:0 -12px;padding:7px 12px 4px;scrollbar-width:none}.thumbs button{flex:none;width:124px;padding:0;border-radius:14px;font-size:.875rem;font-weight:600;line-height:1.5}.thumbs .im{margin-bottom:7px;display:grid;place-items:center;height:62px;border-radius:10px;overflow:hidden;background:var(--soft);color:var(--leaf)}.thumbs .im svg.sc{width:167px;height:62px}.thumbs [aria-pressed=true] .im{box-shadow:0 0 0 2.5px var(--card),0 0 0 5.5px #2e7d52}
+.lab{font-weight:600;font-size:1rem;margin:2px 0 6px;display:flex;align-items:center;gap:6px}.lab svg{color:var(--leaf)}
+.gc{display:grid;grid-template-columns:repeat(4,1fr);gap:10px 6px}.gc button{padding:0;font-size:.875rem;font-weight:600;line-height:1.3}.gc i,.face{display:grid;place-items:center;width:54px;height:54px;margin:0 auto 5px;border-radius:14px;background:color-mix(in srgb,var(--c) 13%,var(--card));color:color-mix(in srgb,var(--c) 82%,var(--ink));font-style:normal;font-size:1.375rem;font-weight:600}.gc .ad{background:none;border:1.5px dashed var(--edge);color:var(--leaf)}
 .sheet .ics{display:grid;grid-template-columns:repeat(6,1fr);gap:6px;margin-top:12px}.sheet .ics button{margin:0;padding:0;min-height:48px;display:grid;place-items:center;border-radius:14px}.sheet .ics [aria-pressed=true]{background:var(--c);color:#fff}
 .cols{display:grid;grid-template-columns:repeat(8,1fr);gap:4px}.cols button,.sheet .cols button{width:auto;margin:0;min-height:44px;padding:0;display:grid;place-items:center;background:none}.cols i{display:grid;place-items:center;width:32px;height:32px;border-radius:50%;background:var(--c);color:#fff}.cols [aria-pressed=true] i{box-shadow:0 0 0 2.5px var(--card),0 0 0 5px var(--c)}
-.cal{display:grid;grid-template-columns:repeat(7,1fr);row-gap:2px;text-align:center}.cal span{font-size:.8125rem;font-weight:700;color:var(--muted)}.cal button{padding:0;min-height:44px;font-weight:700;font-size:1rem}.cal .in{background:var(--soft)}.cal .a,.cal .z{background:var(--c,#2e7d52);color:#fff}.cal .a{border-radius:50% 0 0 50%}.cal .z{border-radius:0 50% 50% 0}.cal .a.z{border-radius:50%}.cal .to{color:var(--seal)}.cal .a.to,.cal .z.to{color:#fff}
-.mh{display:flex;align-items:center;justify-content:space-between;font-weight:800;font-size:1.125rem}
-.reps{display:grid;grid-template-columns:repeat(5,1fr);gap:6px}.reps button{padding:8px 0 6px;border-radius:14px;background:var(--paper);font-weight:700;font-size:.9375rem;line-height:1.2;color:var(--muted)}.reps svg{display:block;margin:0 auto 3px}.reps [aria-pressed=true]{background:#2e7d52;color:#fff}
-.fld{width:100%;height:56px;border:0;border-radius:14px;background:var(--paper);color:var(--ink);font:700 1.25rem -apple-system,"Hiragino Sans",sans-serif;padding:0 14px}.fld::placeholder{color:var(--muted);opacity:1}
-.hol{display:flex;align-items:center;justify-content:center;gap:8px;width:100%;margin-top:6px;border-radius:14px;background:var(--paper);font-weight:700;color:var(--muted)}.hol[aria-checked=true]{background:var(--soft);color:var(--leaf)}
+.cal{display:grid;grid-template-columns:repeat(7,1fr);row-gap:2px;text-align:center}.cal span{font-size:.8125rem;font-weight:600;color:var(--muted)}.cal button{padding:0;min-height:44px;font-weight:600;font-size:1rem}.cal .in{background:var(--soft)}.cal .a,.cal .z{background:var(--c,#2e7d52);color:#fff}.cal .a{border-radius:50% 0 0 50%}.cal .z{border-radius:0 50% 50% 0}.cal .a.z{border-radius:50%}.cal .to{color:var(--seal)}.cal .a.to,.cal .z.to{color:#fff}
+.mh{display:flex;align-items:center;justify-content:space-between;font-weight:600;font-size:1.125rem}
+.reps{display:grid;grid-template-columns:repeat(5,1fr);gap:6px}.reps button{padding:8px 0 6px;border-radius:14px;background:var(--paper);font-weight:600;font-size:.9375rem;line-height:1.2;color:var(--muted)}.reps svg{display:block;margin:0 auto 3px}.reps [aria-pressed=true]{background:#2e7d52;color:#fff}
+.fld{width:100%;height:56px;border:0;border-radius:14px;background:var(--paper);color:var(--ink);font:500 1.125rem var(--f);padding:0 14px}.fld::placeholder{color:var(--muted);opacity:1}
+.hol{display:flex;align-items:center;justify-content:center;gap:8px;width:100%;margin-top:6px;border-radius:14px;background:var(--paper);font-weight:600;color:var(--muted)}.hol[aria-checked=true]{background:var(--soft);color:var(--leaf)}
 .ib{display:grid;place-items:center;width:48px;height:48px;padding:0;border-radius:50%;color:var(--muted)}
-.more{margin-bottom:10px;font-size:.875rem;font-weight:700}.more summary{min-height:44px;display:flex;align-items:center;color:var(--leaf);cursor:pointer}
-.plate{position:absolute;z-index:1;left:50%;top:22px;transform:translateX(-50%);display:flex;gap:10px;align-items:center;padding:6px 18px;border-radius:14px;background:var(--card);font-weight:700;font-size:.875rem;line-height:1.3}.plate b{font-size:2rem;line-height:1.1}
+.more{margin-bottom:10px;font-size:.875rem;font-weight:600}.more summary{min-height:44px;display:flex;align-items:center;color:var(--leaf);cursor:pointer}
+.plate{position:absolute;z-index:1;left:50%;top:22px;transform:translateX(-50%);display:flex;gap:10px;align-items:center;padding:6px 18px;border-radius:14px;background:var(--card);font-weight:600;font-size:.875rem;line-height:1.3}.plate b{font-size:2rem;line-height:1.1}
 .next{display:flex;align-items:center;gap:10px;margin-top:12px;padding:10px 10px 10px 14px;border:1.5px solid var(--fill);border-radius:14px;background:var(--card)}
-.grow{flex:1}.next small{color:var(--leaf);font-weight:700}.next strong{display:block}
-.ttl{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-top:14px;font-weight:700}
+.grow{flex:1}.next small{color:var(--leaf);font-weight:600}.next strong{display:block}
+.ttl{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-top:14px;font-weight:600}
 .band{display:flex;align-items:flex-start;justify-content:space-between;gap:6px;border-radius:10px;padding:8px 8px 8px 10px;color:#1f2a22;margin-bottom:3px}
 .card .band small{display:block;font-size:.8125rem;color:inherit}.band .act{background:#1f2a22;min-height:44px;padding:0 12px}
 .inner{height:390px;overflow-y:auto;margin-top:6px;border:1px dashed var(--edge);border-radius:8px;position:relative}
 .hour{height:92px;border-top:1px solid var(--line);font-size:.75rem;color:var(--muted);padding-left:4px}
 .inner .band{position:absolute;left:48px;right:4px;margin:0}
-.tag{display:inline-flex;align-items:center;border-radius:99px;padding:2px 9px;font-size:.8125rem;font-weight:700;background:var(--soft);color:var(--leaf);white-space:nowrap}.tag.bad{background:var(--warn);color:var(--dusk)}
+.tag{display:inline-flex;align-items:center;border-radius:99px;padding:2px 9px;font-size:.8125rem;font-weight:600;background:var(--soft);color:var(--leaf);white-space:nowrap}.tag.bad{background:var(--warn);color:var(--dusk)}
 .sum{margin-top:12px;padding:12px 14px;border-radius:14px;background:var(--soft);font-size:.9375rem}
 .note2{margin-top:10px;font-size:.875rem;color:var(--muted)}
 .lockbg{min-height:100%;margin:0 -16px -24px;padding:14px 14px 24px;color:#fff;background:linear-gradient(#1d2c47,#3f5a68)}
-.big{text-align:center;font-size:3.75rem;font-weight:700;line-height:1.1;margin:4px 0 14px;font-variant-numeric:tabular-nums}
+.big{text-align:center;font-size:3.75rem;font-weight:600;line-height:1.1;margin:4px 0 14px;font-variant-numeric:tabular-nums}
 .push{width:100%;display:block;text-align:left;padding:11px 14px;margin-top:8px;border-radius:18px;background:#f6f8f5;color:#1f2a22}
 .push .h{display:flex;justify-content:space-between;font-size:.8125rem;color:#55655a}.push strong{display:block}
 .push .act{margin-top:8px;width:100%}
-.lockbg .times{display:flex;gap:6px;margin-bottom:6px}.lockbg .times button{flex:1;padding:0;border-radius:10px;background:#ffffff26;font-size:.875rem;font-weight:700}.lockbg .times [aria-pressed=true]{background:#fff;color:#1d2c47}
+.lockbg .times{display:flex;gap:6px;margin-bottom:6px}.lockbg .times button{flex:1;padding:0;border-radius:10px;background:#ffffff26;font-size:.875rem;font-weight:600}.lockbg .times [aria-pressed=true]{background:#fff;color:#1d2c47}
 .said{margin-top:12px;text-align:center;font-size:.9375rem;font-weight:600}
 .lockbg .link{color:#fff;text-decoration:underline;display:block;margin:10px auto 0}
 .cam{position:relative;height:250px;margin-top:10px;border-radius:18px;overflow:hidden;background:linear-gradient(160deg,#56635b,#2a332d)}
-.tube{position:absolute;left:14%;right:14%;top:78px;height:92px;border-radius:14px 40px 40px 14px;background:linear-gradient(#f7fbff,#c5dbe8);color:#17608e;font-weight:800;padding:12px 18px}
+.tube{position:absolute;left:14%;right:14%;top:78px;height:92px;border-radius:14px 40px 40px 14px;background:linear-gradient(#f7fbff,#c5dbe8);color:#17608e;font-weight:600;padding:12px 18px}
 .code{position:absolute;right:26%;bottom:12px;width:88px;height:44px;border:5px solid #fff;background:repeating-linear-gradient(90deg,#111 0 2px,#fff 2px 4px,#111 4px 5px,#fff 5px 9px)}
 .frame{position:absolute;inset:52px 26px;border:3px solid #8cd7a7;border-radius:14px}
 .shield{display:grid;place-content:center;gap:10px;min-height:100%;margin:0 -16px -24px;padding:24px;text-align:center;background:#e9e9ee;color:#1c1c1e}
@@ -161,7 +164,7 @@ button:disabled{opacity:.45;cursor:default}
 .sheet{position:absolute;inset:0;z-index:9;display:flex;align-items:flex-end;background:#0007}
 .sheet>div{width:100%;max-height:92%;overflow:auto;padding:20px 16px 22px;border-radius:24px 24px 0 0;background:var(--paper);text-align:center}
 .sheet h2{font-size:1.125rem}.sheet p{margin-top:6px;font-size:.9375rem;color:var(--muted)}
-.sheet button{width:100%;min-height:50px;margin-top:8px;border-radius:14px;background:var(--card);font-weight:700;padding:8px}.sheet button small{display:block;font-weight:500;font-size:.8125rem;color:var(--muted)}
+.sheet button{width:100%;min-height:50px;margin-top:8px;border-radius:14px;background:var(--card);font-weight:600;padding:8px}.sheet button small{display:block;font-weight:500;font-size:.8125rem;color:var(--muted)}
 .toast{position:absolute;z-index:8;left:14px;right:14px;bottom:80px;padding:12px 16px;border-radius:14px;background:var(--deep);color:#fff;font-size:.9375rem;font-weight:600}
 .apps{display:flex;gap:4px}.apps i{width:23px;height:23px;border-radius:7px;box-shadow:0 0 0 1px #ffffff40}
 @media(max-width:820px){.wrap{grid-template-columns:minmax(0,430px);padding:16px 14px 40px;gap:16px}.side{display:contents}.wrap>:last-child{order:2}#nl{order:3;margin:0}.note{margin:0}.side h1{font-size:1.5rem}.scenes{display:flex;overflow-x:auto;margin:0 -14px;padding:0 14px 4px;scrollbar-width:none}.scenes button{flex:none;white-space:nowrap}.device{height:min(720px,88vh);border-radius:26px;box-shadow:0 0 0 4px #18211b}}
@@ -171,12 +174,13 @@ button:disabled{opacity:.45;cursor:default}
 <body>
 <div class="wrap">
   <div class="side">
-    <h1>22:30に始められる<br>TimeManagerへ</h1>
+    <h1>約束の改善</h1>
     <div class="scenes" id="scenes" role="group" aria-label="場面"></div>
     <section class="note" aria-live="polite"><h2 id="nt"></h2><p class="try" id="ny"></p></section>
     <ul class="note" id="nl"></ul>
   </div>
   <div>
+    <div class="tool"><span>書体</span><div class="seg" id="fonts" role="group" aria-label="書体"><button type="button" data-f="0">Plex Sans</button><button type="button" data-f="1">Zen角ゴシック</button><button type="button" data-f="2">iPhone標準</button></div></div>
     <div class="ver" id="ver" role="group" aria-label="表示する版"><button type="button" data-v="0">いま</button><button type="button" data-v="1">改善後</button></div>
     <div id="tools"></div>
     <div class="device" id="device"><div class="bar" aria-hidden="true"><span id="clock"></span><span>100%</span></div>
@@ -213,40 +217,40 @@ const untilText=()=>S.f.until==="clock"?"翌"+mm(S.f.wake):mm(S.f.start+S.f.len)
 const dayText=(f=S.nf||S.f)=>f.rep==="day"?"毎日":f.rep==="once"?"12月30日":[1,2,3,4,5].every(d=>f.days.has(d))&&f.days.size===5?"平日":[...f.days].sort((a,c)=>(a||7)-(c||7)).map(d=>"日月火水木金土"[d]).join("・")||"曜日なし";
 
 /* 絵の割り当て（月〜日）：列車、猫、水そう、玉ころがし、塔、気球、季節。番号は scenes.js の並び */
-const IC={hour:["M7 3h10M7 21h10M8 3v3.5L12 12l4-5.500V3M8 21v-3.500L12 12l4 5.500V21"],cal:["M4 6h16v14H4zM4 10.500h16M8 3.500v4M16 3.500v4"],clock:["M12 3.500a8.500 8.500 0 1 0 .01 0zM12 7.500V12l3.500 2"],person:["M12 4a4 4 0 1 0 .01 0zM4.500 20.500a7.500 6.500 0 0 1 15 0"],memo:["M5 4h14v16H5zM8.500 9h7M8.500 13h7M8.500 17h4"],loop:["M5 12a7 7 0 0 1 12-5l2 2M19 4.500V9h-4.500M19 12a7 7 0 0 1-12 5l-2-2M5 19.500V15h4.500"],undo:["M9 6L4.500 10.500 9 15M4.500 10.500H14a5 5 0 0 1 0 10h-3"],arrow:["M5 12h14M13 6l6 6-6 6"],one:["M9.500 7.500L12.500 5v14"],late:["M12 3.500a8.500 8.500 0 1 0 .01 0zM12 7.500V13M12 16.500h.01"],
+const IC={tag:["M4 4.500h8l8.200 8.200a1 1 0 0 1 0 1.400l-6 6a1 1 0 0 1-1.400 0L4 12zM8.200 8.700h.01"],hour:["M7 3h10M7 21h10M8 3v3.5L12 12l4-5.500V3M8 21v-3.500L12 12l4 5.500V21"],cal:["M4 6h16v14H4zM4 10.500h16M8 3.500v4M16 3.500v4"],clock:["M12 3.500a8.500 8.500 0 1 0 .01 0zM12 7.500V12l3.500 2"],person:["M12 4a4 4 0 1 0 .01 0zM4.500 20.500a7.500 6.500 0 0 1 15 0"],memo:["M5 4h14v16H5zM8.500 9h7M8.500 13h7M8.500 17h4"],loop:["M5 12a7 7 0 0 1 12-5l2 2M19 4.500V9h-4.500M19 12a7 7 0 0 1-12 5l-2-2M5 19.500V15h4.500"],undo:["M9 6L4.500 10.500 9 15M4.500 10.500H14a5 5 0 0 1 0 10h-3"],arrow:["M5 12h14M13 6l6 6-6 6"],one:["M9.500 7.500L12.500 5v14"],late:["M12 3.500a8.500 8.500 0 1 0 .01 0zM12 7.500V13M12 16.500h.01"],
  food:["M7 3v7M4.500 3v4.500a2.500 2.500 0 0 0 5 0V3M7 10v11M16.500 3c-2 1.500-2.500 4-2.500 7h2.500zM16.500 10v11"],home:["M4 11l8-7 8 7v9.500h-5.500V15h-5v5.500H4z"],game:["M7 8h10a4.500 4.500 0 0 1 4 6.500c-1 3-3.500 3-5 .5h-8c-1.500 2.500-4 2.500-5-.5A4.500 4.500 0 0 1 7 8zM8 10.500v3M6.500 12h3M16 11.500h.01M17.500 13h.01"],bath:["M3.500 12.500h17v2.500a5 5 0 0 1-5 5h-7a5 5 0 0 1-5-5zM6.500 12.500V6a2.500 2.500 0 0 1 5 0"],cart:["M3 4.500h2.500l2 11h10l2-8H6.500M9 20h.01M16.500 20h.01"],music:["M9 17.500V5.500l10-2v12M9 17.500a2.500 2.500 0 1 1-5 0 2.500 2.500 0 0 1 5 0zM19 15.500a2.500 2.500 0 1 1-5 0 2.500 2.500 0 0 1 5 0z"],heart:["M12 20C5 15.500 3.500 12 3.500 9a4.300 4.300 0 0 1 8.500-1.500A4.300 4.300 0 0 1 20.500 9c0 3-1.500 6.500-8.500 11z"],gift:["M4 9h16v4H4zM5.500 13v7.500h13V13M12 9v11.500M12 9C8 9 7 4 10 4s2 5 2 5 0-5 2.500-5S16 9 12 9z"],close:["M6 6l12 12M18 6L6 18"],plus:["M12 5v14M5 12h14"],minus:["M5 12h14"],check:["M5 12.5l4.5 4.5L19 7.5"],trash:["M4 7h16M9 7V4h6v3M6.5 7l1 13h9l1-13M10 11v5.5M14 11v5.5"],pencil:["M4 20l1-4.5L16 4.5l3.5 3.5L8.5 19z"],
- book:["M12 6.5C9.5 4.8 6.5 4.5 3 5v13.5c3.500-.5 6.500-.2 9 1.500 2.500-1.700 5.500-2 9-1.500V5c-3.500-.5-6.500-.2-9 1.500zM12 6.500V20"],run:["M14.500 5.200a1.900 1.900 0 1 0 .1 0zM8 11l4-2.500 3 2.500 1 3 3 1M12 8.500L10.500 14l3.500 2.500L13 21M10.500 14L8 17.500H4"],work:["M4 8h16v11H4zM9 8V5h6v3M4 13h16"],moon:["M19.500 14.500A8 8 0 0 1 9.500 4.500a8 8 0 1 0 10 10z"],star:["M12 3.500l2.600 5.400 5.900.8-4.300 4.100 1 5.900L12 16.900l-5.200 2.800 1-5.900L3.500 9.700l5.900-.8z","fill"],dots:["M6 12h.01M12 12h.01M18 12h.01","dot"],
+ book:["M12 6.5C9.5 4.8 6.5 4.5 3 5v13.5c3.500-.5 6.500-.2 9 1.500 2.500-1.700 5.500-2 9-1.500V5c-3.500-.5-6.500-.2-9 1.500zM12 6.500V20"],run:["M14.500 5.200a1.900 1.900 0 1 0 .1 0zM8 11l4-2.500 3 2.500 1 3 3 1M12 8.500L10.500 14l3.500 2.500L13 21M10.500 14L8 17.500H4"],work:["M4 8h16v11H4zM9 8V5h6v3M4 13h16"],moon:["M19.500 14.500A8 8 0 0 1 9.500 4.500a8 8 0 1 0 10 10z"],goal:["M12 3.500a8.500 8.500 0 1 0 .01 0zM12 7.800a4.200 4.200 0 1 0 .01 0zM12 12h.01"],dots:["M6 12h.01M12 12h.01M18 12h.01","dot"],
  bell:["M6 17V11a6 6 0 0 1 12 0v6l1.500 1.500h-15zM10 21.500h4"],code:["M3 8V5h3M18 5h3v3M21 16v3h-3M6 19H3v-3M7 8.500v7M10 8.500v7M12.500 8.500v7M15 8.500v7M17.500 8.500v7"],lock:["M6 11h12v9.500H6zM8.500 11V8a3.500 3.500 0 0 1 7 0v3"],flag:["M6 21V4M6 5h11l-2.500 4L17 13H6"],stop:["M7 7h10v10H7z","fill"],sun:["M12 8a4 4 0 1 0 .01 0zM12 2.500v2M12 19.500v2M2.500 12h2M19.500 12h2M5.300 5.300l1.400 1.400M17.300 17.300l1.400 1.400M5.300 18.700l1.400-1.400M17.300 6.700l1.400-1.400"],tube:["M7 4h10l1 12H6zM8.500 16h7v4.500h-7zM8 8h8"],soap:["M8 9h8v11.500H8zM10 9V6h4v3M12 6V3.500h4M8 13.500h8"]};
-const ic=(n,z=24)=>{const g=document.createElementNS("http://www.w3.org/2000/svg","svg"),q=document.createElementNS("http://www.w3.org/2000/svg","path"),[d,k]=IC[n];for(const[a,v]of Object.entries({viewBox:"0 0 24 24",width:z,height:z,"aria-hidden":"true"}))g.setAttribute(a,v);for(const[a,v]of Object.entries({d,fill:k==="fill"?"currentColor":"none",stroke:"currentColor","stroke-width":k==="dot"?3.6:2,"stroke-linecap":"round","stroke-linejoin":"round"}))q.setAttribute(a,v);g.append(q);return g};
+const ic=(n,z=24)=>{const g=document.createElementNS("http://www.w3.org/2000/svg","svg"),q=document.createElementNS("http://www.w3.org/2000/svg","path"),[d,k]=IC[n];for(const[a,v]of Object.entries({viewBox:"0 0 24 24",width:z,height:z,"aria-hidden":"true"}))g.setAttribute(a,v);for(const[a,v]of Object.entries({d,fill:k==="fill"?"currentColor":"none",stroke:"currentColor","stroke-width":k==="dot"?3.4:1.7,"stroke-linecap":"round","stroke-linejoin":"round"}))q.setAttribute(a,v);g.append(q);return g};
 const CATS=[{n:"読書",c:"#e8590c",i:"book"},{n:"運動",c:"#2f9e44",i:"run"},{n:"仕事",c:"#1c7ed6",i:"work"},{n:"睡眠",c:"#7048e8",i:"moon"},{n:"その他",c:"#5c6b73",i:"dots"},{n:"英語",c:"#d6336c",i:null}];
 const COL=["#e8590c","#f08c00","#2f9e44","#0c8599","#1c7ed6","#7048e8","#d6336c","#5c6b73"];
 /* 絵がないカテゴリは、頭文字を出す */
-const face=(c,z=28)=>c.i?ic(c.i,z):el("span",{style:"font-size:"+z*.85+"px;font-weight:800;font-style:normal"},(c.n||"？")[0]);
+const face=(c,z=28)=>c.i?ic(c.i,z):el("span",{style:"font-size:"+z*.85+"px;font-weight:600;font-style:normal"},(c.n||"？")[0]);
 /* 直している予定か、新しく作っている予定 */
 const F=()=>S.nf||S.f;
 const copy=f=>({...f,days:new Set(f.days),pre:new Set(f.pre),after:new Set(f.after)});
 const openNew=()=>set({scene:1,nf:{...S.f,cat:"",name:"",start:1260,len:S.len,rep:"once",days:new Set,promise:true,nag:true,pre:new Set([10]),after:new Set([5]),code:false,lock:false}});
 /* 下から出る選び直し。押すたびに中身だけ描き直す */
-function sheetOf(title,build,put=setF,done="これでよし"){back=document.activeElement;const close=()=>{$("layer").replaceChildren();$("screen").inert=false;$("foot").inert=false;[...document.querySelectorAll("#screen button")].find(x=>x.getAttribute("aria-label")===back?.getAttribute?.("aria-label"))?.focus()};
+function sheetOf(title,build,put=setF,done="完了"){back=document.activeElement;const close=()=>{$("layer").replaceChildren();$("screen").inert=false;$("foot").inert=false;[...document.querySelectorAll("#screen button")].find(x=>x.getAttribute("aria-label")===back?.getAttribute?.("aria-label"))?.focus()};
  const box=el("div",{role:"dialog","aria-modal":"true","aria-label":title}),sh=div("sheet",box);sh.onclick=e=>{if(e.target===sh)close()};sh.onkeydown=e=>{if(e.key==="Escape")close()};
  const again=()=>{const k=document.activeElement?.textContent;box.replaceChildren(...[el("h2",{},title),build(p=>{put(p);again()},close),done&&btn(done,close,"ok")].flat(9).filter(Boolean));$("screen").inert=true;$("foot").inert=true;[...box.querySelectorAll("button")].find(x=>x.textContent===k)?.focus({preventScroll:true})};
  $("layer").replaceChildren(sh);again();box.querySelector("button")?.focus()}
 const tog=(s,v)=>{const n=new Set(s);n.has(v)?n.delete(v):n.add(v);return n};
 const pickRow=(list,on,go)=>div("chips",list.map(([v,n])=>btn(n,()=>go(v),"",{"aria-pressed":String(on(v))})));
-const bellSheet=()=>sheetOf("いつ知らせる？",put=>{const f=F();return[
- div("ask",ic("flag",26),"始まる前"),pickRow([[5,"5分前"],[10,"10分前"],[30,"30分前"]],v=>f.pre.has(v),v=>put({pre:tog(f.pre,v)})),
- div("ask",ic("bell",26),"始めるまで、何度も"),pickRow([[3,"3分おき"],[5,"5分おき"],[10,"10分おき"]],v=>f.nag&&f.every===v,v=>put(f.nag&&f.every===v?{nag:false}:{nag:true,every:v})),
- div("ask",ic("stop",26),"終わりを過ぎたら"),pickRow([[5,"5分後"],[15,"15分後"],[30,"30分後"]],v=>f.after.has(v),v=>put({after:tog(f.after,v)}))]});
-const codeSheet=()=>sheetOf("どれを読む？",put=>div("pick",[["歯磨き粉","tube"],["洗顔料","soap"]].map(([n,i])=>el("button",{type:"button","aria-pressed":String(F().item===n),on:()=>put({item:n})},ic(i,38),n)),el("button",{type:"button",on:()=>say("ここでカメラが開きます")},ic("plus",38),"ふやす")));
-const lockSheet=()=>sheetOf("いつまで使わない？",put=>{const f=F();return[el("div",{class:"pick",style:"grid-template-columns:1fr 1fr"},el("button",{type:"button","aria-pressed":String(f.until==="end"),on:()=>put({until:"end"})},ic("stop",34),mm(f.start+f.len)+"まで"),el("button",{type:"button","aria-pressed":String(f.until==="clock"),on:()=>put({until:"clock"})},ic("sun",34),"朝"+mm(f.wake)+"まで")),
- f.until==="clock"&&el("div",{class:"when",style:"margin-top:12px"},btn(ic("minus",26),()=>put({wake:Math.max(240,f.wake-15)}),"pm",{"aria-label":"朝を15分早く",style:"margin:0;width:52px"}),el("b",{style:"flex:1;font-size:2rem;font-variant-numeric:tabular-nums"},mm(f.wake)),btn(ic("plus",26),()=>put({wake:Math.min(660,f.wake+15)}),"pm",{"aria-label":"朝を15分遅く",style:"margin:0;width:52px"})),
+const bellSheet=()=>sheetOf("通知",put=>{const f=F();return[
+ div("ask",ic("flag",26),"開始前"),pickRow([[5,"5分前"],[10,"10分前"],[30,"30分前"]],v=>f.pre.has(v),v=>put({pre:tog(f.pre,v)})),
+ div("ask",ic("bell",26),"開始するまで繰り返す"),pickRow([[3,"3分おき"],[5,"5分おき"],[10,"10分おき"]],v=>f.nag&&f.every===v,v=>put(f.nag&&f.every===v?{nag:false}:{nag:true,every:v})),
+ div("ask",ic("stop",26),"終了後"),pickRow([[5,"5分後"],[15,"15分後"],[30,"30分後"]],v=>f.after.has(v),v=>put({after:tog(f.after,v)}))]});
+const codeSheet=()=>sheetOf("バーコード",put=>div("pick",[["歯磨き粉","tube"],["洗顔料","soap"]].map(([n,i])=>el("button",{type:"button","aria-pressed":String(F().item===n),on:()=>put({item:n})},ic(i,30),n)),el("button",{type:"button",on:()=>say("ここでカメラが開きます")},ic("plus",28),"追加")));
+const lockSheet=()=>sheetOf("休みの終わり",put=>{const f=F();return[el("div",{class:"pick",style:"grid-template-columns:1fr 1fr"},el("button",{type:"button","aria-pressed":String(f.until==="end"),on:()=>put({until:"end"})},ic("stop",34),mm(f.start+f.len)+"まで"),el("button",{type:"button","aria-pressed":String(f.until==="clock"),on:()=>put({until:"clock"})},ic("sun",34),"朝"+mm(f.wake)+"まで")),
+ f.until==="clock"&&el("div",{class:"when",style:"margin-top:12px"},btn(ic("minus",26),()=>put({wake:Math.max(240,f.wake-15)}),"pm",{"aria-label":"朝を15分早く",style:"margin:0;width:52px"}),el("b",{style:"flex:1;font-size:1.625rem;font-weight:500;font-variant-numeric:tabular-nums"},mm(f.wake)),btn(ic("plus",26),()=>put({wake:Math.min(660,f.wake+15)}),"pm",{"aria-label":"朝を15分遅く",style:"margin:0;width:52px"})),
  el("button",{type:"button",style:"display:flex;align-items:center;justify-content:center;gap:10px;margin-top:12px",on:()=>say("ここでiPhoneの選択画面が開きます")},apps(),"アプリを選ぶ")]});
-const timeSheet=()=>sheetOf("何時から？",put=>{const f=F(),one=(label,v,step,key)=>div("when",btn(ic("minus",26),()=>put({[key]:key==="start"?(v+1440-step)%1440:Math.max(5,v-step)}),"pm",{"aria-label":label+"を減らす",style:"margin:0;width:52px"}),el("b",{style:"flex:1;font-size:2.25rem;font-variant-numeric:tabular-nums"},key==="start"?mm(v):mm(f.start+v)),btn(ic("plus",26),()=>put({[key]:key==="start"?(v+step)%1440:Math.min(1435,v+step)}),"pm",{"aria-label":label+"を増やす",style:"margin:0;width:52px"}));return[div("ask",ic("flag",26),"始まり"),one("始まり",f.start,5,"start"),div("ask",ic("stop",26),"終わり"),one("終わり",f.len,5,"len")]});
-const untilSheet=()=>{const v=S.pv;if(!v.u){v.u=v.a+30;draw()}S.cm=Math.max(0,(dt(v.u).getUTCFullYear()-2026)*12+dt(v.u).getUTCMonth()-11);sheetOf("いつまで？",put=>div("k",calendar(v.u,v.u,v.c,n=>{if(n>=v.a)v.u=n;put({})},n=>{S.cm+=n;put({})})),()=>draw())};
-const firstSheet=()=>sheetOf("最初の時間",put=>[div("ask",ic("clock",26),"長さ"),pickRow([[15,"15分"],[30,"30分"],[60,"1時間"]],v=>S.len===v,v=>put({len:v})),div("ask",ic("bell",26),"始めるまで、何度も"),pickRow([[3,"3分おき"],[5,"5分おき"],[10,"10分おき"]],v=>S.f.every===v,v=>{S.f.every=v;put({})}),div("ask",ic("loop",26),"何回まで"),pickRow([[3,"3回"],[6,"6回"]],v=>S.f.times===v,v=>{S.f.times=v;put({})})],p=>set(p));
-const lateSheet=()=>sheetOf("どこを遅れにする？",put=>[el("div",{class:"pick",style:"grid-template-columns:1fr 1fr"},[["end","終わりだけ"],["both","始まりと終わり"]].map(([v,n])=>el("button",{type:"button","aria-pressed":String(S.late===v),on:()=>put({late:v})},lateFig(v==="both"),n))),el("p",{style:"font-weight:700"},"オレンジが遅れ。あしたからかわります")],p=>set(p));
-const meSheet=()=>sheetOf("わたし",(put,close)=>[el("div",{class:"face",style:"--c:#2e7d52;margin:14px auto 6px;width:72px;height:72px;border-radius:50%"},ic("person",40)),el("p",{},"アプリの版　1.0（12月30日作成）"),el("button",{type:"button",class:"red",on:()=>{close();ask("サインアウトしますか？","予定と記録は残ります。",[["サインアウト",()=>say("プレビューのため、何もしません"),null,"red"],["やめる"]])}},"サインアウト")],()=>{},"閉じる");
-const nameSheet=()=>sheetOf("名前は？",()=>{const f=F(),i=el("input",{id:"nm",value:f.name,maxlength:"50","aria-label":"名前",style:"width:100%;height:56px;margin-top:12px;border:2px solid var(--edge);border-radius:14px;background:var(--card);color:var(--ink);font:700 1.25rem inherit;font-family:inherit;padding:0 14px"});i.oninput=()=>{F().name=i.value.trim()||F().cat||"予定";draw();$("screen").inert=true};return i});
+const timeSheet=()=>sheetOf("時刻",put=>{const f=F(),one=(label,v,step,key)=>div("when",btn(ic("minus",26),()=>put({[key]:key==="start"?(v+1440-step)%1440:Math.max(5,v-step)}),"pm",{"aria-label":label+"を減らす",style:"margin:0;width:52px"}),el("b",{style:"flex:1;font-size:1.875rem;font-weight:500;font-variant-numeric:tabular-nums"},key==="start"?mm(v):mm(f.start+v)),btn(ic("plus",26),()=>put({[key]:key==="start"?(v+step)%1440:Math.min(1435,v+step)}),"pm",{"aria-label":label+"を増やす",style:"margin:0;width:52px"}));return[div("ask",ic("flag",26),"開始"),one("開始",f.start,5,"start"),div("ask",ic("stop",26),"終了"),one("終了",f.len,5,"len")]});
+const untilSheet=()=>{const v=S.pv;if(!v.u){v.u=v.a+30;draw()}S.cm=Math.max(0,(dt(v.u).getUTCFullYear()-2026)*12+dt(v.u).getUTCMonth()-11);sheetOf("終了日",put=>div("k",calendar(v.u,v.u,v.c,n=>{if(n>=v.a)v.u=n;put({})},n=>{S.cm+=n;put({})})),()=>draw())};
+const firstSheet=()=>sheetOf("初期値",put=>[div("ask",ic("clock",26),"長さ"),pickRow([[15,"15分"],[30,"30分"],[60,"1時間"]],v=>S.len===v,v=>put({len:v})),div("ask",ic("bell",26),"開始するまで繰り返す"),pickRow([[3,"3分おき"],[5,"5分おき"],[10,"10分おき"]],v=>S.f.every===v,v=>{S.f.every=v;put({})}),div("ask",ic("loop",26),"何回まで"),pickRow([[3,"3回"],[6,"6回"]],v=>S.f.times===v,v=>{S.f.times=v;put({})})],p=>set(p));
+const lateSheet=()=>sheetOf("遅れの計算",put=>[el("div",{class:"pick",style:"grid-template-columns:1fr 1fr"},[["end","終了のみ"],["both","開始と終了"]].map(([v,n])=>el("button",{type:"button","aria-pressed":String(S.late===v),on:()=>put({late:v})},lateFig(v==="both"),n))),el("p",{style:"font-weight:700"},"オレンジが遅れの時間。明日から変わります")],p=>set(p));
+const meSheet=()=>sheetOf("アカウント",(put,close)=>[el("div",{class:"face",style:"--c:#2e7d52;margin:14px auto 6px;width:60px;height:60px;border-radius:50%"},ic("person",30)),el("p",{},"アプリの版　1.0（12月30日作成）"),el("button",{type:"button",class:"red",on:()=>{close();ask("サインアウトしますか？","予定と記録は残ります。",[["サインアウト",()=>say("プレビューのため、何もしません"),null,"red"],["やめる"]])}},"サインアウト")],()=>{},"閉じる");
+const nameSheet=()=>sheetOf("名前",()=>{const f=F(),i=el("input",{id:"nm",value:f.name,maxlength:"50","aria-label":"名前",style:"width:100%;height:56px;margin-top:12px;border:2px solid var(--edge);border-radius:14px;background:var(--card);color:var(--ink);font:500 1.125rem var(--f);padding:0 14px"});i.oninput=()=>{F().name=i.value.trim()||F().cat||"予定";draw();$("screen").inert=true};return i});
 /* 何がいつ起きるか。文章の代わり */
 function flowBar(f){const at=(cls,icons,time)=>el("span",{class:cls},el("b",{},icons),time),pre=f.pre.size?Math.max(...f.pre):0,aft=f.after.size?Math.min(...f.after):0;
  const text=[`${dayText()}の${mm(f.start)}に始まります。`,pre&&`${pre}分前に知らせます。`,f.nag&&`始めるまで${f.every}分おきに知らせます。`,f.code&&`${f.item}のバーコードを読むと開始になります。`,f.lock&&`${mm(f.start)}から${f.until==="clock"?"朝"+mm(f.wake):mm(f.start+f.len)}まで、アプリを使えなくします。`].filter(Boolean).join("");
@@ -255,27 +259,27 @@ function flowBar(f){const at=(cls,icons,time)=>el("span",{class:cls},el("b",{},i
 /* ---- 設定する画面で共通の部品 ---- */
 const strip=(list,cls="",now)=>div("strip "+cls,list.flatMap(([a,l,c,x])=>{const e=a+l;return e>1440?[[a,1440-a,c,x],[0,e-1440,c]]:[[a,l,c,x]]}).map(([a,l,c,x])=>el("i",{style:`left:${a/14.4}%;width:${l/14.4}%;${c?"background:"+c:""}`},x)),now!==undefined&&el("i",{class:"nw",style:`left:${now/14.4}%`}));
 const axis=()=>div("ax2",el("span",{},"0時"),el("span",{},"6"),el("span",{},"12"),el("span",{},"18"),el("span",{},"24"));
-const dots=(set,badge)=>div("dd",[1,2,3,4,5,6,0].map(d=>el("span",{class:set.has(d)?"on":""},"日月火水木金土"[d])),badge&&el("span",{class:"bd"},ic("star",15),"約束"));
+const dots=(set,badge)=>div("dd",[1,2,3,4,5,6,0].map(d=>el("span",{class:set.has(d)?"on":""},"日月火水木金土"[d])),badge&&el("span",{class:"bd"},ic("goal",14),"約束"));
 const weekRow=(set,go)=>div("week",[1,2,3,4,5,6,0].map(d=>btn("日月火水木金土"[d],()=>go(tog(set,d)),"",{"aria-pressed":String(set.has(d)),"aria-label":"日月火水木金土"[d]+"曜"})));
-const stepper=(label,text,down,up)=>div("when",btn(ic("minus",26),down,"pm",{"aria-label":label+"を減らす",style:"margin:0;width:52px"}),el("b",{style:"flex:1;font-size:2.25rem;font-variant-numeric:tabular-nums"},text),btn(ic("plus",26),up,"pm",{"aria-label":label+"を増やす",style:"margin:0;width:52px"}));
-const big=(icon,name,go,cls="",mark)=>el("button",{type:"button",class:"bt "+cls,on:go},mark&&el("span",{class:"ck"},ic(mark,15)),ic(icon,32),name);
+const stepper=(label,text,down,up)=>div("when",btn(ic("minus",26),down,"pm",{"aria-label":label+"を減らす",style:"margin:0;width:52px"}),el("b",{style:"flex:1;font-size:1.875rem;font-weight:500;font-variant-numeric:tabular-nums"},text),btn(ic("plus",26),up,"pm",{"aria-label":label+"を増やす",style:"margin:0;width:52px"}));
+const big=(icon,name,go,cls="",mark)=>el("button",{type:"button",class:"bt "+cls,on:go},mark&&el("span",{class:"ck"},ic(mark,15)),ic(icon,26),name);
 const dur=m=>(m>=60?Math.floor(m/60)+"時間":"")+(m%60?m%60+"分":m<60?"0分":"");
 /* アプリ休み：1日の長さで止める(use)か、時間帯で止める(time) */
-const lockEdit=i=>{const isUse=S.locks[i].k==="use";sheetOf(isUse?"1日 どのくらい？":"いつ 休む？",(put,close)=>{const L=S.locks[i],up=p=>{S.locks[i]={...L,...p};put({})};return[
+const lockEdit=i=>{const isUse=S.locks[i].k==="use";sheetOf(isUse?"1日の上限":"時間帯",(put,close)=>{const L=S.locks[i],up=p=>{S.locks[i]={...L,...p};put({})};return[
  el("button",{type:"button",style:"display:flex;align-items:center;justify-content:center;gap:10px",on:()=>say("ここでiPhoneの選択画面が開きます")},apps(),"アプリを選ぶ"),
  isUse?el("div",{style:"margin-top:14px"},stepper("時間",dur(L.m),()=>up({m:Math.max(0,L.m-15)}),()=>up({m:Math.min(480,L.m+15)})))
- :[div("ask",ic("moon",26),"ここから"),stepper("始まり",mm(L.a),()=>up({a:(L.a+1425)%1440}),()=>up({a:(L.a+15)%1440})),div("ask",ic("sun",26),"ここまで"),stepper("終わり",mm(L.b),()=>up({b:(L.b+1425)%1440}),()=>up({b:(L.b+15)%1440})),el("div",{style:"margin-top:10px"},strip([[L.a,(L.b-L.a+1440)%1440||1440,"",ic("lock",14)]],"lk"))],
+ :[div("ask",ic("moon",26),"開始"),stepper("開始",mm(L.a),()=>up({a:(L.a+1425)%1440}),()=>up({a:(L.a+15)%1440})),div("ask",ic("sun",26),"終了"),stepper("終了",mm(L.b),()=>up({b:(L.b+1425)%1440}),()=>up({b:(L.b+15)%1440})),el("div",{style:"margin-top:10px"},strip([[L.a,(L.b-L.a+1440)%1440||1440,"",ic("lock",14)]],"lk"))],
  el("div",{style:"margin-top:14px"},weekRow(L.d,d=>up({d}))),
- isUse&&el("button",{type:"button",class:"hol",role:"switch","aria-checked":String(L.late),style:"min-height:52px;margin-top:12px",on:()=>up({late:!L.late})},ic("star",22),"遅れた分、へらす"),
- el("button",{type:"button",class:"red",style:"display:flex;align-items:center;justify-content:center;gap:8px;background:none",on:()=>{close();S.locks=S.locks.filter((_,k)=>k!==i);say("明日から消えます")}},ic("trash",20),"消す")]},()=>draw())};
-const addLock=()=>sheetOf("どうやって休む？",(put,close)=>{const mk=o=>{close();S.locks.push({d:new Set([1,2,3,4,5,6,0]),...o});set({});lockEdit(S.locks.length-1)};return div("pick",el("button",{type:"button",on:()=>mk({k:"use",m:60,late:true,used:0})},ic("hour",38),"1日の長さ"),el("button",{type:"button",on:()=>mk({k:"time",a:540,b:720})},ic("moon",38),"時間を決めて"),el("button",{type:"button",on:()=>{close();set({scene:1,nf:null})}},ic("star",38),"約束と一緒"))},()=>draw(),"");
+ isUse&&el("button",{type:"button",class:"hol",role:"switch","aria-checked":String(L.late),style:"min-height:52px;margin-top:12px",on:()=>up({late:!L.late})},ic("clock",20),"遅れた分を減らす"),
+ el("button",{type:"button",class:"red",style:"display:flex;align-items:center;justify-content:center;gap:8px;background:none",on:()=>{close();S.locks=S.locks.filter((_,k)=>k!==i);say("明日から削除されます")}},ic("trash",20),"削除")]},()=>draw())};
+const addLock=()=>sheetOf("制限を追加",(put,close)=>{const mk=o=>{close();S.locks.push({d:new Set([1,2,3,4,5,6,0]),...o});set({});lockEdit(S.locks.length-1)};return div("pick",el("button",{type:"button",on:()=>mk({k:"use",m:60,late:true,used:0})},ic("hour",30),"1日の上限"),el("button",{type:"button",on:()=>mk({k:"time",a:540,b:720})},ic("moon",30),"時間帯"),el("button",{type:"button",on:()=>{close();set({scene:1,nf:null})}},ic("goal",30),"約束と連動"))},()=>draw(),"");
 /* カテゴリ */
-const catEdit=i=>{const isNew=i<0,D=isNew?{n:"",c:COL[3],i:"heart"}:{...CATS[i]};sheetOf(isNew?"新しい絵":"絵を直す",(put,close)=>{const up=p=>{Object.assign(D,p);put({})},inp=el("input",{id:"cn",class:"fld",value:D.n,maxlength:"20",placeholder:"名前","aria-label":"名前",style:"text-align:center;margin-top:10px;background:var(--card)"});inp.oninput=()=>{D.n=inp.value.trim()};return[
- el("div",{class:"face",style:`--c:${D.c};width:84px;height:84px;border-radius:27px;margin:12px auto 0`},face(D,46)),inp,
+const catEdit=i=>{const isNew=i<0,D=isNew?{n:"",c:COL[3],i:"heart"}:{...CATS[i]};sheetOf(isNew?"新規":"編集",(put,close)=>{const up=p=>{Object.assign(D,p);put({})},inp=el("input",{id:"cn",class:"fld",value:D.n,maxlength:"20",placeholder:"名前","aria-label":"名前",style:"text-align:center;margin-top:10px;background:var(--card)"});inp.oninput=()=>{D.n=inp.value.trim()};return[
+ el("div",{class:"face",style:`--c:${D.c};width:72px;height:72px;border-radius:18px;background:var(--c);color:#fff;margin:12px auto 0`},face(D,46)),inp,
  el("div",{class:"ics",style:"--c:"+D.c},["book","run","work","moon","food","home","game","bath","cart","music","heart","dots"].map(k=>btn(ic(k,26),()=>up({i:k}),"",{"aria-pressed":String(D.i===k),"aria-label":"絵 "+k}))),
  el("div",{class:"cols",style:"margin-top:10px"},COL.map((c,k)=>btn(el("i",{style:"--c:"+c}),()=>up({c}),"",{"aria-pressed":String(D.c===c),"aria-label":"色"+(k+1)}))),
  el("button",{type:"button",class:"ok",on:()=>{if(!D.n){inp.focus();return}const j=CATS.findIndex((x,k)=>x.n===D.n&&k!==i);if(j>=0){say("同じ名前があります");return}if(isNew)CATS.push(D);else{if(S.f.cat===CATS[i].n)S.f.cat=D.n;CATS[i]=D}close();say("「"+D.n+"」を保存しました")}},"保存"),
- !isNew&&(CATS[i].n===S.f.cat?el("p",{style:"font-weight:700"},"予定で使っているので消せません"):el("button",{type:"button",class:"red",style:"display:flex;align-items:center;justify-content:center;gap:8px;background:none",on:()=>{const n=CATS[i].n;close();CATS.splice(i,1);say("「"+n+"」を消しました")}},ic("trash",20),"消す"))]},()=>{},"")};
+ !isNew&&(CATS[i].n===S.f.cat?el("p",{style:"font-weight:700"},"予定で使用中のため、削除できません"):el("button",{type:"button",class:"red",style:"display:flex;align-items:center;justify-content:center;gap:8px;background:none",on:()=>{const n=CATS[i].n;close();CATS.splice(i,1);say("「"+n+"」を削除しました")}},ic("trash",20),"削除"))]},()=>{},"")};
 /* 日を選ぶカレンダー。1回押すと1日、もう1つ押すと、そこまで */
 const DAY=86400000,dn=(y,m,d)=>Date.UTC(y,m,d)/DAY,dt=n=>new Date(n*DAY),md=n=>`${dt(n).getUTCMonth()+1}月${dt(n).getUTCDate()}日`;
 function calendar(a,b,color,pickDay,move=n=>set({cm:S.cm+n})){const base=new Date(Date.UTC(2026,11+S.cm,1)),first=base.getTime()/DAY,lead=(base.getUTCDay()+6)%7,len=new Date(Date.UTC(2026,12+S.cm,0)).getUTCDate();
@@ -336,8 +340,8 @@ const scenes=[
    div("card",div("row",b("プライベートの予定"),el("span",{class:"link"},"＋")),div("line",el("span",{},"大掃除",small("終日")))),
    div("card",div("row",b("時間の予定"),btn("＋",openNew,"link",{"aria-label":"時間の予定を追加"})),box)]},
  foot(){return tabs()}},
-{name:"予定の設定",cmp:true,clock:"20:50",title:"絵を見て押すだけ。文字を読まなくても作れる",notes:["説明文をなくし、絵と時刻だけにした","新しい予定は、絵を1つ押せば保存できる（長さや通知は最初から入っている）","曜日は、押した日だけ。全部押すと毎日、1つも押さないと1回だけ","お助けは3つ。絵を押すと入り切り、下の文字を押すと細かく決められる","一番下の絵で、何がいつ起きるかが分かる"],hint:"「新しく作る」で、絵を1つ押して保存してみてください",
- tools(){return S.ver?[div("tool","画面",seg([[false,"直す"],[true,"新しく作る"]],!!S.nf,v=>v?openNew():set({nf:null})))]:[]},
+{name:"予定の設定",cmp:true,clock:"20:50",title:"絵を見て押すだけ。文字を読まなくても作れる",notes:["説明文をなくし、絵と時刻だけにした","新しい予定は、絵を1つ押せば保存できる（長さや通知は最初から入っている）","曜日は、押した日だけ。全部押すと毎日、1つも押さないと1回だけ","お助けは3つ。絵を押すと入り切り、下の文字を押すと細かく決められる","一番下の絵で、何がいつ起きるかが分かる"],hint:"「新規」で、絵を1つ押して保存してみてください",
+ tools(){return S.ver?[div("tool","画面",seg([[false,"編集"],[true,"新規"]],!!S.nf,v=>v?openNew():set({nf:null})))]:[]},
  draw(){const f=F();
   if(!S.ver)return[div("nav",btn("キャンセル",()=>{},"quiet"),el("h2",{},"時間の予定を編集"),btn("削除",()=>{},"link red")),
    div("card",el("h3",{},"カテゴリ"),div("row",["#ff6b6b|読書","#51cf66|運動","#4dabf7|仕事","#9775fa|睡眠"].map(x=>{const[c,t]=x.split("|");return el("span",{style:"text-align:center;font-size:.8125rem"},el("i",{style:`display:block;width:38px;height:38px;margin:6px auto;border-radius:50%;background:${c}`}),t)})),
@@ -346,20 +350,20 @@ const scenes=[
   const blank=S.nf&&!f.cat,all=f.days.size,cap=f.rep==="day"?"毎日":f.rep==="once"?"12月30日だけ":dayText();
   const pickCat=c=>{const own=CATS.some(x=>x.n===f.name)||!f.name;setF({cat:c.n,name:own?c.n:f.name})};
   const flipDay=d=>{const n=new Set(f.days);n.has(d)?n.delete(d):n.add(d);setF({days:n,rep:n.size===7?"day":n.size?"week":"once"})};
-  const helper=(on,icon,name,detail,flip,open)=>div(on?"on":"",el("button",{type:"button",class:"tg",role:"switch","aria-checked":String(on),"aria-label":name,on:flip},el("span",{class:"ck"},on&&ic("check",14)),ic(icon,34),name),btn(on?detail+" ›":"なし",open,"dt",{disabled:!on,"aria-label":name+"を細かく決める"}));
+  const helper=(on,icon,name,detail,flip,open)=>div(on?"on":"",el("button",{type:"button",class:"tg",role:"switch","aria-checked":String(on),"aria-label":name,on:flip},el("span",{class:"ck"},on&&ic("check",14)),ic(icon,26),name),btn(on?detail+" ›":"なし",open,"dt",{disabled:!on,"aria-label":name+"を細かく決める"}));
   const anyBell=f.nag||f.pre.size>0||f.after.size>0;
-  return[div("nav",btn(ic("close",26),()=>set({scene:0,nf:null}),"ib",{"aria-label":"やめる"}),el("h2",{},S.nf?"新しい予定":"予定を直す"),S.nf?el("span"):btn(ic("trash",24),()=>set({scene:4}),"ib",{"aria-label":"削除"})),
-   div("k",div("cats"+(blank?" none":""),CATS.map(c=>el("button",{type:"button","aria-pressed":String(f.cat===c.n),style:"--c:"+c.c,on:()=>pickCat(c)},el("i",{},face(c)),c.n))),!blank&&el("button",{type:"button",class:"name","aria-label":"名前："+f.name,on:()=>nameSheet()},f.name,ic("pencil",20))),
+  return[div("nav",btn(ic("close",26),()=>set({scene:0,nf:null}),"ib",{"aria-label":"やめる"}),el("h2",{},S.nf?"予定を追加":"予定を編集"),S.nf?el("span"):btn(ic("trash",24),()=>set({scene:4}),"ib",{"aria-label":"削除"})),
+   div("k",div("cats"+(blank?" none":""),CATS.map(c=>el("button",{type:"button","aria-pressed":String(f.cat===c.n),style:"--c:"+c.c,on:()=>pickCat(c)},el("i",{},face(c,24)),c.n))),!blank&&el("button",{type:"button",class:"name","aria-label":"名前："+f.name,on:()=>nameSheet()},f.name,ic("pencil",20))),
    !blank&&[div("k",div("when",btn(ic("minus",26),()=>setF({start:(f.start+1425)%1440}),"pm",{"aria-label":"15分早く"}),el("button",{type:"button",class:"big1","aria-label":`${mm(f.start)}から${mm(f.start+f.len)}`,on:()=>timeSheet()},mm(f.start),small("→ "+mm(f.start+f.len))),btn(ic("plus",26),()=>setF({start:(f.start+15)%1440}),"pm",{"aria-label":"15分遅く"})),
      div("lens",[[15,"15分"],[30,"30分"],[60,"1時間"],[90,"1時間半"]].map(([v,n],i)=>el("button",{type:"button","aria-pressed":String(f.len===v),on:()=>setF({len:v})},el("i",{style:`width:${[18,34,64,92][i]}%`}),n)))),
     div("k",div("week",[1,2,3,4,5,6,0].map(d=>btn("日月火水木金土"[d],()=>flipDay(d),"",{"aria-pressed":String(f.days.has(d)),"aria-label":"日月火水木金土"[d]+"曜"}))),f.days.size&&!f.days.has(0)&&!f.days.has(6)?el("button",{type:"button",class:"hol",role:"switch","aria-checked":String(!!f.hol),on:()=>setF({hol:!f.hol})},ic(f.hol?"check":"cal",20),"祝日は休み"):el("p",{class:"cap","aria-live":"polite"},cap)),
-    div("k",el("button",{type:"button",class:"prom",role:"switch","aria-checked":String(f.promise),"aria-label":"約束にする",on:()=>setF({promise:!f.promise})},el("span",{class:"st"},ic("star",28)),"約束にする",el("span",{class:"kn"})),
+    div("k",el("button",{type:"button",class:"prom",role:"switch","aria-checked":String(f.promise),"aria-label":"約束にする",on:()=>setF({promise:!f.promise})},el("span",{class:"st"},ic("goal",20)),"約束にする",el("span",{class:"kn"})),
      f.promise&&div("help",
       helper(anyBell,"bell","知らせる",f.nag?f.every+"分おき":f.pre.size?Math.max(...f.pre)+"分前":"終わった後",()=>anyBell?setF({nag:false,keep:[f.pre,f.after],pre:new Set,after:new Set}):setF({nag:true,pre:f.keep?.[0]||new Set([10]),after:f.keep?.[1]||new Set([5])}),bellSheet),
       helper(f.code,"code","バーコード",f.item,()=>setF({code:!f.code}),codeSheet),
       helper(f.lock,"lock","アプリ休み",f.until==="clock"?"朝"+mm(f.wake)+"まで":mm(f.start+f.len)+"まで",()=>setF({lock:!f.lock}),lockSheet))),
     f.promise&&flowBar(f)]]},
- foot(){const f=F(),blank=S.ver&&S.nf&&!f.cat;return div("foot",btn(blank?"絵を1つ選んでね":"保存",()=>{if(!S.ver)return say("保存しました");if(!S.nf)return set({scene:4});S.added.push({...f,days:new Set(f.days)});const n=f.name;S.nf=null;S.jump=true;S.scene=0;S.day=0;say("「"+n+"」を作りました")},"main",{disabled:!!blank}))}},
+ foot(){const f=F(),blank=S.ver&&S.nf&&!f.cat;return div("foot",btn(blank?"カテゴリを選択":"保存",()=>{if(!S.ver)return say("保存しました");if(!S.nf)return set({scene:4});S.added.push({...f,days:new Set(f.days)});const n=f.name;S.nf=null;S.jump=true;S.scene=0;S.day=0;say("「"+n+"」を追加しました")},"main",{disabled:!!blank}))}},
 {name:"22:30の流れ",clock:()=>mm(S.t),title:"動き出すまで知らせ、洗面所で開始になる",notes:["22:30を過ぎても、始めるまで知らせが続く","「開始」を押すとカメラが開き、登録した物を読むと記録される","記録した時点で、残りの催促は止まる","「予定の設定」の入り切りが、そのままここに効く"],hint:"時刻を順に押し、通知の「開始」を押してください",
  draw(){const f=S.f,n=f.nag?Math.min(f.times,Math.max(0,Math.floor((S.t-f.start)/f.every))):0;
   if(S.page==="shield")return[div("shield",el("span",{style:"font-size:2.5rem"},"⌛︎"),b("制限"),el("span",{},"このAppは制限されています。"),btn("OK",()=>set({page:"lock"}),"main"),el("span",{style:"font-size:.8125rem"},"iPhone標準のロック画面です"))];
@@ -373,56 +377,56 @@ const scenes=[
    S.started!==null?[p("今",`${mm(S.started)}に始めました（${late?late+"分の遅れ":"遅れなし"}）`),el("p",{class:"said",role:"status"},S.method==="wait"?"「バーコードなし」と振り返りに残ります":"残りの催促は止まりました"),btn("ホームの絵を見る",()=>{S.begun={"寝る準備":S.started};S.jump=true;set({scene:0,day:0,num:"all",wd:S.wd<5?S.wd:2,at:S.started})},"link")]
    :[n>0&&p("今",`まだ始めていません（${n}回目）`,true),S.t>=f.start&&p(n?`${S.t-f.start}分前`:"今","開始の時間です",!n),S.t<f.start&&(f.pre.has(10)?p("今","10分後に始まります"):el("p",{class:"said"},"始まる前の通知は切ってあります")),!f.nag&&S.t>f.start&&el("p",{class:"said"},"催促が切ってあるため、開始の後は何も届きません")],
    btn("SNSを開いてみる",()=>f.lock&&S.t>=f.start?set({page:"shield"}):say("ロックの時間外なので開けます"),"link"))]}},
-{name:"アプリロック",clock:"20:50",title:"いま使えるか、あと何分かが、見て分かる",notes:["一番上に、いま使えるかどうかだけを大きく出す","休みの時間は、1日の帯で見せる。赤い線が、いま","「約束」の札は、予定から自動でできた休み。時刻は予定に合わせて動く","足すときは、3つの絵から選ぶ","時間も曜日も、予定の画面と同じ押し方"],hint:"「ふやす」と、それぞれの枠を押してください",
+{name:"アプリロック",clock:"20:50",title:"使用できますか、あと何分かが、見て分かる",notes:["一番上に、使用できますかどうかだけを大きく出す","休みの時間は、1日の帯で見せる。赤い線が、いま","「約束」の札は、予定から自動でできた休み。時刻は予定に合わせて動く","足すときは、3つの絵から選ぶ","時間も曜日も、予定の画面と同じ押し方"],hint:"「追加」と、それぞれの枠を押してください",
  draw(){const f=S.f,on=f.promise&&f.lock,end=f.until==="clock"?f.wake:(f.start+f.len)%1440,now=1250;
   const bars=[...(on&&(f.days.has(3)||f.rep==="day")?[[f.start,(end-f.start+1440)%1440,"",ic("lock",14)]]:[]),...S.locks.filter(l=>l.k==="time"&&l.d.has(3)).map(l=>[l.a,(l.b-l.a+1440)%1440,"",ic("lock",14)])],hit=bars.some(([a,l])=>(now-a+1440)%1440<l),bad=!S.perm;
   return[div("nav",el("span"),el("h2",{},"アプリ休み"),el("span")),
-  div("k",div("now2"+(bad?" bad":hit?" off":""),el("b",{},ic(bad?"late":hit?"lock":"check",32)),bad?"止まっています":hit?"いまは休み":"いま使える",bad&&btn("直す",()=>set({perm:true}),"act",{style:"margin-left:auto"})),el("div",{style:"margin-top:10px"},strip(bars,"lk",now),axis())),
+  div("k",div("now2"+(bad?" bad":hit?" off":""),el("b",{},ic(bad?"late":hit?"lock":"check",24)),bad?"停止中":hit?"休み中":"使用できます",bad&&btn("再開",()=>set({perm:true}),"act",{style:"margin-left:auto"})),el("div",{style:"margin-top:10px"},strip(bars,"lk",now),axis())),
   S.locks.map((l,i)=>l.k==="use"&&(()=>{const cut=l.late?30:0,m=Math.max(0,l.m-cut),left=Math.max(0,m-l.used);return el("button",{type:"button",class:"tile","aria-label":`1日${dur(l.m)}まで。あと${left}分`,on:()=>lockEdit(i)},el("div",{class:"row",style:"justify-content:flex-start;gap:14px"},el("div",{class:"ring",style:`--v:${m?left/m*100:0}%`},el("span",{},"あと"),b(left+"分")),el("div",{class:"grow"},apps(),el("div",{class:"t",style:"margin-top:6px"},ic("hour",22),dur(l.m),cut?el("span",{class:"tag bad"},"−"+cut+"分"):""))),dots(l.d))})()),
   on&&el("button",{type:"button",class:"tile","aria-label":`${mm(f.start)}から${untilText()}まで休み。約束の予定`,on:()=>set({scene:1,nf:null})},div("t",ic("moon",26),mm(f.start)+" → "+(f.until==="clock"?"朝":"")+mm(end),apps()),dots(f.days,true)),
   S.locks.map((l,i)=>l.k==="time"&&el("button",{type:"button",class:"tile","aria-label":`${mm(l.a)}から${mm(l.b)}まで休み`,on:()=>lockEdit(i)},div("t",ic("moon",26),mm(l.a)+" → "+mm(l.b),apps()),dots(l.d))),
-  S.locks.length+(on?1:0)<20&&btn([ic("plus",24),"ふやす"],addLock,"addb")]},
+  S.locks.length+(on?1:0)<20&&btn([ic("plus",24),"追加"],addLock,"addb")]},
  foot(){return tabs(3)}},
-{name:"約束の変更",clock:"22:25",title:"「今日」と「あした」を並べて、かわる所だけ赤くする",notes:["左が今日、右があした。今日の約束は、かえられない","時間をずらす、お助けを切る、消すのは、あしたから","お助けを足すのは、今日から効く","「もどす」で、元の形に戻る","予定の画面で「保存」を押すと、この画面が出る"],hint:"下の絵を押して、右側がどう変わるか見てください",
+{name:"約束の変更",clock:"22:25",title:"「今日」と「あした」を並べて、かわる所だけ赤くする",notes:["左が今日、右があした。今日の約束は、かえられない","時間をずらす、お助けを切る、消すのは、明日から","お助けを足すのは、今日から効く","「元に戻す」で、元の形に戻る","予定の画面で「保存」を押すと、この画面が出る"],hint:"下の絵を押して、右側がどう変わるか見てください",
  draw(){const f=S.f,o=S.base||(S.base=copy(f)),or=k=>o[k]||f[k],diff=["start","len","nag","code","lock"].some(k=>o[k]!==f[k])||f.gone||!f.promise;
   const icons=(q,mark)=>div("hi",[["nag","bell","知らせる"],["code","code","バーコード"],["lock","lock","アプリ休み"]].map(([k,i,n])=>el("b",{class:(q(k)?"":"no")+(mark&&o[k]!==f[k]?" df":""),role:"img","aria-label":n+(q(k)?"あり":"なし")},ic(i,20))));
   const gone=f.gone||!f.promise,flip=(k,i,n)=>big(i,n,()=>setF({[k]:!f[k]}),"",f[k]?"check":"");
   return[div("nav",btn(ic("close",26),()=>set({scene:1,nf:null}),"ib",{"aria-label":"やめる"}),el("h2",{},f.name),el("span")),
   div("two",el("div",{class:"td"},div("hd",ic("lock",18),"今日"),div("h",mm(o.start)),div("sm","→ "+mm(o.start+o.len)),icons(or)),ic("arrow",26),
-   el("div",{class:diff?"new":""},div("hd","あしたから"),gone?[div("h ch","なし"),div("sm"," "),el("div",{style:"height:44px"})]:[div("h"+(o.start!==f.start?" ch":""),mm(f.start)),div("sm"+(o.start+o.len!==f.start+f.len?" ch":""),"→ "+mm(f.start+f.len)),icons(k=>f[k],true)])),
-  el("p",{class:"cap",style:"margin:10px 0 2px"},diff?"今日はこのまま。あしたからかわります":"今日の分はかえられません"),
+   el("div",{class:diff?"new":""},div("hd","明日から"),gone?[div("h ch","なし"),div("sm"," "),el("div",{style:"height:44px"})]:[div("h"+(o.start!==f.start?" ch":""),mm(f.start)),div("sm"+(o.start+o.len!==f.start+f.len?" ch":""),"→ "+mm(f.start+f.len)),icons(k=>f[k],true)])),
+  el("p",{class:"cap",style:"margin:10px 0 2px"},diff?"今日は変わりません。明日から変わります":"今日の分は変更できません"),
   !gone&&[div("g2",big("clock","時間",timeSheet),flip("nag","bell","知らせる")),div("g2",flip("code","code","バーコード"),flip("lock","lock","アプリ休み"))],
-  div("g2",big("undo","もどす",()=>{S.f=copy(S.base);set({})}),!gone&&big("trash","消す",()=>ask("あしたから消しますか？","今日の約束は残ります。",[["あしたから消す",()=>setF({gone:true}),null,"red"],["やめる"]]),"del"))]},
- foot(){return div("foot",btn("決める",()=>{const f=S.f,ch=S.base&&["start","len","nag","code","lock"].some(k=>S.base[k]!==f[k])||f.gone;S.scene=0;say(ch?"あしたからかわります":"そのままにしました")},"main"))}},
+  div("g2",big("undo","元に戻す",()=>{S.f=copy(S.base);set({})}),!gone&&big("trash","削除",()=>ask("明日から削除しますか？","今日の約束は残ります。",[["明日から削除",()=>setF({gone:true}),null,"red"],["やめる"]]),"del"))]},
+ foot(){return div("foot",btn("保存",()=>{const f=S.f,ch=S.base&&["start","len","nag","code","lock"].some(k=>S.base[k]!==f[k])||f.gone;S.scene=0;say(ch?"明日から変わります":"変更はありません")},"main"))}},
 {name:"設定",cmp:true,clock:"20:50",title:"絵を押すだけ。困ったら、一番上の色を見る",notes:["一番上は、ちゃんと動いているかの2つ。止まっていたら赤くなる","ホームの絵は、見本を見て選ぶ","ほかは6つの絵から入る。開いた先も、同じ押し方","遅れの数え方は、図で選ぶ"],hint:"「止まったとき」を押し、次に6つの絵を順に開いてください",
  tools(){return S.ver?[div("tool","アプリ休みの許可",seg([[true,"動いている"],[false,"止まったとき"]],S.perm,v=>set({perm:v})))]:[]},
  draw(){
   if(!S.ver)return[div("nav",el("span"),el("h2",{},"設定"),el("span")),div("card",el("h3",{},"時間の予定"),line("保存スケジュールを適用")),div("card",el("h3",{},"カテゴリ"),line("カテゴリ管理",null,"›")),div("card",el("h3",{},"実施記録"),el("div",{style:"margin-top:8px"},seg([["end","終了時刻のみ"],["both","開始・終了の合計"]],"end",()=>{})),el("p",{class:"note2"},"変更すると翌日0:00から適用されます")),div("card",el("h3",{},"テスト用"),line(el("span",{class:"red"},"サインアウト")))];
   const th=(i)=>{const g=document.createElementNS("http://www.w3.org/2000/svg","svg");g.setAttribute("viewBox","0 0 350 130");g.setAttribute("class","sc");g.setAttribute("aria-hidden","true");g.innerHTML=Scenes.draw(i,{t:960,ps:scenePs(2,0).map(x=>x.s<960?{...x,a:x.s,e:x.s+x.l}:{...x,a:Infinity,e:Infinity}),days:S.kept,season:S.season,found:true,clockw:20000,still:true,id:"th"});return g};
   return[div("nav",el("span"),el("h2",{},"設定"),el("span")),
-   div("g2",big("bell","通知",()=>say("通知は動いています"),"","check"),S.perm?big("lock","アプリ休み",()=>say("アプリ休みは動いています"),"","check"):big("lock","止まっています",()=>{S.perm=true;say("直りました")},"ng","late")),
-   div("k",div("lab",ic("sun",22),"ホームの絵"),div("thumbs",el("button",{type:"button","aria-pressed":String(S.fixed<0),on:()=>set({fixed:-1})},div("im",ic("cal",34)),"日がわり"),Scenes.names.map((n,i)=>el("button",{type:"button","aria-pressed":String(S.fixed===i),on:()=>set({fixed:i})},div("im",th(i)),n)))),
-   div("g3",big("heart","絵と色",()=>set({scene:6})),big("code","バーコード",codeSheet),big("cal","いつもの日",()=>set({scene:8})),big("clock","最初の時間",firstSheet),big("late","遅れ",lateSheet),big("person","わたし",meSheet))]},
+   div("g2",big("bell","通知",()=>say("通知は動いています"),"","check"),S.perm?big("lock","アプリ休み",()=>say("アプリ休みは動いています"),"","check"):big("lock","停止中",()=>{S.perm=true;say("再開しました")},"ng","late")),
+   div("k",div("lab",ic("sun",22),"ホームの絵"),div("thumbs",el("button",{type:"button","aria-pressed":String(S.fixed<0),on:()=>set({fixed:-1})},div("im",ic("cal",34)),"日替わり"),Scenes.names.map((n,i)=>el("button",{type:"button","aria-pressed":String(S.fixed===i),on:()=>set({fixed:i})},div("im",th(i)),n)))),
+   div("g3",big("tag","絵と色",()=>set({scene:6})),big("code","バーコード",codeSheet),big("cal","いつもの日",()=>set({scene:8})),big("clock","初期値",firstSheet),big("late","遅れの計算",lateSheet),big("person","アカウント",meSheet))]},
  foot(){return S.ver?tabs(4):null}},
 {name:"カテゴリ",clock:"20:50",title:"好きな絵と色を付けられる",notes:["カテゴリに絵を付ける。12の絵と8つの色から選ぶ","絵のない、前に作ったカテゴリは頭文字を出す","予定で使っているカテゴリは消せない（今と同じ）"],hint:"「英語」を押して、絵を付けてみてください",
- draw(){return[div("nav",btn(ic("close",26),()=>set({scene:5}),"ib",{"aria-label":"閉じる"}),el("h2",{},"絵と色"),el("span")),div("k",div("gc",CATS.map((c,i)=>el("button",{type:"button",on:()=>catEdit(i)},el("i",{style:"--c:"+c.c},face(c,32)),c.n)),el("button",{type:"button",on:()=>catEdit(-1)},el("i",{class:"ad"},ic("plus",28)),"ふやす")))]}},
+ draw(){return[div("nav",btn(ic("close",26),()=>set({scene:5}),"ib",{"aria-label":"閉じる"}),el("h2",{},"絵と色"),el("span")),div("k",div("gc",CATS.map((c,i)=>el("button",{type:"button",on:()=>catEdit(i)},el("i",{style:"--c:"+c.c},face(c,26)),c.n)),el("button",{type:"button",on:()=>catEdit(-1)},el("i",{class:"ad"},ic("plus",28)),"追加")))]}},
 {name:"プライベート予定",clock:"20:50",title:"カレンダーを押すだけで、日にちが決まる",notes:["1回押すと1日。もう1つ押すと、そこまでの何日か","くり返しは5つから選ぶ","終わりの日は、くり返すときだけ出る","メモは、書きたいときだけ開く"],hint:"カレンダーで、始まりの日と終わりの日を続けて押してください",
- draw(){const v=S.pv,up=p=>{Object.assign(v,p);draw()},inp=el("input",{id:"pn",class:"fld",value:v.n,maxlength:"50",placeholder:"何をする？","aria-label":"名前"});inp.oninput=()=>{v.n=inp.value;$("foot").querySelector(".main").disabled=!v.n.trim()};
+ draw(){const v=S.pv,up=p=>{Object.assign(v,p);draw()},inp=el("input",{id:"pn",class:"fld",value:v.n,maxlength:"50",placeholder:"予定名","aria-label":"名前"});inp.oninput=()=>{v.n=inp.value;$("foot").querySelector(".main").disabled=!v.n.trim()};
   const memo=el("input",{id:"pm",class:"fld",value:v.memo,placeholder:"メモ","aria-label":"メモ",style:"font-size:1rem"});memo.oninput=()=>{v.memo=memo.value};
-  return[div("nav",btn(ic("close",26),()=>set({scene:0}),"ib",{"aria-label":"やめる"}),el("h2",{},"プライベート"),btn(ic("trash",24),()=>ask("消しますか？",null,[["消す",()=>say("消しました"),null,"red"],["やめる"]]),"ib",{"aria-label":"消す"})),
+  return[div("nav",btn(ic("close",26),()=>set({scene:0}),"ib",{"aria-label":"やめる"}),el("h2",{},"プライベート"),btn(ic("trash",24),()=>ask("削除しますか？",null,[["削除",()=>say("削除しました"),null,"red"],["やめる"]]),"ib",{"aria-label":"削除"})),
   div("k",inp,el("div",{class:"cols",style:"margin-top:8px"},COL.map((c,k)=>btn(el("i",{style:"--c:"+c},v.c===c&&ic("check",18)),()=>up({c}),"",{"aria-pressed":String(v.c===c),"aria-label":"色"+(k+1)})))),
   div("k",calendar(v.a,v.b,v.c,n=>up(v.a===v.b&&n>v.a?{b:n}:{a:n,b:n})),el("p",{class:"cap"},v.a===v.b?md(v.a):`${md(v.a)} 〜 ${md(v.b)}（${v.b-v.a+1}日間）`)),
   div("k",div("reps",[["once","one","1回"],["day","sun","毎日"],["week","loop","毎週"],["month","cal","毎月"],["year","gift","毎年"]].map(([k,i,n])=>el("button",{type:"button","aria-pressed":String(v.rep===k),on:()=>up({rep:k,d:k==="week"&&!v.d.size?new Set([dt(v.a).getUTCDay()]):v.d})},ic(i,24),n))),v.rep==="week"&&el("div",{style:"margin-top:8px"},weekRow(v.d,d=>d.size&&up({d}))),
-   v.rep!=="once"&&el("div",{style:"margin-top:8px"},seg([[0,"ずっと"],[1,v.u?md(v.u)+"まで":"この日まで"]],v.u?1:0,k=>k?untilSheet():up({u:0})))),
+   v.rep!=="once"&&el("div",{style:"margin-top:8px"},seg([[0,"期限なし"],[1,v.u?md(v.u)+"まで":"期限を設定"]],v.u?1:0,k=>k?untilSheet():up({u:0})))),
   v.memo||v.open?div("k",memo):btn([ic("memo",22),"メモ"],()=>up({open:true}),"addb",{style:"min-height:48px"})]},
  foot(){return div("foot",btn("保存",()=>{S.scene=0;say("「"+S.pv.n.trim()+"」を保存しました")},"main",{disabled:!S.pv.n.trim()}))}},
 {name:"保存スケジュール",clock:"20:50",title:"いつもの1日を、まるごと入れる",notes:["保存した1日を、色の帯で見せる。文字を読まずに見分けられる","曜日を押すと毎週。押さなければ、カレンダーで1日だけ","入れる前と後を、2本の帯で見比べる","前からある予定が消えるときは、赤で知らせる"],hint:"1日を選び、曜日を押したり離したりしてください",
  draw(){const bar=r=>r.map(([a,l,c])=>[a,l,CATS[c]?.c||COL[7]]),cur=S.sets[S.si],now=[[420,30,1],[750,45,0],[1140,40,4],[1260,45,0]];
   return[div("nav",btn(ic("close",26),()=>set({scene:5}),"ib",{"aria-label":"閉じる"}),el("h2",{},"いつもの日"),el("span")),
-  S.sets.map((x,i)=>el("button",{type:"button",class:"tile","aria-pressed":String(S.si===i),style:S.si===i?"outline:3px solid #2e7d52":"",on:()=>set({si:i})},el("div",{class:"t",style:"margin-bottom:8px"},x.n,el("span",{class:"val",style:"margin-left:auto"},x.r.length+"つ"),S.si===i&&el("span",{style:"color:var(--leaf);display:grid"},ic("check",24))),strip(bar(x.r)))),axis(),
+  S.sets.map((x,i)=>el("button",{type:"button",class:"tile","aria-pressed":String(S.si===i),style:S.si===i?"outline:3px solid #2e7d52":"",on:()=>set({si:i})},el("div",{class:"t",style:"margin-bottom:8px"},x.n,el("span",{class:"val",style:"margin-left:auto"},x.r.length+"件"),S.si===i&&el("span",{style:"color:var(--leaf);display:grid"},ic("check",24))),strip(bar(x.r)))),axis(),
   div("k",weekRow(S.sd,d=>set({sd:d})),S.sd.size?(S.sd.has(0)||S.sd.has(6)?el("p",{class:"cap"},"毎週"):el("button",{type:"button",class:"hol",role:"switch","aria-checked":String(!!S.sh),on:()=>set({sh:!S.sh})},ic(S.sh?"check":"cal",20),"祝日は休み")):el("div",{style:"margin-top:6px"},calendar(S.sday,S.sday,"#2e7d52",n=>n>=dn(2026,11,30)?set({sday:n}):say("これからの日を選んでください")))),
-  div("k",el("div",{class:"lab",style:"color:var(--muted)"},"今"),strip(bar(now)),el("div",{style:"display:grid;place-items:center;color:var(--leaf);transform:rotate(90deg);height:30px"},ic("arrow",22)),div("lab",cur.n,btn(ic("pencil",20),()=>say("ここで中身を1つずつ直せます"),"ib",{"aria-label":"中身を直す",style:"margin-left:auto;height:44px"})),strip(bar(cur.r)),el("p",{class:"cap",style:"color:var(--dusk)"},"前の"+now.length+"つは消えます"))]},
- foot(){return div("foot",btn(S.sd.size?"毎週入れる":md(S.sday)+"に入れる",()=>{const n=S.sets[S.si].n;S.scene=0;say("「"+n+"」を入れました")},"main"))}}
+  div("k",el("div",{class:"lab",style:"color:var(--muted)"},"今"),strip(bar(now)),el("div",{style:"display:grid;place-items:center;color:var(--leaf);transform:rotate(90deg);height:30px"},ic("arrow",22)),div("lab",cur.n,btn(ic("pencil",20),()=>say("ここで中身を1つずつ直せます"),"ib",{"aria-label":"中身を直す",style:"margin-left:auto;height:44px"})),strip(bar(cur.r)),el("p",{class:"cap",style:"color:var(--dusk)"},"今の"+now.length+"件は削除されます"))]},
+ foot(){return div("foot",btn(S.sd.size?"毎週に適用":md(S.sday)+"に適用",()=>{const n=S.sets[S.si].n;S.scene=0;say("「"+n+"」を適用しました")},"main"))}}
 ];
 function draw(){const s=scenes[S.scene],a=document.activeElement,key=a?.closest?.("#screen,#foot,#tools")?(a.getAttribute("aria-label")||a.textContent):null,scr=$("screen"),top=scr.dataset.s==String(S.scene)+S.page?scr.scrollTop:0;
  $("ver").hidden=!s.cmp;[...$("ver").children].forEach(x=>x.setAttribute("aria-pressed",String(+x.dataset.v===S.ver)));
@@ -433,6 +437,8 @@ function draw(){const s=scenes[S.scene],a=document.activeElement,key=a?.closest?
  $("clock").textContent=typeof s.clock==="function"?s.clock():s.clock;$("nt").textContent=s.title;$("nl").replaceChildren(...s.notes.map(t=>el("li",{},t)));$("ny").textContent=s.hint;
  if(key)[...document.querySelectorAll("#screen button,#foot button,#tools button")].find(x=>(x.getAttribute("aria-label")||x.textContent)===key)?.focus({preventScroll:true})}
 $("scenes").replaceChildren(...scenes.map((s,i)=>btn(s.name,()=>{S.nf=null;if(i===1)S.base=copy(S.f);if(i===4&&!S.base)S.base=copy(S.f);S.toast="";S.page="lock";S.started=null;S.t=S.f.start;set({scene:i})},"")));
+const FONT=['"IBM Plex Sans JP",sans-serif','"Zen Kaku Gothic New",sans-serif','-apple-system,BlinkMacSystemFont,"Hiragino Sans",sans-serif'];let fi=0;try{fi=+localStorage.getItem("tm-font")||0}catch{}
+const useFont=n=>{fi=n;document.documentElement.style.setProperty("--f",FONT[n]);[...$("fonts").children].forEach((x,i)=>x.setAttribute("aria-pressed",String(i===n)));try{localStorage.setItem("tm-font",n)}catch{}};[...$("fonts").children].forEach((x,i)=>x.onclick=()=>useFont(i));useFont(fi);
 [...$("ver").children].forEach(x=>x.onclick=()=>set({ver:+x.dataset.v}));
 draw();
 }

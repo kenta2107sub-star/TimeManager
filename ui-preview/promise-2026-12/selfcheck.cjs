@@ -38,28 +38,28 @@ const path = require("node:path");
   await press("SNSを開いてみる"); await shows("ロックの時間外");
   await scene("アプリロック"); await hides("約束");
 
-  await scene("予定の設定"); await flip("アプリ休み"); await press("1時間半"); await press("アプリ休みを細かく決める"); await press("0:00まで"); await press("これでよし");
+  await scene("予定の設定"); await flip("アプリ休み"); await press("1時間半"); await press("アプリ休みを細かく決める"); await press("0:00まで"); await press("完了");
   const named = name => page.locator("#device").getByRole("button", { name, exact: true });
   const card = async (name, want) => assert((await named(name).count()) === want, `${name} が ${want} 件`);
-  await scene("アプリロック"); await shows("22:30 → 0:00"); await shows("約束"); await shows("いま使える"); await card("1日1時間30分まで。あと18分", 1);
-  await press("ふやす"); await press("時間を決めて"); await press("始まりを増やす"); await press("これでよし"); await card("9:15から12:00まで休み", 1);
-  await press("9:15から12:00まで休み"); await press("消す"); await card("9:15から12:00まで休み", 0);
-  // 今日はそのまま、あしたからかわる
-  await scene("約束の変更"); await press("もどす"); await shows("今日の分はかえられません");
-  await press("時間"); for (let i = 0; i < 6; i++) await press("始まりを増やす"); await press("これでよし");
-  assert(/今日\s*22:30[\s\S]*あしたから\s*23:00/.test(await page.locator(".two").innerText()), "今日は22:30、あしたは23:00");
-  await press("もどす"); await shows("今日の分はかえられません");
-  await press("消す"); await press("あしたから消す"); await shows("なし"); await press("もどす"); await hides("なし");
-  await scene("設定"); await tool("止まったとき"); await press("止まっています"); await hides("止まっています");
-  await press("遅れ"); await press("終わりだけ"); assert.strictEqual(await named("終わりだけ").getAttribute("aria-pressed"), "true"); await press("これでよし");
+  await scene("アプリロック"); await shows("22:30 → 0:00"); await shows("約束"); await shows("使用できます"); await card("1日1時間30分まで。あと18分", 1);
+  await press("追加"); await press("時間帯"); await press("開始を増やす"); await press("完了"); await card("9:15から12:00まで休み", 1);
+  await press("9:15から12:00まで休み"); await press("削除"); await card("9:15から12:00まで休み", 0);
+  // 今日はそのまま、明日からかわる
+  await scene("約束の変更"); await press("元に戻す"); await shows("今日の分は変更できません");
+  await press("時間"); for (let i = 0; i < 6; i++) await press("開始を増やす"); await press("完了");
+  assert(/今日\s*22:30[\s\S]*明日から\s*23:00/.test(await page.locator(".two").innerText()), "今日は22:30、あしたは23:00");
+  await press("元に戻す"); await shows("今日の分は変更できません");
+  await press("削除"); await press("明日から削除"); await shows("なし"); await press("元に戻す"); await hides("なし");
+  await scene("設定"); await tool("止まったとき"); await press("停止中"); await hides("停止中");
+  await press("遅れ"); await press("終了のみ"); assert.strictEqual(await named("終了のみ").getAttribute("aria-pressed"), "true"); await press("完了");
   // カテゴリ：絵を付ける、足す、使用中は消せない
   await scene("カテゴリ"); await press("英語"); await press("絵 music"); await named("保存").click(); assert(await page.locator(".gc button", { hasText: "英語" }).locator("svg").count(), "英語に絵が付く");
-  await press("ふやす"); await page.locator("#cn").fill("ピアノ"); await named("保存").click(); await shows("ピアノ");
-  await press("睡眠"); await shows("消せません"); await page.keyboard.press("Escape");
+  await press("追加"); await page.locator("#cn").fill("ピアノ"); await named("保存").click(); await shows("ピアノ");
+  await press("睡眠"); await shows("削除できません"); await page.keyboard.press("Escape");
   // プライベート予定：2回押すと期間、なければ保存できない
-  await scene("プライベート予定"); await press("12月28日"); await press("12月31日"); await shows("4日間"); await press("毎週"); await shows("ずっと"); await press("この日まで"); await press("これでよし"); await shows("1月27日まで");
+  await scene("プライベート予定"); await press("12月28日"); await press("12月31日"); await shows("4日間"); await press("毎週"); await shows("期限なし"); await press("期限を設定"); await press("完了"); await shows("1月27日まで");
   await page.locator("#pn").fill(""); assert(await page.locator("#foot .main").isDisabled()); await page.locator("#pn").fill("旅行"); await press("保存"); await shows("「旅行」を保存しました");
-  await scene("保存スケジュール"); await shows("12月31日に入れる"); await press("月曜"); await press("毎週入れる"); await shows("を入れました");
+  await scene("保存スケジュール"); await shows("12月31日に適用"); await press("月曜"); await press("毎週に適用"); await shows("を適用しました");
   await scene("ホーム");
   // 赤い線が枠の一番上に来ること。夜遅くは、下の余白がないと届かない
   const gap = () => page.evaluate(() => document.querySelector(".pin").getBoundingClientRect().top - document.querySelector(".inner").getBoundingClientRect().top);
@@ -98,7 +98,7 @@ const path = require("node:path");
   // 新しい予定は、絵を1つ押して保存するだけ
   await tool("水曜日"); await tool("14:00"); await press("時間の予定を追加");
   assert(await page.locator("#foot button").isDisabled(), "絵を選ぶ前は保存できない");
-  await page.locator(".cats button", { hasText: "運動" }).click(); await press("保存"); await shows("「運動」を作りました"); await shows("21:00〜21:30");
+  await page.locator(".cats button", { hasText: "運動" }).click(); await press("保存"); await shows("「運動」を追加しました"); await shows("21:00〜21:30");
   // 曜日：全部で毎日、なしで1回だけ
   await scene("予定の設定"); for (const d of "土日") await press(d + "曜"); await shows("毎日");
   for (const d of "月火水木金土日") await press(d + "曜"); await shows("12月30日だけ");
