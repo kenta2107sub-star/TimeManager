@@ -1,0 +1,164 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ホームの絵の4案</title>
+<meta name="claude:search" content="TimeManagerのホーム上部の挿絵を、約束の進み具合で動く絵に変える4案（列車、町の灯り、窓辺の猫、季節の見つけもの）を見比べるプレビュー。時刻のつまみと早送りで、朝から夜までの変化を試せる。">
+<link rel="icon" href="data:,">
+<style>
+:root{color-scheme:light;--bg:#dce8db;--card:#fff;--ink:#1f2a22;--muted:#55655a;--leaf:#206045;--soft:#cfe6d6;--line:#cbd9c9;--track:#c9d8c8}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]){color-scheme:dark;--bg:#0d140f;--card:#1e2a22;--ink:#e6efe5;--muted:#a3b5a6;--leaf:#6fcb95;--soft:#23402f;--line:#33453a;--track:#33453a}}
+:root[data-theme=dark]{color-scheme:dark;--bg:#0d140f;--card:#1e2a22;--ink:#e6efe5;--muted:#a3b5a6;--leaf:#6fcb95;--soft:#23402f;--line:#33453a;--track:#33453a}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 -apple-system,BlinkMacSystemFont,"Hiragino Sans","Yu Gothic",sans-serif;overflow-x:clip}
+h1,h2,p{margin:0}
+main{max-width:860px;margin:auto;padding:22px 16px 40px}
+h1{font-size:1.75rem;line-height:1.2}
+.lead{margin-top:6px;color:var(--muted)}
+.ctl{position:sticky;top:0;z-index:5;margin:14px -16px 0;padding:10px 16px;background:var(--bg);border-bottom:1px solid var(--line)}
+.ctl .r{display:flex;align-items:center;gap:10px}
+#clock{font-size:1.5rem;font-weight:800;font-variant-numeric:tabular-nums;width:4.2ch;flex:none}
+input[type=range]{flex:1;height:44px;margin:0;accent-color:#2e7d52}
+button{min-height:44px;border:0;border-radius:99px;background:var(--card);color:var(--ink);font:inherit;font-size:.9375rem;font-weight:700;padding:0 16px;cursor:pointer}
+button:focus-visible,input:focus-visible{outline:3px solid #3e8fc4;outline-offset:2px}
+#play{background:#2e7d52;color:#fff;flex:none}
+[aria-pressed=true]{background:#1b5137;color:#fff}
+.set{display:flex;gap:6px;overflow-x:auto;margin:8px -16px 0;padding:0 16px;scrollbar-width:none}.set button{flex:none}
+#say{margin-top:6px;font-size:.9375rem;color:var(--muted);min-height:1.55em}
+section{margin-top:26px}
+section h2{margin-top:10px;font-size:1.25rem;line-height:1.35}
+.pick{display:inline-block;margin-left:8px;padding:1px 10px;border-radius:99px;background:var(--soft);color:var(--leaf);font-size:.8125rem;vertical-align:2px}
+.why{margin-top:4px;color:var(--muted);font-size:.9375rem;max-width:44em}
+.pic{position:relative;max-width:430px;margin-top:10px;border-radius:12px;overflow:hidden;box-shadow:0 3px 12px #1f2a2233}
+.pic svg{display:block;width:100%;height:auto;touch-action:manipulation}
+.date{position:absolute;left:50%;top:7px;transform:translateX(-50%);padding:3px 14px;border-radius:99px;background:#ffffffe6;color:#1f2a22;font-size:.875rem;font-weight:700;white-space:nowrap}
+.pic b{position:absolute;top:0;width:44px;height:38px;display:grid;place-items:center;color:#fff;font-size:1.375rem;text-shadow:0 1px 3px #0008}
+.seas{display:flex;gap:6px;margin-top:8px}.seas button{padding:0 14px}
+@media(min-width:820px){section{display:grid;grid-template-columns:430px 1fr;column-gap:28px;align-items:start}section .pic{grid-row:1/4;margin-top:0}section h2{margin-top:0}.seas{margin-top:12px}}
+</style>
+</head>
+<body><main>
+<h1>ホームの絵の4案</h1>
+<p class="lead">時刻を動かすか「1日を早送り」を押すと、4つとも動きます。</p>
+<div class="ctl"><div class="r"><span id="clock"></span><input id="time" type="range" min="360" max="1435" step="1" aria-label="時刻"><button type="button" id="play">1日を早送り</button></div>
+<div class="set" id="set"></div><p id="say" role="status"></p></div>
+<div id="list"></div>
+</main>
+<script>
+{
+const $=i=>document.getElementById(i),mm=m=>`${Math.floor(m/60)}:${String(Math.floor(m)%60).padStart(2,"0")}`;
+const still=matchMedia("(prefers-reduced-motion:reduce)").matches;
+let t=1355,late=true,playing=false,season=0,found=false,clockw=0;
+const P=()=>[[420,30,"朝の運動",0],[750,45,"勉強",0],[1260,45,"読書",0],[1350,50,"寝る準備",late?25:0]].map(([s,l,n,d],i)=>({s,l,n,i,a:s+d,e:s+d+l,x:[52,130,208,286][i],late:d}));
+const state=p=>t<p.s?"yet":t<p.a?"wait":t<p.e?"doing":"done";
+const full=c=>c.length===4?"#"+[...c.slice(1)].map(x=>x+x).join(""):c;
+const mix=(a,b,k,_=(a=full(a),b=full(b)))=>"#"+[1,3,5].map(i=>Math.round(parseInt(a.slice(i,i+2),16)*(1-k)+parseInt(b.slice(i,i+2),16)*k).toString(16).padStart(2,"0")).join("");
+const KEY=[[360,"#f9b8a8","#ffe6b8",.12],[425,"#fbd0b0","#fff0c9",.04],[470,"#a9d9f0","#eaf6ee",0],[1000,"#8ecbee","#e3f3f4",0],[1040,"#f6b98a","#ffe3ae",.06],[1080,"#f0885f","#ffc98a",.2],[1125,"#6a4a86","#e58a72",.55],[1200,"#1f2852","#4a4f86",.85],[1435,"#141b3d","#2f3a6b",1]];
+function sky(){let i=0;while(i<KEY.length-2&&t>KEY[i+1][0])i++;const[a,b]=[KEY[i],KEY[i+1]],k=Math.min(1,Math.max(0,(t-a[0])/(b[0]-a[0])));return{top:mix(a[1],b[1],k),low:mix(a[2],b[2],k),n:a[3]+(b[3]-a[3])*k}}
+const dim=(c,n,to="#141b3d")=>mix(c,to,n*.62);
+const wave=(sp,ph=0)=>still?0:Math.sin(clockw/1000*sp+ph);
+const cir=(x,y,r,f,o="")=>`<circle cx="${x}" cy="${y}" r="${r}" fill="${f}" ${o}/>`,rec=(x,y,w,h,f,r=0,o="")=>`<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="${r}" fill="${f}" ${o}/>`,pa=(d,f,o="")=>`<path d="${d}" fill="${f}" ${o}/>`,ln=(d,c,w,o="")=>`<path d="${d}" fill="none" stroke="${c}" stroke-width="${w}" stroke-linecap="round" stroke-linejoin="round" ${o}/>`;
+const tx=(x,y,s,f="#fff",o="")=>`<text x="${x}" y="${y}" fill="${f}" font-size="9" font-weight="700" ${o}>${s}</text>`;
+const STAR=[...Array(26)].map((_,i)=>[(i*61+17)%346,(i*37+9)%58+3,.6+(i%3)*.35]);
+function heaven(id,more=1){const s=sky(),day=(t-360)/(1140-360),ng=(t-1080)/(1435-1080);
+ return`<defs><linearGradient id="${id}" x2="0" y2="1"><stop stop-color="${s.top}"/><stop offset="1" stop-color="${s.low}"/></linearGradient></defs>${rec(0,0,350,130,`url(#${id})`)}`+
+ (s.n>.4?STAR.map(([x,y,r],i)=>cir(x,y,r*more,"#fff8dc",`opacity="${Math.max(0,(s.n-.4)*1.5*(.65+.35*wave(1.6,i))).toFixed(2)}"`)).join(""):"")+
+ (day<1.02?cir(20+day*310,86-Math.sin(Math.max(0,day)*Math.PI)*58,12,"#ffd34d"):"")+
+ (ng>.05?(x=>cir(x,34-ng*8,11,"#f6ecc0")+cir(x+5,31-ng*8,9.5,s.top))(40+ng*70):"")}
+const cloud=(x,y,k,c,o)=>`<g transform="translate(${x} ${y}) scale(${k})" opacity="${o}">${cir(0,0,8,c)+cir(10,-4,10,c)+cir(21,0,8,c)+rec(-3,0,28,8,c,4)}</g>`;
+const clouds=(n,sp=1)=>[[60,30,.9],[190,22,.7],[290,38,1]].map(([x,y,k],i)=>cloud(((x+(still?0:clockw/1000*2.2*sp))%400)-30,y,k,dim("#ffffff",n,"#39406e"),.85-.45*n)).join("");
+
+/* 列車：次の約束の駅へ、時刻どおりに走る。始めるまで駅で止まって待つ */
+function rail(){const s=sky(),n=s.n,ps=P();let x=14,mode="run",at=null,prevE=330,px=14;
+ for(const p of ps){if(t<p.s){x=px+(p.x-px)*Math.max(0,(t-prevE)/(p.s-prevE));at=null;break}if(t<p.e){x=p.x;at=p;mode=state(p);break}prevE=p.e;px=p.x;x=null}
+ const bed=x===null;if(bed)x=Math.min(334,px+(t-prevE)/6*48);const sleep=bed&&x>=332,run=!at&&!sleep;
+ const g1=dim("#8fbf86",n),g2=dim("#5f9a62",n),g3=dim("#3f7a4d",n);const roll=still?0:clockw/1000;
+ let o=heaven("sk1")+clouds(n)+pa("M0 88 Q50 56 110 82 T230 74 T350 84V130H0Z",g1)+pa("M0 98 Q80 76 170 94 T350 90V130H0Z",g2);
+ o+=[14,92,168,250,306].map((q,i)=>rec(q-1.5,86,3,10,dim("#7b5b3e",n))+cir(q,82,7+(i%2)*2,g3)).join("")+rec(0,103,350,27,dim("#c9b48a",n));
+ for(let i=0;i<30;i++)o+=rec(i*12+2,107,5,7,dim("#8a6b4b",n),1);
+ o+=rec(0,106,350,1.8,dim("#5b5f66",n*.5))+rec(0,112,350,1.8,dim("#5b5f66",n*.5));
+ for(const p of ps){const k=state(p),c=k==="done"||k==="doing"?(p.late?"#ffb347":"#59d98c"):k==="wait"?"#ff5d4d":"#e8ece6";const lit=n>.3;
+  o+=rec(p.x-17,99,36,5,dim("#e9e2d0",n),1)+rec(p.x-13,82,2.5,17,dim("#6b4f3a",n))+rec(p.x+11,82,2.5,17,dim("#6b4f3a",n))+pa(`M${p.x-18} 83L${p.x-11} 75H${p.x+13}L${p.x+20} 83Z`,dim(["#d8574a","#3f86c4","#d98a2b","#7a62c9"][p.i],n*.7))+(lit?cir(p.x,86,9,"#ffe39a",'opacity=".45"'):"");
+  const fl=wave(3,p.i)*2;o+=rec(p.x+21,68,1.6,34,dim("#4a4f55",n*.5))+(k==="yet"?cir(p.x+21.8,68,2.4,c):pa(`M${p.x+22.5} 68q6 ${-2+fl} 13 1v8q-7 ${-2-fl} -13 1z`,c));}
+ o+=rec(322,84,26,20,dim("#f3e6cf",n))+pa("M318 86L335 71L352 86Z",dim("#a6402f",n*.7))+rec(329,90,12,9,sleep?"#2a3154":n>.3?"#ffe08a":"#9ec9de",1);
+ const bob=run?wave(14)*.5:0,w=(q,r=3.4)=>`<g transform="translate(${q} 105)">${cir(0,0,r,"#23282c")}<path d="M${-r+.8} 0H${r-.8}M0 ${-r+.8}V${r-.8}" stroke="#cfd6d2" stroke-width=".9" transform="rotate(${run?roll*260%360:20})"/></g>`,win=n>.3&&!sleep?"#ffe08a":"#cfe9f5";
+ if(!sleep)o+=`<g transform="translate(${x.toFixed(1)} ${bob.toFixed(2)})">`+rec(-33,88,17,15,"#2e7d52",2)+rec(-34.5,86,20,3,"#1b5137",1.5)+rec(-30.5,91,4.5,5,win,1)+rec(-23.5,91,4.5,5,win,1)+rec(-16,100,4,2,"#23282c")+rec(-12,85,11,18,"#c2412d",2)+rec(-13.5,82.5,14,3.2,"#7d2619",1.5)+rec(-9.5,88,6,6,win,1)+rec(-2,91,16,12,"#c2412d",5)+rec(8,83,4.5,9,"#7d2619",1)+cir(14.5,97,2,n>.3?"#fff3b0":"#f7d774")+(n>.3?pa("M15 96L46 88V105L15 99Z","#fff3b0",'opacity=".28"'):"")+[-29,-20].map(q=>w(q)).join("")+[-7,1,9].map(q=>w(q)).join("")+"</g>";
+ if(!sleep)for(let i=0;i<4;i++){const k=((still?0:clockw/1000*(run?.7:.3))+i/4)%1;o+=cir(x+10-k*(run?26:4),80-k*20,2+k*5,dim("#ffffff",n*.4),`opacity="${((1-k)*(at?.45:.8)).toFixed(2)}"`)}
+ if(mode==="wait")o+=rec(x-26,56,58,15,"#fff",7.5)+tx(x+3,66.5,t-at.s<1?"出発の時刻":`出発待ち ${Math.floor(t-at.s)}分`,"#a6402f",'text-anchor="middle"')+cir(x+15,97,3.4,"#ff5d4d",`opacity="${(.55+.45*wave(6)).toFixed(2)}"`);
+ if(sleep)o+=[0,1,2].map(i=>tx(338+i*3.4,66-i*8+wave(1.5,i),"z","#fff",`opacity="${.9-i*.2}"`)).join("");
+ return o}
+
+/* 町：守った約束の数だけ窓に灯りがつき、寝る準備が終わると一斉に消える */
+function town(){const s=sky(),n=s.n,ps=P(),off=state(ps[3])==="done",k=off?Math.min(1,(t-ps[3].e)/12):0;let o=heaven("sk2",1+k*.7)+clouds(n*.9+.05,.7);
+ const back=[[4,60,26],[34,48,20],[58,66,30],[96,52,22],[122,62,28],[156,46,20],[180,58,32],[216,50,22],[242,64,28],[274,48,24],[302,60,28],[332,54,20]];
+ o+=back.map(([x,y,w],i)=>rec(x,y,w,70,dim("#a9bccb",n*.95))+(n>.35?[0,1,2,3].map(j=>(i*3+j)%4<2&&!(k>(i%6)/6)?rec(x+4+(j%2)*9,y+7+Math.floor(j/2)*10,4,5,"#ffd97a",.5,'opacity=".75"'):"").join(""):"")).join("")+rec(0,112,350,18,dim("#7f9a7c",n))+rec(0,118,350,12,dim("#5b6570",n));
+ const roof=["#d8574a","#3f86c4","#d98a2b","#7a62c9"],wall=["#fbeed9","#f1e3ea","#e8f0dc","#f6ecd0"];
+ ps.forEach((p,i)=>{const x=22+i*84,st=state(p),on=(st==="done"||st==="doing")&&!(off&&k>i*.22),h=[34,42,36,44][i],y=114-h;
+  o+=rec(x,y,50,h,dim(wall[i],n*.95),1)+(i%2?pa(`M${x-5} ${y+1}L${x+25} ${y-17}L${x+55} ${y+1}Z`,dim(roof[i],n*.85)):pa(`M${x-5} ${y+1}L${x+4} ${y-12}H${x+46}L${x+55} ${y+1}Z`,dim(roof[i],n*.85))+rec(x+36,y-18,6,10,dim("#8b6a55",n)));
+  const wc=on?"#ffd25e":st==="wait"?(wave(5)>0||still?"#ff8a6b":"#7d4a4a"):dim("#8fa7b5",n);
+  o+=(on?cir(x+15,y+14,15+wave(1.2,i),"#ffe9a6",'opacity=".4"')+cir(x+36,y+14,15,"#ffe9a6",'opacity=".4"'):"")+[9,30].map(q=>rec(x+q,y+8,12,11,wc,1.5)+rec(x+q+5.4,y+8,1.2,11,dim(wall[i],n*.95))).join("")+rec(x+20,114-14,10,14,dim("#7b5b3e",n),1.5);
+  if(on&&!still&&i===2&&st==="doing")o+=cir(x+36,y+15,3,"#6b4a2b")+rec(x+33,y+17,6,3,"#6b4a2b",1);
+  if(st==="wait")o+=rec(x-4,y-36,60,15,"#fff",7.5)+tx(x+26,y-25.5,t-p.s<1?"時間です":`まだ ${Math.floor(t-p.s)}分`,"#a6402f",'text-anchor="middle"')});
+ [94,178,262].forEach((x,i)=>{o+=rec(x-.8,92,1.8,22,dim("#4a4f55",n*.4))+cir(x,91,3,n>.35&&!off?"#ffe9a6":"#dfe6e0")+(n>.35&&!off?cir(x,95,12,"#ffe9a6",'opacity=".25"'):"")});
+ if(!off){const cx=((still?120:clockw/1000*16)%430)-40;o+=rec(cx,117,18,5,"#c2412d",2)+rec(cx+4,113.5,9,4,"#c2412d",1.5)+cir(cx+4.5,122.5,1.9,"#23282c")+cir(cx+13.5,122.5,1.9,"#23282c")+(n>.35?pa(`M${cx+18} 118L${cx+36} 115V122L${cx+18} 120Z`,"#fff3b0",'opacity=".5"'):"")}
+ return o}
+
+/* 猫：しゃべらない。いまの約束と同じことを先に始めて待っている */
+function cat(){const s=sky(),n=s.n,ps=P(),cur=ps.find(p=>["wait","doing"].includes(state(p))),next=ps.find(p=>state(p)==="yet"),done=state(ps[3])==="done",wait=cur&&state(cur)==="wait";
+ const lamp=n>.35&&!done;const wall=mix("#f3e2c7","#33305a",done?.95:n*.55),fr=mix("#a9764a","#3b2f45",done?.8:n*.4);
+ let o=rec(0,0,350,130,wall)+`<svg x="34" y="6" width="150" height="92" viewBox="60 0 230 141" preserveAspectRatio="none">${heaven("sk3")+clouds(n)+pa("M0 100 Q90 70 180 96 T350 90V141H0Z",dim("#6da26b",n))}</svg>`+`<rect x="34" y="6" width="150" height="92" fill="none" stroke="${fr}" stroke-width="5"/>`+rec(107.5,6,3,92,fr)+rec(24,96,302,7,fr,2)+rec(0,103,350,27,mix("#d9b98c","#26264a",done?.95:n*.6));
+ o+=pa(`M28 0H52Q${46+wave(.8)*2} 50 40 96H28Z`,mix("#d8574a","#4a2f55",done?.8:n*.45))+pa(`M190 0H166Q${172-wave(.8)*2} 50 178 96H190Z`,mix("#d8574a","#4a2f55",done?.8:n*.45));
+ o+=rec(327,62,3,34,fr)+pa("M315 62L321 44H336L342 62Z",lamp?"#ffd25e":mix("#e8b04b","#4a4468",n*.8))+(lamp?pa("M313 62L300 96H350L344 62Z","#ffe9a6",'opacity=".38"'):"");
+ const c="#e08a3c",d="#b9622a",cream="#fff1dd",br=wave(1.6)*.8,pose=done?"sleep":cur?cur.n:"idle",sw=wave(wait?6:2)*(wait?9:5);
+ if(pose==="sleep"||(pose==="idle"&&t<415)){o+=`<g transform="translate(262 97)">`+pa("M-42 0Q-44 -7 -30 -8H36Q44 -7 42 0Z","#7a62c9")+pa(`M-28 -5C-32 ${-26-br} -8 ${-33-br} 8 ${-30-br}C28 ${-27-br} 32 -14 28 -5Z`,c)+ln(`M26 -8C36 -4 16 -1 -6 -5`,d,6)+cir(-16,-13,11,c)+pa("M-25 -18L-25 -29L-16 -23Z",c)+pa("M-14 -23L-7 -29L-7 -17Z",c)+ln("M-22 -12q2.5 2.5 5 0M-13 -12q2.5 2.5 5 0","#4a2c17",1.3)+pa("M-15.6 -9.5h2.4l-1.2 1.6z","#c9545a")+"</g>"+(done?[0,1,2].map(i=>tx(256+i*7,62-i*9+wave(1.5,i)*2,"z","#fff",`opacity="${.95-i*.2}"`)).join(""):"");return o}
+ const jump=pose==="朝の運動"?-Math.abs(wave(5))*13:0,look=wait?0:pose==="読書"?1.4:0,blink=!still&&clockw%3700<140;
+ o+=`<g transform="translate(264 ${97+jump})">`+ln(`M17 -5C36 -4 ${40+sw} -20 ${31+sw} -33`,c,6)+pa(`M-19 0C-22 -26 -12 ${-42-br} 0 ${-42-br}C12 ${-42-br} 22 -26 19 0Z`,c)+pa("M-9 0C-10 -16 -6 -25 0 -25C6 -25 10 -16 9 0Z",cream)+ln("M-15 -24l6 1.5M-16 -18l6 1M15 -24l-6 1.5M16 -18l-6 1",d,2)+rec(-14,-5,11,5.5,cream,2.7)+rec(3,-5,11,5.5,cream,2.7);
+ o+=`<g transform="translate(0 ${-br})">`+pa("M-16 -52L-15 -70L-3 -61Z",c)+pa("M16 -52L15 -70L3 -61Z",c)+pa("M-13 -58L-12.6 -65L-7 -61Z","#f2b5a0")+pa("M13 -58L12.6 -65L7 -61Z","#f2b5a0")+`<ellipse cx="0" cy="-48" rx="18" ry="15" fill="${c}"/>`+`<ellipse cx="0" cy="-42.5" rx="9" ry="7" fill="${cream}"/>`+ln("M-3 -62v5M0 -63v6M3 -62v5",d,1.8);
+ o+=blink?ln("M-10 -49h5M5 -49h5","#4a2c17",1.6):cir(-7.5,-49+look,wait?3.8:3,"#2b1a10")+cir(7.5,-49+look,wait?3.8:3,"#2b1a10")+cir(-6.5,-50.2+look,1.1,"#fff")+cir(8.5,-50.2+look,1.1,"#fff");
+ o+=pa("M-1.8 -45h3.6L0 -42.8Z","#c9545a")+ln("M-3 -41q1.5 1.5 3 0q1.5 1.5 3 0","#4a2c17",1.1)+ln("M-10 -43l-10 -1.5M-10 -41l-9 1.5M10 -43l10 -1.5M10 -41l9 1.5","#fff",.8)+"</g>";
+ if(pose==="読書"||pose==="勉強")o+=pa("M-17 -21L0 -17L17 -21V-7L0 -3L-17 -7Z",pose==="読書"?"#3f86c4":"#2e8b84")+pa("M-14.5 -20.5L0 -17V-4.4L-14.5 -8Z","#fff")+pa("M14.5 -20.5L0 -17V-4.4L14.5 -8Z","#f1f4f2")+ln("M-11 -16l8 2M-11 -13l8 2M11 -16l-8 2M11 -13l-8 2","#a9b5ae",1);
+ if(pose==="寝る準備")o+=rec(-5,-24,10,11,"#9fd3ef",2)+`<g transform="rotate(${wave(7)*(wait?0:8)} 0 -26)">`+ln("M2 -20L9 -37","#fff",2.6)+rec(5.5,-42,6.5,5,"#59b0e0",1)+"</g>"+pa("M-24 -31h9v17h-9z","#ff9fb0",'opacity=".95"');
+ o+="</g>";if(pose==="朝の運動")o+=cir(214,91+Math.abs(wave(5,1))*-6,6,"#d8574a");
+ if(wait)o+=rec(176,46,62,15,"#fff",7.5)+tx(207,56.5,t-cur.s<1?"待ってる":`${Math.floor(t-cur.s)}分 待ってる`,"#a6402f",'text-anchor="middle"');
+ return o}
+
+/* 季節：約束には左右されず、日ごとに景色が替わり、1つ何かが隠れている */
+const SEA=[["12月","#eef4f6","#d5e3e8","#b9ccd3"],["4月","#a9d08c","#83b86f","#5f9a56"],["8月","#6fbf73","#3f9a5b","#2a7a4a"],["10月","#d9b15a","#c98a3b","#a5642c"]];
+function year(){const s=sky(),n=s.n,[,a,b,c]=SEA[season];let o=heaven("sk4")+clouds(n);const q=x=>dim(x,n*.9);
+ o+=pa("M70 90L128 36L186 90Z",q(season===0?"#9fb3c4":"#7f9fb0"))+pa("M128 36L108 55L118 52L128 60L139 51L148 55Z",q("#fff"))+pa("M0 90Q70 66 150 88T350 78V130H0Z",q(b))+pa("M0 104Q90 84 200 102T350 96V130H0Z",q(a));
+ const tree=(x,y,k)=>rec(x-2*k,y-14*k,4*k,16*k,q("#7b5b3e"))+(season===0?[0,1,2].map(i=>pa(`M${x-(13-i*3)*k} ${y-(10+i*9)*k}L${x} ${y-(26+i*9)*k}L${x+(13-i*3)*k} ${y-(10+i*9)*k}Z`,q("#3f7a5d"))+pa(`M${x-(6-i)*k} ${y-(19+i*9)*k}L${x} ${y-(26+i*9)*k}L${x+(6-i)*k} ${y-(19+i*9)*k}Z`,q("#fff"))).join(""):cir(x-8*k,y-20*k,9*k,q(season===1?"#f7bcd0":c))+cir(x+8*k,y-20*k,9*k,q(season===1?"#f4a9c4":c))+cir(x,y-28*k,11*k,q(season===1?"#fbd0de":season===3?"#d8574a":"#4fae62")));
+ const fx=[264,262,80,286][season],pop=found?Math.min(1,1):.18;
+ o+=tree(34,104,1)+tree(312,100,1.15);
+ const hid=season===0?`<g transform="translate(${fx} ${104-pop*17})">`+pa("M-9 18Q-10 -1 0 -1Q10 -1 9 18Z","#e08a3c")+pa("M-8 3L-8 -8L-1 -1Z","#e08a3c")+pa("M8 3L8 -8L1 -1Z","#e08a3c")+pa("M-6 5Q0 15 6 5Q0 9 -6 5Z","#fff")+cir(-3,4,1.2,"#2b1a10")+cir(3,4,1.2,"#2b1a10")+cir(0,8,1.1,"#2b1a10")+"</g>"
+ :season===1?`<g transform="translate(${fx} ${104-pop*15})">`+rec(-5,-11,4,13,"#fff",2)+rec(1,-11,4,13,"#fff",2)+cir(0,5,8,"#fff")+cir(-3,4,1.2,"#c9545a")+cir(3,4,1.2,"#c9545a")+"</g>"
+ :season===2?`<g transform="translate(${fx} ${106-pop*12})">`+pa("M-11 8Q-11 -6 0 -6Q11 -6 11 8Z","#4a8a5a")+ln("M-5 6L-2 -5M5 6L2 -5M-9 1H9","#2f6b43",1.2)+cir(14,4,4,"#8fc47e")+cir(15.5,3,1,"#1f2a22")+"</g>"
+ :`<g transform="translate(${fx} ${104-pop*14})">`+cir(0,5,9,"#8b6a55")+cir(-7,-3,3,"#8b6a55")+cir(7,-3,3,"#8b6a55")+`<ellipse cx="-4" cy="4" rx="3.6" ry="2.6" fill="#4a372c"/><ellipse cx="4" cy="4" rx="3.6" ry="2.6" fill="#4a372c"/>`+cir(-3.6,4,1,"#fff")+cir(3.6,4,1,"#fff")+cir(0,8,1.3,"#2b1a10")+"</g>";
+ o+=hid+pa("M0 112Q110 98 220 109T350 106V130H0Z",q(season===0?"#ffffff":a))+(season===0?cir(262,111,13,q("#fff"))+cir(278,113,11,q("#fff")):`<g>${[-12,-4,5,13].map((d,i)=>cir(fx+d,112,7+(i%2)*2,q(c))).join("")}</g>`);
+ if(season===0)o+=cir(170,108,11,q("#fff"))+cir(170,93,8,q("#fff"))+cir(167,92,1.1,"#1f2a22")+cir(173,92,1.1,"#1f2a22")+pa("M170 94l8 1.5l-8 1.2z","#e8833a")+rec(163,99,14,3.4,"#d8574a",1.7)+rec(164,82,12,4,"#3b4a58",1)+rec(166.5,75,7,8,"#3b4a58",1)+[212,222,217].map((x,i)=>rec(x,92-(i===2?8:0),5,20+(i===2?8:0),q("#4f9a5e"),2)).join("")+rec(209,104,21,9,q("#c9b48a"),2)+cir(219,103,2.4,"#d8574a");
+ if(season===2)o+=ln("M196 108V84",q("#4f8a4a"),2.2)+[0,45,90,135,180,225,270,315].map(r=>`<ellipse cx="196" cy="74" rx="3" ry="6" fill="${q("#ffc93d")}" transform="rotate(${r} 196 82)"/>`).join("")+cir(196,82,4.6,q("#7b4a22"));
+ if(season!==2)for(let i=0;i<(season===0?26:14);i++){const v=still?i*13:clockw/1000*(season===0?11:9)+i*31,y=(v+i*17)%136,x=(i*53+wave(.9,i)*9+v*.35)%356;o+=season===0?cir(x,y,1.1+i%3*.5,"#fff",'opacity=".9"'):`<ellipse cx="${x}" cy="${y}" rx="2.6" ry="1.5" fill="${season===1?"#ffd3e0":"#e0662f"}" transform="rotate(${v*8%360} ${x} ${y})"/>`}
+ if(found)o+=rec(fx-46,62,92,16,"#fff",8)+tx(fx,73.5,["きつね","うさぎ","かめ","たぬき"][season]+"を見つけた","#206045",'text-anchor="middle"');
+ return o+`<rect data-find="1" x="${fx-30}" y="76" width="60" height="54" fill="transparent" style="cursor:pointer"/>`}
+
+const L=[[rail,"rail","約束の駅をめぐる列車","おすすめ","1つの駅が1つの約束です。列車は次の約束へ時刻どおりに走り、駅に着くと<strong>始めるまで発車しません</strong>。22:30に動けずにいると、赤いランプで待ち続けます。守ると駅に緑の旗、遅れて始めると黄色い旗が立ち、最後は家に帰って眠ります。"],
+[town,"town","灯りのともる町","","守った約束の数だけ、家の窓に灯りがつきます。寝る準備が終わると<strong>町が一斉に消灯して、星が大きくなります</strong>。まだ始めていない約束の家は、窓が赤く点滅します。"],
+[cat,"cat","窓辺の猫","","しゃべらない猫が、<strong>いまの約束と同じこと</strong>を先に始めます。22:30には歯ブラシを持って待ち、始めると一緒に磨き、終わると眠ります。待たせるほど、しっぽが速く動きます。"],
+[year,"year","季節の見つけもの","","景色が季節と行事で変わり、毎日1つ、生きものが隠れています。押すと見つかります。<strong>約束とは関係なく楽しめる</strong>案です。この絵の盛り上がった所を押してください。"]];
+$("list").innerHTML=L.map(([,id,name,pick,why])=>`<section><div class="pic"><svg id="${id}" viewBox="0 0 350 130" role="img" aria-label="${name}の絵"></svg><span class="date">${id==="year"?'<span id="sd"></span>':"12月30日（水）"}</span><b style="left:0" aria-hidden="true">‹</b><b style="right:0" aria-hidden="true">›</b></div><h2>${name}${pick?`<span class="pick">${pick}</span>`:""}</h2><p class="why">${why}</p>${id==="year"?`<div class="seas" role="group" aria-label="季節">${["冬","春","夏","秋"].map((x,i)=>`<button type="button" data-s="${i}">${x}</button>`).join("")}</div>`:""}</section>`).join("");
+const SET=[["朝の運動",432,1],["午後",960,1],["夕方",1080,1],["22:30ちょうど",1350,0],["22:45まだ始めていない",1365,0],["始めた",1385,0],["寝た後",1434,0]];
+$("set").innerHTML=SET.map(([n],i)=>`<button type="button" data-i="${i}">${n}</button>`).join("");
+const seen=new Set(L.map(x=>x[1]));
+const eye=new IntersectionObserver(es=>es.forEach(e=>{e.isIntersecting?seen.add(e.target.id):seen.delete(e.target.id);if(e.isIntersecting)paint()}),{rootMargin:"60px"});
+function paint(){for(const[f,id]of L)if(seen.has(id))$(id).innerHTML=f()}
+function words(){const ps=P(),c=ps.find(p=>["wait","doing"].includes(state(p))),nx=ps.find(p=>state(p)==="yet");return c?(state(c)==="wait"?`${c.n}を、まだ始めていません（${Math.floor(t-c.s)}分）`:`${c.n}をしています`):nx?`次は${mm(nx.s)}の${nx.n}`:"今日の約束は、全部終わりました"}
+function info(){$("clock").textContent=mm(t);if(+$("time").value!==Math.floor(t))$("time").value=t;const w=words();if($("say").textContent!==w)$("say").textContent=w;$("play").textContent=playing?"止める":"1日を早送り";$("sd").textContent=SEA[season][0]+"30日";document.querySelectorAll("[data-s]").forEach(b=>b.setAttribute("aria-pressed",String(+b.dataset.s===season)));document.querySelectorAll("[data-i]").forEach(b=>b.setAttribute("aria-pressed",String(!playing&&Math.floor(t)===SET[+b.dataset.i][1])))}
+let last=0;function loop(now){if(now-last>=40){const dt=last?Math.min(120,now-last):0;last=now;clockw=now;if(playing){const near=P().some(p=>t>p.s-8&&t<p.e+14);t+=dt/1000*(near?16:95);if(t>=1435){t=1435;playing=false}}info();if(!still||playing)paint()}requestAnimationFrame(loop)}
+$("time").oninput=e=>{playing=false;t=+e.target.value;info();paint()};
+$("play").onclick=()=>{playing=!playing;if(playing&&t>=1430)t=365;info()};
+$("set").onclick=e=>{const b=e.target.closest("[data-i]");if(b){playing=false;t=SET[+b.dataset.i][1];info();paint()}};
+$("list").onclick=e=>{const b=e.target.closest("[data-s]");if(b){season=+b.dataset.s;found=false;info();paint()}};
+$("year").onpointerdown=e=>{if(e.target.closest("[data-find]")){found=!found;paint()}};
+info();paint();L.forEach(x=>eye.observe($(x[1])));requestAnimationFrame(loop);
+}
+</script></body></html>
