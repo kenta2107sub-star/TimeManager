@@ -542,7 +542,7 @@ Resources/JapaneseHolidays.csv ──► JapaneseHolidayProvider ──► Calen
 | `Resources/` | `JapaneseHolidays.csv` | 内閣府公開CSVから取り込む1955-01-01〜2027-11-23の静的データ |
 | `firestore.rules` | `privateEvents`の子コレクションルール | `request.auth.uid == uid`の場合だけ読書きを許可 |
 
-- 新規ライブラリ、Capability、環境変数、ネットワーク要求、OS権限は追加しない。
+- 新規ライブラリ、Capability、環境変数、ネットワーク要求、OS権限は追加しない。（2026-12-31：FR-30でカメラの使用だけを追加した。9章）
 - 祝日はバンドルファイルだけを読む。CSVの範囲外は未登録日として扱い、オンライン更新や算出はしない。
 - `FirestoreService`のリスナー集約状態（`isOffline`／`loadError`）へprivateEventsを加える。既存4コレクションの結果を置き換えない。
 - `stopListening()`、`retryListening()`、サインイン後の`startListening(uid:)`にprivateEventsを同じ順で加える。端末間同期の認可は既存Firebase Auth UIDで一貫させる。

@@ -56,6 +56,8 @@ targets:
         INFOPLIST_KEY_UILaunchScreen_Generation: YES
         INFOPLIST_KEY_UISupportedInterfaceOrientations: UIInterfaceOrientationPortrait
         INFOPLIST_KEY_NSSupportsLiveActivities: YES
+        # FR-30：約束を始めるときに、登録した物のバーコードを読む
+        INFOPLIST_KEY_NSCameraUsageDescription: "約束を始めるとき、登録した物のバーコードを読むために使います"
         TARGETED_DEVICE_FAMILY: "1"
         SWIFT_VERSION: "5.0"
         CODE_SIGN_ENTITLEMENTS: TimeManager/TimeManager.entitlements

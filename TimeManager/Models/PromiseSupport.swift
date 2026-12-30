@@ -16,10 +16,32 @@ struct PromiseNag: Codable, Hashable {
     }
 }
 
+/// 約束を始めるときに読む物（FR-30）。値は本人の予定にだけ保存する
+struct PromiseCode: Codable, Hashable {
+    static let nameLimit = 20
+
+    var name: String
+    /// バーコードの種類（`AVMetadataObject.ObjectType`の値）
+    var kind: String
+    var value: String
+
+    /// 名前が違っても、同じ物を指すか
+    func isSameItem(as other: PromiseCode) -> Bool { kind == other.kind && value == other.value }
+}
+
+/// 読んだ値を、文字列にしたときに出さない（NF-04）。QRコードには個人の情報が入ることがある
+extension PromiseCode: CustomStringConvertible, CustomDebugStringConvertible, CustomReflectable {
+    var description: String { "PromiseCode(redacted)" }
+    var debugDescription: String { description }
+    var customMirror: Mirror { Mirror(self, children: [:]) }
+}
+
 /// 約束の時間を守るための補助（詳細設計15-1）
 struct PromiseSupport: Codable, Hashable {
     /// `nil`は、催促を切ってあることを表す
     var nag: PromiseNag?
+    /// 始めるときに読む物。`nil`なら読み取りは要らない
+    var code: PromiseCode? = nil
 
     /// 補助を決めていない約束と、「いつもの日」から入れた約束に使う
     static let standard = PromiseSupport(nag: .standard)

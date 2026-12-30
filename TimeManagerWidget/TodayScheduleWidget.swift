@@ -175,10 +175,14 @@ private struct WidgetScheduleRow: View {
     private var recordingControl: some View {
         switch schedule.recordStatus {
         case .notStarted:
-            Button(intent: StartWidgetRecordIntent(scheduleId: schedule.scheduleId, dateKey: schedule.dateKey, ownerID: schedule.ownerID)) {
-                RecordButtonLabel(title: "開始", isCompact: true)
+            if schedule.needsCode == true {
+                StartLink(scheduleId: schedule.scheduleId, dateKey: schedule.dateKey, isCompact: true)
+            } else {
+                Button(intent: StartWidgetRecordIntent(scheduleId: schedule.scheduleId, dateKey: schedule.dateKey, ownerID: schedule.ownerID)) {
+                    RecordButtonLabel(title: "開始", isCompact: true)
+                }
+                .buttonStyle(.plain)
             }
-            .buttonStyle(.plain)
         case .inProgress:
             Button(intent: StopWidgetRecordIntent(scheduleId: schedule.scheduleId, dateKey: schedule.dateKey, ownerID: schedule.ownerID)) {
                 RecordButtonLabel(title: "ストップ", isCompact: true)

@@ -13,6 +13,11 @@ final class NotificationService: NSObject, ObservableObject, UNUserNotificationC
     /// 使うため、識別子の値自体はもう解決しない。非nilになったことだけが合図）
     @MainActor @Published private(set) var pendingTapIdentifier: String?
     @MainActor private var pendingTapOwnerID: String?
+    /// アプリの外で押された、読む物を決めた約束の「開始」。予定が読めるまで持っておく（FR-30）
+    @MainActor @Published private(set) var pendingStart: StartRequest?
+    @MainActor private var pendingStartAt = Date.distantPast
+    /// 古い頼みで、後から急にカメラを出さない
+    private static let startRequestLifetime: TimeInterval = 120
 
     private override init() {
         super.init()
@@ -24,6 +29,10 @@ final class NotificationService: NSObject, ObservableObject, UNUserNotificationC
     static let categories: Set<UNNotificationCategory> = [
         UNNotificationCategory(identifier: WidgetRecordActions.Notice.startCategory,
                                actions: [UNNotificationAction(identifier: WidgetRecordActions.Notice.startAction, title: "開始")],
+                               intentIdentifiers: []),
+        UNNotificationCategory(identifier: WidgetRecordActions.Notice.scanCategory,
+                               actions: [UNNotificationAction(identifier: WidgetRecordActions.Notice.scanAction, title: "開始（カメラを開く）",
+                                                              options: [.foreground])],
                                intentIdentifiers: []),
         UNNotificationCategory(identifier: WidgetRecordActions.Notice.stopCategory,
                                actions: [UNNotificationAction(identifier: WidgetRecordActions.Notice.stopAction, title: "ストップ")],
@@ -102,6 +111,7 @@ final class NotificationService: NSObject, ObservableObject, UNUserNotificationC
     @MainActor
     func resetSchedules() {
         clearPendingTap()
+        clearStartRequest()
         let previous = refreshTask
         previous?.cancel()
         refreshTask = Task {
@@ -131,7 +141,9 @@ final class NotificationService: NSObject, ObservableObject, UNUserNotificationC
                 let isCompletedForDate = status == .done
                 let userInfo = [WidgetRecordActions.Notice.scheduleIDKey: schedule.id, WidgetRecordActions.Notice.dateKeyKey: dateKey]
                 // 開始のボタンは、約束の時間で、まだ開始していない回にだけ付ける
-                let startCategory = schedule.isProtectedTime && status == .notStarted ? WidgetRecordActions.Notice.startCategory : ""
+                let needsCode = schedule.promiseSupport.code != nil
+                let startCategory = schedule.isProtectedTime && status == .notStarted
+                    ? (needsCode ? WidgetRecordActions.Notice.scanCategory : WidgetRecordActions.Notice.startCategory) : ""
                 guard let interval = ScheduleTiming.interval(startDate: date, startTime: schedule.startTime, endTime: schedule.endTime, calendar: calendar) else { continue }
                 let startDate = interval.start
 
@@ -269,6 +281,23 @@ final class NotificationService: NSObject, ObservableObject, UNUserNotificationC
     }
 
     @MainActor
+    func receiveStart(_ request: StartRequest) {
+        pendingStartAt = Date()
+        pendingStart = request
+    }
+
+    /// 期限の切れていない頼み。切れていれば捨てる
+    @MainActor
+    func currentStartRequest(now: Date = Date()) -> StartRequest? {
+        guard let pendingStart else { return nil }
+        guard now.timeIntervalSince(pendingStartAt) < Self.startRequestLifetime else { clearStartRequest(); return nil }
+        return pendingStart
+    }
+
+    @MainActor
+    func clearStartRequest() { pendingStart = nil }
+
+    @MainActor
     func consumePendingTap() -> Bool {
         guard let ownerID = pendingTapOwnerID else { return false }
         clearPendingTap()
@@ -321,6 +350,14 @@ final class NotificationService: NSObject, ObservableObject, UNUserNotificationC
         Task { @MainActor in
             defer { completionHandler() }
             let request = response.notification.request
+            if response.actionIdentifier == WidgetRecordActions.Notice.scanAction {
+                // サインインの確認が済んでいない起動直後にも届くので、所有者は端末の控えと照らす
+                guard Self.belongs(request, to: WidgetRecordStore.shared.activeOwnerID),
+                      let scheduleId = request.content.userInfo[WidgetRecordActions.Notice.scheduleIDKey] as? String,
+                      let dateKey = request.content.userInfo[WidgetRecordActions.Notice.dateKeyKey] as? String else { return }
+                receiveStart(StartRequest(scheduleId: scheduleId, dateKey: dateKey))
+                return
+            }
             if response.actionIdentifier != UNNotificationDefaultActionIdentifier {
                 await Self.record(action: response.actionIdentifier, request: request, at: Date())
                 return

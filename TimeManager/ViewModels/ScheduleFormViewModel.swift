@@ -41,6 +41,8 @@ final class ScheduleFormViewModel: ObservableObject {
     @Published var followUpMinutesList: [Int] = []
     /// 開始するまでの催促（FR-29）。`nil`は催促なし
     @Published var nag: PromiseNag? = .standard
+    /// 始めるときに読む物（FR-30）。新しい約束では切っておく
+    @Published var code: PromiseCode?
     @Published var motivationText = ""
 
     @Published var validationErrors: [ScheduleFormField: String] = [:]
@@ -54,7 +56,7 @@ final class ScheduleFormViewModel: ObservableObject {
     @Published private(set) var categories: [Category] = []
 
     let editingSchedule: Schedule?
-    private let firestoreService: FirestoreService
+    let firestoreService: FirestoreService
     /// 「この回のみ」編集の対象日（ホーム画面からは今日、カレンダー画面からは選択日が渡される）
     private let targetDate: Date
     private let isPersonalizableAppliedSchedule: Bool
@@ -118,7 +120,10 @@ final class ScheduleFormViewModel: ObservableObject {
             preNotifyMinutesList = schedule.preNotifyMinutesList
             followUpMinutesList = schedule.followUpMinutesList
             // 約束でない予定を約束に変えたときは、最初の値から始める
-            if schedule.isProtectedTime { nag = schedule.promiseSupport.nag }
+            if schedule.isProtectedTime {
+                nag = schedule.promiseSupport.nag
+                code = schedule.promiseSupport.code
+            }
             motivationText = schedule.motivationText ?? ""
         } else {
             // 2026-08-01：先頭カテゴリの自動選択をやめ、未選択（空文字）から始める
@@ -522,7 +527,7 @@ final class ScheduleFormViewModel: ObservableObject {
         schedule.recurrenceStartDay = schedule.repeatType == .once ? nil : editingSchedule?.recurrenceStartDay
         if isProtectedTime {
             // 変えていなければ、保存済みの形のままにする。開いただけの約束に、変更ありとしない
-            let opened = editingSchedule?.support, support = PromiseSupport(nag: nag)
+            let opened = editingSchedule?.support, support = PromiseSupport(nag: nag, code: code)
             schedule.support = support == opened ?? .standard ? opened : support
         }
         return schedule

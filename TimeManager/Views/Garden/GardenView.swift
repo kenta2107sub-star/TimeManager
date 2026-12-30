@@ -265,6 +265,13 @@ struct GardenView: View {
                 }
                 detail("遅れが多い順（平均）") { worstRanking }
                 detail("できなかった理由") { excuseTendency }
+                if !viewModel.startsWithoutCode.isEmpty {
+                    detail("バーコードなしで始めた") {
+                        ForEach(viewModel.startsWithoutCode) { entry in
+                            Text("\(entry.label)：\(entry.count)回").font(.appFont(.subheadline, weight: .regular)).foregroundStyle(Color.appInk)
+                        }
+                    }
+                }
                 let days = revocationDays
                 if !days.isEmpty {
                     detail("ロックを外した日") {

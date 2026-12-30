@@ -297,4 +297,63 @@ final class PromiseChangeTests: XCTestCase {
         let changed = try change(old) { $0.startTime = "23:00" }
         XCTAssertEqual(try JSONDecoder().decode(Schedule.self, from: JSONEncoder().encode(changed)), changed)
     }
+
+    // MARK: - バーコード（FR-30）
+
+    private let paste = PromiseCode(name: "歯磨き粉", kind: "ean13", value: "111")
+    private let soap = PromiseCode(name: "洗顔料", kind: "ean13", value: "222")
+
+    func testAddingACodeStartsTodayAndRemovingOrSwappingStartsTomorrow() throws {
+        let plain = make()
+        let added = try change(plain) { $0.support = PromiseSupport(nag: .standard, code: self.paste) }
+        XCTAssertEqual(try occurrence(added, on: today)?.promiseSupport.code, paste, "足すのは今日から")
+        XCTAssertNil(added.pastVersions)
+
+        for next in [nil, soap] {
+            let changed = try change(added) { $0.support = PromiseSupport(nag: .standard, code: next) }
+            XCTAssertEqual(try occurrence(changed, on: today)?.promiseSupport.code, paste)
+            XCTAssertEqual(try occurrence(changed, on: tomorrow)?.promiseSupport.code, next)
+        }
+        // 催促を切るのと同時に足したときは、足す分だけが今日から効く
+        let mixed = try change(plain) { $0.support = PromiseSupport(nag: nil, code: self.paste) }
+        XCTAssertEqual(try occurrence(mixed, on: today)?.promiseSupport, PromiseSupport(nag: .standard, code: paste))
+        XCTAssertEqual(try occurrence(mixed, on: tomorrow)?.promiseSupport, PromiseSupport(nag: nil, code: paste))
+    }
+
+    func testTheSameItemUnderANewNameIsNotAWeakerPromise() throws {
+        let added = try change(make()) { $0.support = PromiseSupport(nag: .standard, code: self.paste) }
+        var renamed = paste
+        renamed.name = "はみがき"
+        let changed = try change(added) { $0.support = PromiseSupport(nag: .standard, code: renamed) }
+        XCTAssertNil(changed.pastVersions)
+        XCTAssertEqual(try occurrence(changed, on: today)?.promiseSupport.code?.name, "はみがき")
+    }
+
+    /// 明日からの変更が決まった後に、もう一度変えても、今日の回は読む物を持ったまま
+    func testChangingTheCodeTwiceInADayKeepsToday() throws {
+        let added = try change(make()) { $0.support = PromiseSupport(nag: .standard, code: self.paste) }
+        let moved = try change(added) { $0.startTime = "23:00" }
+        XCTAssertEqual(try occurrence(moved, on: today)?.startTime, "22:30")
+        let removed = try change(moved) { $0.support = .standard }
+        XCTAssertEqual(try occurrence(removed, on: today)?.promiseSupport.code, paste)
+        XCTAssertEqual(try occurrence(removed, on: today)?.startTime, "22:30")
+        XCTAssertNil(try occurrence(removed, on: tomorrow)?.promiseSupport.code)
+
+        var renamed = paste
+        renamed.name = "はみがき"
+        let named = try change(moved) { $0.support = PromiseSupport(nag: .standard, code: renamed) }
+        XCTAssertEqual(try occurrence(named, on: today)?.promiseSupport.code?.isSameItem(as: paste), true)
+        XCTAssertEqual(try occurrence(named, on: today)?.startTime, "22:30")
+        XCTAssertEqual(try occurrence(named, on: tomorrow)?.promiseSupport.code?.name, "はみがき")
+        XCTAssertEqual(try occurrence(named, on: tomorrow)?.startTime, "23:00")
+    }
+
+    func testSupportWithoutACodeKeepsTheOldShape() throws {
+        let old = try JSONDecoder().decode(PromiseSupport.self, from: Data(#"{"nag":{"everyMinutes":5,"times":6}}"#.utf8))
+        XCTAssertEqual(old, .standard)
+        let text = String(decoding: try JSONEncoder().encode(PromiseSupport.standard), as: UTF8.self)
+        XCTAssertFalse(text.contains("code"))
+        let kept = PromiseSupport(nag: nil, code: paste)
+        XCTAssertEqual(try JSONDecoder().decode(PromiseSupport.self, from: JSONEncoder().encode(kept)), kept)
+    }
 }

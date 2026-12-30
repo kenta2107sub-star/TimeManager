@@ -100,6 +100,20 @@ struct RecordButtonLabel: View {
     }
 }
 
+/// 読む物を決めた約束の「開始」。記録せずにアプリを開き、カメラを出す（FR-30）
+struct StartLink: View {
+    let scheduleId: String
+    let dateKey: String
+    var isCompact = false
+
+    var body: some View {
+        Link(destination: StartRequest(scheduleId: scheduleId, dateKey: dateKey).url) {
+            RecordButtonLabel(title: "開始", isCompact: isCompact)
+        }
+        .accessibilityLabel("開始。アプリでカメラを開きます")
+    }
+}
+
 private struct LockScreenView: View {
     let attributes: TimeManagerActivityAttributes
     let state: TimeManagerActivityAttributes.ContentState
@@ -192,10 +206,14 @@ private struct LockScreenView: View {
     private var actionButton: some View {
         switch state.recordStatus {
         case .notStarted:
-            Button(intent: StartLiveActivityRecordIntent(scheduleId: attributes.scheduleId, dateKey: attributes.dateKey, ownerID: attributes.ownerID)) {
-                RecordButtonLabel(title: "開始")
+            if state.needsCode == true {
+                StartLink(scheduleId: attributes.scheduleId, dateKey: attributes.dateKey)
+            } else {
+                Button(intent: StartLiveActivityRecordIntent(scheduleId: attributes.scheduleId, dateKey: attributes.dateKey, ownerID: attributes.ownerID)) {
+                    RecordButtonLabel(title: "開始")
+                }
+                .buttonStyle(.plain)
             }
-            .buttonStyle(.plain)
         case .inProgress:
             Button(intent: StopLiveActivityRecordIntent(scheduleId: attributes.scheduleId, dateKey: attributes.dateKey, ownerID: attributes.ownerID)) {
                 RecordButtonLabel(title: "ストップ")
@@ -218,10 +236,14 @@ private struct DynamicIslandRecordSection: View {
     var body: some View {
         switch state.recordStatus {
         case .notStarted:
-            Button(intent: StartLiveActivityRecordIntent(scheduleId: attributes.scheduleId, dateKey: attributes.dateKey, ownerID: attributes.ownerID)) {
-                RecordButtonLabel(title: "開始", isCompact: true)
+            if state.needsCode == true {
+                StartLink(scheduleId: attributes.scheduleId, dateKey: attributes.dateKey, isCompact: true)
+            } else {
+                Button(intent: StartLiveActivityRecordIntent(scheduleId: attributes.scheduleId, dateKey: attributes.dateKey, ownerID: attributes.ownerID)) {
+                    RecordButtonLabel(title: "開始", isCompact: true)
+                }
+                .buttonStyle(.plain)
             }
-            .buttonStyle(.plain)
         case .inProgress:
             HStack(spacing: 6) {
                 if let start = state.actualStartAt {

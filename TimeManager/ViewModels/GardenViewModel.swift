@@ -83,6 +83,8 @@ final class GardenViewModel: ObservableObject {
     @Published private(set) var countedOccurrences = 0
     /// 未実施が多い順に3件まで
     @Published private(set) var missedSchedules: [MissedEntry] = []
+    /// 読む物を決めた約束で、読まずに始めた回が多い順に3件まで（FR-30）
+    @Published private(set) var startsWithoutCode: [MissedEntry] = []
     /// 集計している期間の日付
     @Published private(set) var periodDates: [Date] = []
 
@@ -279,11 +281,15 @@ final class GardenViewModel: ObservableObject {
         var categoryDelayTotals: [String: (label: String, total: Int, count: Int)] = [:]
         var scheduleDelayTotals: [String: (label: String, total: Int, count: Int)] = [:]
         var doneDelays: [Int] = []
+        var withoutCode: [String: (label: String, count: Int)] = [:]
 
         for day in days {
             let dateKey = day.dateKey
             for schedule in firestoreService.schedules(on: day) where schedule.isProtectedTime {
                 let record = firestoreService.record(scheduleId: schedule.id, date: dateKey)
+                if record?.startMethod == .withoutCode {
+                    withoutCode[schedule.id] = (label: schedule.title, count: (withoutCode[schedule.id]?.count ?? 0) + 1)
+                }
                 guard Self.isCounted(schedule, on: day, record: record, now: now) else { continue }
                 totalProtected += 1
                 if record?.status != .done {
@@ -309,6 +315,8 @@ final class GardenViewModel: ObservableObject {
 
         missedCount = totalProtected > 0 ? missed : nil
         countedOccurrences = totalProtected
+        startsWithoutCode = withoutCode.sorted { ($1.value.count, $0.key) < ($0.value.count, $1.key) }.prefix(3)
+            .map { MissedEntry(id: $0.key, label: $0.value.label, count: $0.value.count, next: nil) }
         let worstMissed = missedBySchedule.sorted { ($1.value.count, $0.key) < ($0.value.count, $1.key) }.prefix(3)
         let upcoming = nextOccurrences(of: Set(worstMissed.map(\.key)), now: now, calendar: calendar)
         missedSchedules = worstMissed.map { MissedEntry(id: $0.key, label: $0.value.label, count: $0.value.count, next: upcoming[$0.key]) }

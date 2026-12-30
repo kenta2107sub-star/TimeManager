@@ -1080,7 +1080,7 @@ final class FirestoreService: ObservableObject {
     /// （RecordDetailPanelの「実績を記録し直す」確認後）。そのため`actualEndAt`も明示的に削除し、
     /// 前回の完了時刻が新しい計測に持ち越されないようにする（Step7「実績のやり直し」参照）
     @MainActor
-    func startRecord(scheduleId: String, date: String, ownerID: String, at timestamp: Date) async throws {
+    func startRecord(scheduleId: String, date: String, ownerID: String, at timestamp: Date, method: StartMethod? = nil) async throws {
         // 圏外では、サーバーの確認が済むまで古い予約が残る。始めた後に催促が届かないよう、先に止める（FR-29）
         if activeRecordOwnerID == ownerID {
             await WidgetRecordActions.markFollowUpNotificationsRunning(scheduleId: scheduleId, dateKey: date)
@@ -1089,7 +1089,8 @@ final class FirestoreService: ObservableObject {
             try await writeRecordedActivity(scheduleId: scheduleId, date: date, ownerID: ownerID) { _ in [
                 "status": RecordStatus.inProgress.rawValue,
                 "actualStartAt": timestamp,
-                "actualEndAt": FieldValue.delete()
+                "actualEndAt": FieldValue.delete(),
+                "startMethod": method?.rawValue ?? FieldValue.delete()
             ] }
         }
     }
@@ -1123,7 +1124,8 @@ final class FirestoreService: ObservableObject {
                 "scheduleId": scheduleId,
                 "date": date,
                 "status": RecordStatus.notStarted.rawValue,
-                "actualStartAt": FieldValue.delete()
+                "actualStartAt": FieldValue.delete(),
+                "startMethod": FieldValue.delete()
             ], forDocument: ref, merge: true)
             Self.advanceScheduleRevision(in: batch, user: user)
             try await accept("cancelRecord", lateFailure: LateFailureMessage.recorded(storedSchedule(id: scheduleId)?.title)) { batch.commit(completion: $0) }
@@ -1150,6 +1152,7 @@ final class FirestoreService: ObservableObject {
                 try await writeRecordedActivity(scheduleId: scheduleId, date: date, ownerID: ownerID,
                                                 widgetRecord: pending) { _ in
                     var data: [String: Any] = ["actualStartAt": pending.actualStartAt]
+                    if let method = pending.startMethod { data["startMethod"] = method.rawValue }
                     if let actualEndAt = pending.actualEndAt {
                         data["status"] = RecordStatus.done.rawValue
                         data["actualEndAt"] = actualEndAt

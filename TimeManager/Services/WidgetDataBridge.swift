@@ -22,7 +22,8 @@ enum WidgetDataBridge {
                     recordStatus: record?.status ?? .notStarted,
                     actualStartAt: record?.actualStartAt,
                     actualEndAt: record?.actualEndAt,
-                    ownerID: ownerID
+                    ownerID: ownerID,
+                    needsCode: schedule.promiseSupport.code != nil
                 )
             }
     }

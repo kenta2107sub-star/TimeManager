@@ -15,6 +15,7 @@ enum RecordOperationRunner {
 
     /// - Parameters:
     ///   - timestamp: ボタンを押した時刻
+    ///   - method: 読む物を決めた約束の始め方
     ///   - localStateChanged: 保留の更新直後と、書込みの受付後に呼ぶ（Live Activityの同期用）
     /// - Returns: 書込みを受け付け、利用者が替わっていなければ`true`
     @discardableResult
@@ -22,6 +23,7 @@ enum RecordOperationRunner {
         _ operation: RecordStatus,
         target: Target,
         at timestamp: Date,
+        method: StartMethod? = nil,
         store: WidgetRecordStore,
         currentOwner: @MainActor () -> String?,
         localStateChanged: @MainActor () async -> Void,
@@ -34,7 +36,7 @@ enum RecordOperationRunner {
         let previous = pending()
         switch operation {
         case .inProgress:
-            store.upsertStart(ownerID: target.ownerID, scheduleId: target.scheduleId, dateKey: target.dateKey, at: timestamp)
+            store.upsertStart(ownerID: target.ownerID, scheduleId: target.scheduleId, dateKey: target.dateKey, at: timestamp, method: method)
         case .done:
             store.markStop(ownerID: target.ownerID, scheduleId: target.scheduleId, dateKey: target.dateKey, at: timestamp)
         case .notStarted:

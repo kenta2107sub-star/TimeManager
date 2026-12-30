@@ -311,6 +311,14 @@ final class WidgetRecordProtectionTests: XCTestCase {
         XCTAssertEqual(decoded.ownerID, "SECRET-OWNER")
     }
 
+    /// アプリを新しくしたとき、動いている途中の表示を読めなくしない
+    func testLiveActivityStateFromTheOldVersionStillReads() throws {
+        let old = Data(#"{"scheduledStartAt":0,"scheduledEndAt":60,"recordStatus":"inProgress"}"#.utf8)
+        let state = try JSONDecoder().decode(TimeManagerActivityAttributes.ContentState.self, from: old)
+        XCTAssertNil(state.needsCode)
+        XCTAssertEqual(state.recordStatus, .inProgress)
+    }
+
     func testTimelineSwitchesAtMidnightAndWhenEventsEnd() throws {
         let now = try date("2026-12-26", 6)
         let dates = WidgetScheduleEntry.timelineDates(for: [entry("2026-12-26", "07:00", "08:00"), entry("2026-12-27", "07:00", "08:00")], now: now)
@@ -330,5 +338,24 @@ final class WidgetRecordProtectionTests: XCTestCase {
         XCTAssertEqual(state(start.addingTimeInterval(-180)).countdownRange, start.addingTimeInterval(-180)...end)
         XCTAssertEqual(state(start.addingTimeInterval(180)).countdownRange, start...end)
         XCTAssertEqual(state(nil).countdownRange, start...end)
+    }
+
+    /// アプリで始めた回の始め方は、送り直しても消えない（FR-30）
+    func testPendingStartKeepsHowItWasStarted() throws {
+        let start = Date(timeIntervalSince1970: 1_800_000_000)
+        let pending = WidgetPendingRecord(id: UUID(), ownerID: "o", scheduleId: "s", dateKey: "2026-12-31", actualStartAt: start, startMethod: .withoutCode)
+        XCTAssertEqual(try JSONDecoder().decode(WidgetPendingRecord.self, from: JSONEncoder().encode(pending)), pending)
+        XCTAssertEqual(WidgetRecordSyncService.overlay(records: [], pending: [pending]).first?.startMethod, .withoutCode)
+        let old = Data(#"{"id":"\#(UUID().uuidString)","ownerID":"o","scheduleId":"s","dateKey":"d","actualStartAt":0}"#.utf8)
+        XCTAssertNil(try JSONDecoder().decode(WidgetPendingRecord.self, from: old).startMethod, "前の版が残した保留も読める")
+    }
+
+    func testRecordReadsUnknownStartMethodAsNone() throws {
+        func record(_ method: String) throws -> Record {
+            try JSONDecoder().decode(Record.self, from: Data(#"{"scheduleId":"s","date":"2026-12-31","status":"inProgress"\#(method)}"#.utf8))
+        }
+        XCTAssertNil(try record("").startMethod)
+        XCTAssertEqual(try record(#","startMethod":"code""#).startMethod, .code)
+        XCTAssertNil(try record(#","startMethod":"later""#).startMethod, "知らない値で、記録ごと消えない")
     }
 }

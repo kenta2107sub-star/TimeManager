@@ -351,4 +351,211 @@ final class PromiseStoreTests: XCTestCase {
         form.isProtectedTime = false
         XCTAssertNil(form.input.support)
     }
+
+    // MARK: - バーコード（FR-30）
+
+    private let paste = PromiseCode(name: "歯磨き粉", kind: "ean13", value: "111")
+
+    func testFormKeepsTheCodeAndExplainsWhenRemovingIt() async throws {
+        let store = store([try promise()])
+        func form() throws -> ScheduleFormViewModel {
+            ScheduleFormViewModel(editing: try XCTUnwrap(occurrence(store, 0)), firestoreService: store, targetDate: try now())
+        }
+        let adding = try form()
+        XCTAssertNil(adding.code)
+        adding.code = paste
+        XCTAssertNotEqual(adding.input, try form().input)
+        XCTAssertFalse(adding.changesPromiseFromTomorrow, "足すのは今日から")
+        XCTAssertFalse(adding.allowsSingleOccurrenceEdit, "1回だけの変更には含めない")
+        let saved = await adding.save(scope: .all)
+        XCTAssertTrue(saved)
+        XCTAssertEqual(try occurrence(store, 0)?.promiseSupport.code, paste)
+
+        let removing = try form()
+        XCTAssertEqual(removing.code, paste)
+        removing.code = nil
+        XCTAssertTrue(removing.changesPromiseFromTomorrow)
+        let removed = await removing.save(scope: .all)
+        XCTAssertTrue(removed)
+        XCTAssertEqual(try occurrence(store, 0)?.promiseSupport.code, paste)
+        XCTAssertNil(try occurrence(store, 1)?.promiseSupport.code)
+    }
+
+    func testStartingACodePromiseAsksForTheCameraFirst() throws {
+        var coded = try promise()
+        coded.support = PromiseSupport(nag: .standard, code: paste)
+        let home = HomeViewModel(firestoreService: store([coded]), checkNotificationPermission: false)
+        var asked: [String] = []
+        home.presentScan = { occurrence, code, _ in asked.append(occurrence.schedule.id + code.name) }
+        let target = try XCTUnwrap(ScheduleOccurrence(schedule: coded, startDate: now()))
+        home.startRecord(for: target)
+        XCTAssertEqual(asked, ["s歯磨き粉"])
+        home.startRecord(for: try XCTUnwrap(ScheduleOccurrence(schedule: promise(), startDate: now())))
+        XCTAssertEqual(asked.count, 1, "読む物がない約束では出さない")
+        home.stopRecord(for: target)
+        XCTAssertEqual(asked.count, 1, "終わりには要らない")
+    }
+
+    func testStartRequestFindsOnlyAnOccurrenceThatHasNotStarted() throws {
+        let key = try now().dateKey
+        let idle = HomeViewModel(firestoreService: store([try promise()]), checkNotificationPermission: false)
+        XCTAssertEqual(idle.occurrence(for: StartRequest(scheduleId: "s", dateKey: key))?.startDateKey, key)
+        XCTAssertNil(idle.occurrence(for: StartRequest(scheduleId: "gone", dateKey: key)))
+        let running = HomeViewModel(firestoreService: FirestoreService(schedules: [try promise()], categories: [],
+            records: [Record(scheduleId: "s", date: key, status: .inProgress)]), checkNotificationPermission: false)
+        XCTAssertNil(running.occurrence(for: StartRequest(scheduleId: "s", dateKey: key)))
+    }
+
+    /// 通知センターに残った前の日の通知から、終わった回を始めない
+    func testStartRequestRefusesAnOccurrenceThatIsOver() throws {
+        let key = try now().dateKey, midnight = calendar.startOfDay(for: try now(1))
+        func home(_ schedule: Schedule, at date: Date) -> HomeViewModel {
+            HomeViewModel(firestoreService: store([schedule]), checkNotificationPermission: false, now: { date })
+        }
+        let request = StartRequest(scheduleId: "s", dateKey: key)
+        XCTAssertNotNil(home(try promise(), at: midnight.addingTimeInterval(-60)).occurrence(for: request), "その日のうち")
+        XCTAssertNil(home(try promise(), at: midnight.addingTimeInterval(8 * 3600)).occurrence(for: request))
+        var overnight = try promise()
+        overnight.endTime = "00:30"
+        XCTAssertNotNil(home(overnight, at: midnight.addingTimeInterval(600)).occurrence(for: request), "0時をまたいで続いている回")
+        XCTAssertNil(home(overnight, at: midnight.addingTimeInterval(3600)).occurrence(for: request))
+    }
+
+    /// 読み取りの画面を開いたまま日が変わったら、終わった回を始めない
+    func testScanLeftOpenOvernightDoesNotStartTheOldOccurrence() async throws {
+        var coded = try promise()
+        coded.support = PromiseSupport(nag: nil, code: paste)
+        let midnight = calendar.startOfDay(for: try now(1)), evening = midnight.addingTimeInterval(-3600)
+        let service = store([coded])
+        var clock = evening
+        let home = HomeViewModel(firestoreService: service, checkNotificationPermission: false, now: { clock })
+        var start: ((StartMethod, Date) -> Void)?
+        home.presentScan = { start = $2 }
+        var failures: [String] = []
+        let token = NotificationCenter.default.addObserver(forName: .timeManagerOperationFailed, object: nil, queue: nil) {
+            failures.append($0.object as? String ?? "")
+        }
+        defer { NotificationCenter.default.removeObserver(token) }
+        home.startRecord(for: try XCTUnwrap(ScheduleOccurrence(schedule: coded, startDate: now())))
+        clock = midnight.addingTimeInterval(7 * 3600)
+        try XCTUnwrap(start)(.code, clock)
+        XCTAssertEqual(failures, ["「寝る準備」は終わったので、開始を記録しませんでした"])
+        try XCTUnwrap(start)(.code, evening.addingTimeInterval(60))
+        XCTAssertEqual(failures.count, 1, "その日のうちに読めた分は断らない")
+    }
+
+    /// 読み取りの画面が手前にある間、理由の画面は開きも閉じもしない
+    func testExcuseSheetWaitsWhileTheScanIsInFront() {
+        let service = FirestoreService(schedules: [], categories: [], records: [])
+        let opening = ExcuseViewModel(firestoreService: service, targets: [("s", "2026-12-30")])
+        XCTAssertTrue(opening.isPresented)
+        opening.isCovered = true
+        opening.postpone()
+        XCTAssertTrue(opening.pendingTargets.isEmpty)
+        XCTAssertTrue(opening.isPresented, "先に閉じると、手前の読み取りも一緒に閉じる")
+        opening.isCovered = false
+        XCTAssertFalse(opening.isPresented)
+    }
+
+    func testExcuseSheetOpensAfterTheScanCloses() throws {
+        var past = try promise()
+        past.createdAt = try now(-1)
+        past.followUpMinutesList = [5]   // 終了後の通知がある約束だけ、理由を聞く
+        let service = store([past])
+        let model = ExcuseViewModel(firestoreService: service, targets: [])
+        model.isCovered = true
+        model.refreshPendingTargets(asOf: try now())
+        XCTAssertFalse(model.pendingTargets.isEmpty, "昨日の約束の理由を聞く")
+        XCTAssertFalse(model.isPresented)
+        model.isCovered = false
+        XCTAssertTrue(model.isPresented)
+    }
+
+    func testStartRequestExpiresAfterTwoMinutes() {
+        let inbox = NotificationService.shared
+        let request = StartRequest(scheduleId: "s", dateKey: "2026-12-31")
+        inbox.receiveStart(request)
+        XCTAssertEqual(inbox.currentStartRequest(now: Date().addingTimeInterval(100)), request)
+        XCTAssertNil(inbox.currentStartRequest(now: Date().addingTimeInterval(121)))
+        XCTAssertNil(inbox.pendingStart, "切れた頼みは残さない")
+    }
+
+    /// ウィジェットへ渡す一覧に、読み取りが要るかが入ること
+    func testWidgetEntriesSayWhetherTheCodeIsNeeded() throws {
+        var coded = try promise()
+        coded.support = PromiseSupport(nag: nil, code: paste)
+        func needs(_ schedule: Schedule) throws -> Bool? {
+            let target = try XCTUnwrap(ScheduleOccurrence(schedule: schedule, startDate: now()))
+            return WidgetDataBridge.entries(for: [target], records: [], ownerID: owner).first?.needsCode
+        }
+        XCTAssertEqual(try needs(coded), true)
+        XCTAssertEqual(try needs(try promise()), false)
+    }
+
+    func testRegisteredItemsBelongToTheAccountAndUsedOnesStay() throws {
+        let suite = "barcode-tests-" + UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let items = BarcodeStore(defaults: defaults)
+        let soap = PromiseCode(name: "洗顔料", kind: "ean13", value: "222")
+        items.add(soap, ownerID: "a")
+        XCTAssertEqual(items.items(ownerID: "a", schedules: []), [soap])
+        XCTAssertEqual(items.items(ownerID: "b", schedules: []), [])
+        XCTAssertEqual(BarcodeStore(defaults: defaults).items(ownerID: "a", schedules: []), [soap], "開き直しても残る")
+
+        // 入れ直した後は、予定が持つ物から作り直す。同じ物は1つにまとめる
+        var coded = try promise()
+        coded.support = PromiseSupport(nag: nil, code: paste)
+        XCTAssertEqual(items.items(ownerID: "a", schedules: [coded, coded]), [soap, paste])
+        var renamed = soap
+        renamed.name = "石けん"
+        items.add(renamed, ownerID: "a")
+        XCTAssertEqual(items.items(ownerID: "a", schedules: []), [renamed])
+
+        XCTAssertTrue(BarcodeStore.isUsed(paste, by: [coded]))
+        coded.support = PromiseSupport(nag: nil, code: soap)
+        coded.pastVersions = nil
+        XCTAssertFalse(BarcodeStore.isUsed(paste, by: [coded]))
+        // 一覧で付け直した名前を、予定が前の名前を持っていても使う
+        XCTAssertEqual(items.named(soap, ownerID: "a").name, "石けん")
+        XCTAssertEqual(items.named(paste, ownerID: "a"), paste, "一覧になければ、予定が持つ名前")
+        items.remove(renamed, ownerID: "a")
+        XCTAssertEqual(items.items(ownerID: "a", schedules: []), [])
+    }
+
+    /// 終わった約束は、物を使用中にしない
+    func testItemsOfFinishedPromisesCanBeRemoved() throws {
+        let suite = "barcode-tests-" + UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let items = BarcodeStore(defaults: defaults), today = try now().dateKey
+        func check(_ schedule: Schedule, _ expected: Bool, _ name: String) {
+            XCTAssertEqual(BarcodeStore.isUsed(paste, by: [schedule], today: today), expected, name)
+            XCTAssertEqual(items.items(ownerID: "a", schedules: [schedule], today: today).isEmpty, !expected, name)
+        }
+        var daily = try promise(), once = try promise(.once)
+        daily.support = PromiseSupport(nag: nil, code: paste)
+        once.support = daily.support
+        check(once, true, "今日の1回だけの約束")
+        once.date = try now(-1).dateKey
+        check(once, false, "昨日で終わった1回だけの約束")
+        daily.endedFrom = try now(1).dateKey
+        check(daily, true, "今日の回が残っている約束")
+        daily.endedFrom = today
+        check(daily, false, "昨日までで終わった約束")
+    }
+
+    func testReviewCountsStartsWithoutTheCode() throws {
+        let key = try now().dateKey
+        func review(_ method: StartMethod?) -> GardenViewModel {
+            var record = Record(scheduleId: "s", date: key, status: .done, actualStartAt: Date(), actualEndAt: Date())
+            record.startMethod = method
+            let model = GardenViewModel(firestoreService: FirestoreService(schedules: [(try? promise())!], categories: [], records: [record]))
+            model.periodType = .month   // 切り替えると、その場で集計し直す
+            return model
+        }
+        XCTAssertEqual(review(.withoutCode).startsWithoutCode.map { "\($0.label)\($0.count)" }, ["寝る準備1"])
+        XCTAssertTrue(review(.code).startsWithoutCode.isEmpty)
+        XCTAssertTrue(review(nil).startsWithoutCode.isEmpty)
+    }
 }

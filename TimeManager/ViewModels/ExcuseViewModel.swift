@@ -10,7 +10,11 @@ final class ExcuseViewModel: ObservableObject {
         var id: String { "\(scheduleId)_\(date)" }
     }
 
-    @Published private(set) var pendingTargets: [Target]
+    @Published private(set) var pendingTargets: [Target] { didSet { updatePresentation() } }
+    /// 理由の画面を出すか
+    @Published private(set) var isPresented: Bool
+    /// 読み取りの画面（FR-30）が手前にある間は、開きも閉じもしない。同時に出すとどちらかが出ず、先に閉じると手前も一緒に閉じるため
+    var isCovered = false { didSet { updatePresentation() } }
     @Published var selectedReason: ExcuseReason?
     @Published var reasonNote = ""
     @Published var validationErrorMessage: String?
@@ -34,6 +38,7 @@ final class ExcuseViewModel: ObservableObject {
     init(firestoreService: FirestoreService = .shared, targets: [(scheduleId: String, date: String)] = MockData.unrecordedExcuseTargets) {
         self.firestoreService = firestoreService
         pendingTargets = targets.map { Target(scheduleId: $0.scheduleId, date: $0.date) }
+        isPresented = !targets.isEmpty
         // 表示中に完了や理由の記録が届いた予定は、対象から外す
         recordsCancellable = firestoreService.$records
             .dropFirst()
@@ -48,6 +53,11 @@ final class ExcuseViewModel: ObservableObject {
         let redone = pendingTargets.filter { $0.id == redoneTargetID }
         if (pendingTargets.isEmpty && !targets.isEmpty) || previousOwnerID != firestoreService.privateEventOwnerID { previousTarget = nil }
         setTargets(redone + targets.filter { $0.id != redoneTargetID })
+    }
+
+    private func updatePresentation() {
+        guard !isCovered, isPresented == pendingTargets.isEmpty else { return }
+        isPresented = !pendingTargets.isEmpty
     }
 
     private func removeSettledTargets() {

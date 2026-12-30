@@ -58,7 +58,7 @@ struct MainTabView: View {
         .background { Color.appPaper.ignoresSafeArea(.container) }
         .tint(Color.appLeafText)
         .environmentObject(tabRouter)
-        .sheet(isPresented: .constant(!excuseViewModel.pendingTargets.isEmpty)) {
+        .sheet(isPresented: .constant(excuseViewModel.isPresented)) {
             NavigationStack {
                 ExcuseRecordView(viewModel: excuseViewModel)
             }
@@ -69,15 +69,33 @@ struct MainTabView: View {
             tabRouter.navigateHomeFromNotification()
             homeViewModel.showToday()
         }
+        // 読む物を決めた約束の「開始」。予定がまだ読めていなければ、読めた後にもう一度確かめる（FR-30）
+        .onReceive(NotificationService.shared.$pendingStart.receive(on: DispatchQueue.main)) { _ in openStartRequest() }
         .onAppear {
+            homeViewModel.presentScan = { [weak excuseViewModel, service = homeViewModel.firestoreService] occurrence, code, onStart in
+                excuseViewModel?.isCovered = true
+                StartScanPresenter.present(occurrence, code: BarcodeStore.shared.named(code, ownerID: service.privateEventOwnerID ?? ""),
+                                           onStart: onStart, onClose: { excuseViewModel?.isCovered = false })
+            }
             // サインイン・初回案内の直後はRootViewの起動・復帰の処理が動かないため、ここでも要求する。
             // 起動時の要求と重なった分は1回にまとめられる
             ForegroundRefresh.shared.request()
         }
         // FR-15 Step1：予定と記録がそろい、ウィジェットの記録を反映した後に対象を選ぶ
         .onReceive(NotificationCenter.default.publisher(for: .timeManagerDataRefreshed)) { _ in
+            // 読み取りを先に出し、理由は閉じた後に聞く
+            openStartRequest()
             excuseViewModel.refreshPendingTargets()
         }
+    }
+
+    private func openStartRequest() {
+        let inbox = NotificationService.shared
+        guard let request = inbox.currentStartRequest(), homeViewModel.firestoreService.dataReadiness >= .local else { return }
+        inbox.clearStartRequest()
+        tabRouter.navigateHomeFromNotification()
+        homeViewModel.showToday()
+        if let occurrence = homeViewModel.occurrence(for: request) { homeViewModel.startRecord(for: occurrence) }
     }
 
     private var nativeTabs: [NativeTabContent] {

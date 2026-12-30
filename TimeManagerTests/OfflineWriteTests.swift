@@ -75,6 +75,21 @@ final class OfflineWriteTests: XCTestCase {
         XCTAssertTrue(store.pendingRecords(ownerID: owner).isEmpty)
     }
 
+    /// 読んで始めたかは保留にも残り、読まない開始で計り直すと消える（FR-30）
+    func testStartKeepsHowItWasStartedUntilTheNextStart() async throws {
+        let store = try makeStore()
+        func started(_ method: StartMethod?) async -> StartMethod? {
+            await RecordOperationRunner.run(.inProgress, target: target, at: start, method: method, store: store,
+                                            currentOwner: { self.owner }, localStateChanged: {}, write: {})
+            return store.pendingRecords(ownerID: owner).first?.startMethod
+        }
+        let withCode = await started(.code)
+        XCTAssertEqual(withCode, .code)
+        let plain = await started(nil)
+        XCTAssertNil(plain)
+        XCTAssertEqual(store.pendingRecords(ownerID: owner).count, 1)
+    }
+
     func testRunningTimeIsShownBeforeTheServerAnswers() async throws {
         let store = try makeStore()
         var shown: [Date?] = []

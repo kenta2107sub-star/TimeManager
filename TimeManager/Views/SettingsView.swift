@@ -70,6 +70,22 @@ struct SettingsView: View {
 
     @ViewBuilder
     private var accountSettings: some View {
+            Section(titled: "約束") {
+                NavigationLink {
+                    BarcodeItemsView(service: service)
+                } label: {
+                    Label {
+                        Text("バーコード")
+                            .font(.appFont(.body, weight: .regular))
+                            .foregroundStyle(Color.appInk)
+                    } icon: {
+                        Image(systemName: "barcode.viewfinder")
+                            .foregroundStyle(Color.appLeafText)
+                    }
+                }
+            }
+            .listRowBackground(Color.appCard)
+
             Section(titled: "カテゴリ") {
                 NavigationLink {
                     CategoryManagementView()

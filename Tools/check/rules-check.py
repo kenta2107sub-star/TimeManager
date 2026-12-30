@@ -105,6 +105,15 @@ def main():
         weak = {"support": {}, "pastVersions": [kept], "recurrenceStartDay": "2026-12-31"}
         commit("催促を明日から切り、今日までの内容を残す", [put(f"{user}/schedules/s2", weak, mask=list(weak), exists=True), bump(uid)], me, 200)
         commit("別の利用者の催促の変更は断る", [put(f"{user}/schedules/s2", {"support": {}}, mask=["support"], exists=True)], token(other), 403)
+        # 読む物（code）と、始め方（startMethod）も省略できる項目（FR-30）
+        coded = {"support": dict(nag, code={"name": "歯磨き粉", "kind": "org.gs1.EAN-13", "value": "4900000000000"})}
+        commit("約束に読む物を足す", [put(f"{user}/schedules/s2", coded, mask=list(coded), exists=True), bump(uid)], me, 200)
+        for method in ("code", "withoutCode"):
+            begun = {"scheduleId": "s2", "date": "2026-12-31", "status": "inProgress", "startMethod": method}
+            commit(f"始め方を残して開始する（{method}）", [cat("study"), put(f"{user}/records/s2_2026-12-31", begun, mask=list(begun)), bump(uid)], me, 200)
+        back = {"scheduleId": "s2", "date": "2026-12-31", "status": "notStarted"}
+        commit("取り消すと始め方も消す", [put(f"{user}/records/s2_2026-12-31", back, mask=[*back, "startMethod"]), bump(uid)], me, 200)
+        commit("別の利用者は読む物を読み書きできない", [put(f"{user}/schedules/s2", {"support": nag}, mask=["support"], exists=True)], token(other), 403)
         excl = [{"from": "2026-12-07", "weekday": "mon", "holidayScope": "any"}]
         commit("上書きで曜日を外す", [put(f"{user}/schedules/s1", {"occurrenceExclusions": excl}, mask=["occurrenceExclusions"], exists=True), bump(uid)], me, 200)
         cut = [dict(excl[0], until="2026-12-26")]

@@ -10,7 +10,7 @@ struct PromiseChange {
 
     init(from current: Schedule, to edited: Schedule) {
         let old = current.promiseSupport, new = edited.promiseSupport
-        let merged = PromiseSupport(nag: Self.stronger(old.nag, new.nag))
+        let merged = PromiseSupport(nag: Self.stronger(old.nag, new.nag), code: Self.kept(old.code, new.code))
         var today = current
         today.preNotifyMinutesList += edited.preNotifyMinutesList.filter { !current.preNotifyMinutesList.contains($0) }
         today.followUpMinutesList += edited.followUpMinutesList.filter { !current.followUpMinutesList.contains($0) }
@@ -20,6 +20,12 @@ struct PromiseChange {
             || !ScheduleEdit.hasSameRecurrence(current, edited) || merged != new
             || Set(today.preNotifyMinutesList) != Set(edited.preNotifyMinutesList)
             || Set(today.followUpMinutesList) != Set(edited.followUpMinutesList)
+    }
+
+    /// 今日の回で読む物。足すのは今日から、外す・別の物に替えるのは明日から。名前だけの違いは、同じ物として今日から
+    private static func kept(_ old: PromiseCode?, _ new: PromiseCode?) -> PromiseCode? {
+        guard let old, let new else { return old ?? new }
+        return old.isSameItem(as: new) ? new : old
     }
 
     private static func stronger(_ old: PromiseNag?, _ new: PromiseNag?) -> PromiseNag? {

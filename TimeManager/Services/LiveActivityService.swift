@@ -80,7 +80,8 @@ final class LiveActivityService {
             pledge: schedule.pledge,
             recordStatus: recordState.status,
             actualStartAt: recordState.start,
-            actualEndAt: recordState.end
+            actualEndAt: recordState.end,
+            needsCode: schedule.promiseSupport.code != nil
         )
         do {
             let activity = try Activity.request(
@@ -116,6 +117,7 @@ final class LiveActivityService {
         state.recordStatus = recordState.status
         state.actualStartAt = recordState.start
         state.actualEndAt = recordState.end
+        state.needsCode = schedule.promiseSupport.code != nil
         if recordState.status == .done {
             await endActivity(activity, state: state)
             if activities[key]?.id == activity.id { activities[key] = nil }

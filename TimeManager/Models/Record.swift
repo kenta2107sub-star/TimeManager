@@ -69,6 +69,14 @@ enum DelayCalculationMode: String, Codable, CaseIterable {
     }
 }
 
+/// 読む物を決めた約束の始め方（FR-30）
+enum StartMethod: String, Codable {
+    /// 登録した物を読んだ
+    case code
+    /// 60秒待って、読まずに始めた
+    case withoutCode
+}
+
 struct Record: Identifiable, Codable, Hashable {
     var scheduleId: String
     var date: String
@@ -79,6 +87,8 @@ struct Record: Identifiable, Codable, Hashable {
     var actualStartAt: Date?
     /// ストップボタンをタップした実際の時刻（2026-07-29追加）
     var actualEndAt: Date?
+    /// 読む物を決めていない開始では`nil`
+    var startMethod: StartMethod? = nil
 
     var hasRecordedActivity: Bool {
         status != .notStarted || actualStartAt != nil || actualEndAt != nil || reason != nil || reasonNote?.isEmpty == false
@@ -128,7 +138,9 @@ extension Record {
             reason: values.decodeIfPresent(ExcuseReason.self, forKey: .reason),
             reasonNote: values.decodeIfPresent(String.self, forKey: .reasonNote),
             actualStartAt: values.decodeIfPresent(Date.self, forKey: .actualStartAt),
-            actualEndAt: values.decodeIfPresent(Date.self, forKey: .actualEndAt)
+            actualEndAt: values.decodeIfPresent(Date.self, forKey: .actualEndAt),
+            // 先の版の知らない値で、記録ごと読めなくならないようにする
+            startMethod: values.decodeIfPresent(String.self, forKey: .startMethod).flatMap(StartMethod.init(rawValue:))
         )
     }
 }

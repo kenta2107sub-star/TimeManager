@@ -19,6 +19,10 @@ struct RootView: View {
             }
         }
         .environmentObject(authViewModel)
+        // ウィジェットとロック画面のリンク。起動直後はタブの画面がまだ無いので、ここで受けて渡す（FR-30）
+        .onOpenURL { url in
+            if let request = StartRequest(url: url) { NotificationService.shared.receiveStart(request) }
+        }
         .onAppear {
             authViewModel.checkExistingSession()
             // scenePhaseのonChangeはアプリの初回起動時には発火しない（値の「変化」がないため。

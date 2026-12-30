@@ -164,4 +164,17 @@ final class ScheduleNotificationTests: XCTestCase {
             XCTAssertFalse(NotificationService.belongs(request, to: "fixture-a"))
         }
     }
+
+    /// 読む物を決めた約束では、通知のボタンでアプリを開いてカメラを出す（FR-30）
+    func testCodePromiseOpensTheCameraInsteadOfRecording() {
+        var value = promise()
+        value.support = PromiseSupport(nag: .standard, code: PromiseCode(name: "歯磨き粉", kind: "ean13", value: "111"))
+        let now = day("2026-12-30").addingTimeInterval(12 * 3600)
+        let categories = Set(requests([value], from: now).filter { !$0.identifier.contains("followUp") }.map(\.content.categoryIdentifier))
+        XCTAssertEqual(categories, [WidgetRecordActions.Notice.scanCategory])
+        XCTAssertFalse(requests([value], from: now, status: .inProgress).contains {
+            $0.identifier.contains("2026-12-30") && $0.content.categoryIdentifier == WidgetRecordActions.Notice.scanCategory
+        }, "始めた回には出さない")
+        XCTAssertFalse(requests([value], from: now).contains { $0.content.body.contains("111") || $0.content.userInfo.values.contains { "\($0)".contains("111") } })
+    }
 }

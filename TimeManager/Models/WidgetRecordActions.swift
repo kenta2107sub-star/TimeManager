@@ -9,8 +9,11 @@ enum WidgetRecordActions {
     enum Notice {
         static let startCategory = "schedule.start"
         static let stopCategory = "schedule.stop"
+        /// 読む物を決めた約束。ボタンでアプリを開き、カメラを出す（FR-30）
+        static let scanCategory = "schedule.scan"
         static let startAction = "schedule.start.action"
         static let stopAction = "schedule.stop.action"
+        static let scanAction = "schedule.scan.action"
         static let scheduleIDKey = "scheduleId"
         static let dateKeyKey = "dateKey"
 

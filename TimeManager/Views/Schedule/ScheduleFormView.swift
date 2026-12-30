@@ -340,6 +340,7 @@ struct ScheduleFormView: View {
                         minutes: $viewModel.followUpMinutesList
                     )
                     NagPicker(nag: $viewModel.nag)
+                    StartCodePicker(code: $viewModel.code, service: viewModel.firestoreService)
                 }
                 .transition(.opacity)
             }

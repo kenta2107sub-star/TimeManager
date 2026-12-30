@@ -24,6 +24,8 @@ final class HomeViewModel: ObservableObject {
     @Published private(set) var achievementFlourishToken = 0
 
     let firestoreService: FirestoreService
+    /// 読み取りの画面を出し、読めたか60秒待った後に、始め方と時刻を返す（FR-30）。画面は`MainTabView`が渡す
+    var presentScan: (ScheduleOccurrence, PromiseCode, @escaping (StartMethod, Date) -> Void) -> Void = { _, _, _ in }
     private let recordOwnerID: String?
     private var cancellables = Set<AnyCancellable>()
     private var wasAllProtectedDone = false
@@ -158,7 +160,29 @@ final class HomeViewModel: ObservableObject {
         guard let minutes = record(for: occurrence)?.delayMinutes(scheduleStartTime: occurrence.schedule.startTime, scheduleEndTime: occurrence.schedule.endTime) else { return nil }
         return minutes > 0 ? "\(minutes)分の遅れ" : "遅れなし"
     }
-    func startRecord(for occurrence: ScheduleOccurrence) { writeRecord(occurrence, operation: .inProgress) }
+    /// 読む物を決めた約束では、先に読み取りの画面を出す。記録するのは読めた後
+    func startRecord(for occurrence: ScheduleOccurrence) {
+        guard let code = occurrence.schedule.promiseSupport.code else { return writeRecord(occurrence, operation: .inProgress) }
+        func canStart(at date: Date) -> Bool {
+            WidgetScheduleEntry.canStart(dateKey: occurrence.startDateKey, interval: occurrence.interval, now: date)
+        }
+        let wasOpen = canStart(at: now())
+        presentScan(occurrence, code) { [weak self] method, time in
+            // 開いたまま日が変わった画面から、終わった回を始めない（ERR-45）
+            guard !wasOpen || canStart(at: time) else {
+                return OperationBanner.failure("「\(occurrence.schedule.title)」は終わったので、開始を記録しませんでした")
+            }
+            self?.writeRecord(occurrence, operation: .inProgress, method: method, at: time)
+        }
+    }
+    /// アプリの外で押された「開始」の回。もう始めたか、なくなったか、終わった日の回では`nil`
+    func occurrence(for request: StartRequest) -> ScheduleOccurrence? {
+        guard let date = Date.mockDateFormatter.date(from: request.dateKey),
+              let schedule = firestoreService.schedules(on: date).first(where: { $0.id == request.scheduleId }), schedule.isProtectedTime,
+              let occurrence = ScheduleOccurrence(schedule: schedule, startDate: date), status(for: occurrence) == .notStarted,
+              WidgetScheduleEntry.canStart(dateKey: request.dateKey, interval: occurrence.interval, now: now()) else { return nil }
+        return occurrence
+    }
     func stopRecord(for occurrence: ScheduleOccurrence) { writeRecord(occurrence, operation: .done) }
     func cancelRecord(for occurrence: ScheduleOccurrence) { writeRecord(occurrence, operation: .notStarted) }
     func selectRunningRecord(_ id: String) {
@@ -169,11 +193,11 @@ final class HomeViewModel: ObservableObject {
         pendingStartSelection = id
         updateRunningRecords(records: firestoreService.records)
     }
-    private func writeRecord(_ occurrence: ScheduleOccurrence, operation: RecordStatus) {
+    private func writeRecord(_ occurrence: ScheduleOccurrence, operation: RecordStatus, method: StartMethod? = nil, at time: Date? = nil) {
         guard let ownerID = recordOwnerID, ownerID == firestoreService.activeRecordOwnerID,
               RecordOperationPolicy.allows(operation, occurrence: occurrence, record: record(for: occurrence),
                                           isDisplayingToday: isDisplayingToday, isMemoryOnly: firestoreService.isMemoryOnly) else { return }
-        let timestamp = now()
+        let timestamp = time ?? now()
         let previous = record(for: occurrence)
         BackgroundTaskRunner.run(name: "Home.record") { [weak self, firestoreService] in
             let schedule = occurrence.schedule
@@ -182,6 +206,7 @@ final class HomeViewModel: ObservableObject {
                 operation,
                 target: .init(ownerID: ownerID, scheduleId: schedule.id, dateKey: key),
                 at: timestamp,
+                method: method,
                 store: .shared,
                 currentOwner: { firestoreService.activeRecordOwnerID },
                 localStateChanged: {
@@ -190,7 +215,7 @@ final class HomeViewModel: ObservableObject {
                 write: {
                     switch operation {
                     case .inProgress:
-                        try await firestoreService.startRecord(scheduleId: schedule.id, date: key, ownerID: ownerID, at: timestamp)
+                        try await firestoreService.startRecord(scheduleId: schedule.id, date: key, ownerID: ownerID, at: timestamp, method: method)
                     case .done:
                         try await firestoreService.stopRecord(scheduleId: schedule.id, date: key, ownerID: ownerID, at: timestamp)
                     case .notStarted:

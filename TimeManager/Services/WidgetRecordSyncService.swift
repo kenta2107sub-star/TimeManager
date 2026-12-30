@@ -50,6 +50,7 @@ enum WidgetRecordSyncService {
             record.status = item.actualEndAt == nil ? .inProgress : .done
             record.actualStartAt = item.actualStartAt
             record.actualEndAt = item.actualEndAt
+            record.startMethod = item.startMethod
             if let index { result[index] = record } else { result.append(record) }
         }
         return result

@@ -21,6 +21,8 @@ struct WidgetScheduleEntry: Codable {
     var actualStartAt: Date?
     var actualEndAt: Date?
     var ownerID: String?
+    /// 始めるときに物を読む約束か。前の版が書いた一覧では`nil`
+    var needsCode: Bool? = nil
 
     var interval: DateInterval? {
         guard let origin = Date.mockDateFormatter.date(from: dateKey) else { return nil }
@@ -52,9 +54,10 @@ struct WidgetScheduleEntry: Codable {
         return (running + others).prefix(limit).map { entries[$0] }
     }
 
-    /// 通知・ウィジェット・Live Activityの「開始」を受け付けるか。残っていた古い表示から、完了した回を始め直して実績を消さない
+    /// 通知・ウィジェット・Live Activityの「開始」を受け付けるか。読む物を決めた約束は、アプリの中でだけ始める（FR-30）。
+    /// 残っていた古い表示から、完了した回を始め直して実績を消さない
     static func canStart(_ entry: WidgetScheduleEntry?, dateKey: String, now: Date) -> Bool {
-        (entry?.recordStatus ?? .notStarted) == .notStarted && canStart(dateKey: dateKey, interval: entry?.interval, now: now)
+        (entry?.recordStatus ?? .notStarted) == .notStarted && entry?.needsCode != true && canStart(dateKey: dateKey, interval: entry?.interval, now: now)
     }
 
     /// ウィジェットの表示を切り替える時刻：いま、7日分の0時、今日の予定が終わる時刻
@@ -79,6 +82,7 @@ struct WidgetPendingRecord: Codable, Equatable {
     let dateKey: String
     let actualStartAt: Date
     var actualEndAt: Date?
+    var startMethod: StartMethod? = nil
 }
 
 struct WidgetRecordStore {
@@ -136,7 +140,8 @@ struct WidgetRecordStore {
     /// - Parameter replacingExisting: アプリ内の「記録し直し」だけが、同じ回の保留を置き換えてよい。
     ///   ウィジェットとLive Activityの古い表示から押された開始で、済んだ記録を消さない
     @discardableResult
-    func upsertStart(ownerID: String?, scheduleId: String, dateKey: String, at date: Date, replacingExisting: Bool = true) -> Bool {
+    func upsertStart(ownerID: String?, scheduleId: String, dateKey: String, at date: Date, replacingExisting: Bool = true,
+                     method: StartMethod? = nil) -> Bool {
         guard let ownerID, !ownerID.isEmpty else { return false }
         return access { state in
             guard state.activeOwnerID == ownerID, replacingExisting || !state.records.contains(where: {
@@ -144,7 +149,7 @@ struct WidgetRecordStore {
             }) else { return false }
             state.records.removeAll { $0.ownerID == ownerID && $0.scheduleId == scheduleId && $0.dateKey == dateKey }
             state.records.append(WidgetPendingRecord(
-                id: UUID(), ownerID: ownerID, scheduleId: scheduleId, dateKey: dateKey, actualStartAt: date
+                id: UUID(), ownerID: ownerID, scheduleId: scheduleId, dateKey: dateKey, actualStartAt: date, startMethod: method
             ))
             return true
         } ?? false
