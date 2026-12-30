@@ -26,14 +26,17 @@ const path = require("node:path");
   await press("22:20"); await press("SNSを開いてみる"); await shows("ロックの時間外");
 
   await scene("予定の設定");
-  for (const name of ["始めるまで催促", "バーコードで開始", "この約束でアプリをロック"]) await flip(name);
-  await hides("バーコードを読むと開始"); await hides("使えなくします");
+  assert(await page.locator("#foot button").isEnabled(), "直す画面で保存できる");
+  const summary = () => page.locator('.k[role="img"]').getAttribute("aria-label");
+  assert((await summary()).includes("バーコードを読むと開始"));
+  for (const name of ["知らせる", "バーコード", "アプリ休み"]) await flip(name);
+  assert(!/バーコード|使えなく|知らせます/.test(await summary()), "3つとも切ったとき");
   await scene("22:30の流れ"); await press("22:40"); await shows("催促が切ってある");
   await press("開始"); await shows("22:40に始めました");
   await press("SNSを開いてみる"); await shows("ロックの時間外");
   await scene("アプリロック"); await shows("約束と連動するロックはありません");
 
-  await scene("予定の設定"); await flip("この約束でアプリをロック"); await press("1時間半"); await press("予定の終わり");
+  await scene("予定の設定"); await flip("アプリ休み"); await press("1時間半"); await press("アプリ休みを細かく決める"); await press("0:00まで"); await press("これでよし");
   await scene("アプリロック"); await shows("22:30 〜 0:00"); await shows("約束と連動");
   await scene("約束の変更"); await press("23:00に遅らせる"); await press("明日から変える"); await shows("23:00開始に変更");
   await press("取り消す"); await hides("23:00開始に変更");
@@ -67,7 +70,7 @@ const path = require("node:path");
   const names = [];
   for (const day of "月火水木金土日") { await tool(day + "曜日"); names.push(await picture()); }
   assert.strictEqual(new Set(names).size, 7, "7つの絵が違うこと");
-  await scene("予定の設定"); await flip("バーコードで開始"); await scene("ホーム"); // 上でオフにしたので戻す
+  await scene("予定の設定"); await flip("バーコード"); await scene("ホーム"); // 上でオフにしたので戻す
   await tool("月曜日"); await tool("22:45"); await shows("出発待ち 15分");
   await press("開始"); await shows("歯磨き粉のバーコード"); await press("歯磨き粉を読む"); await press("ホームの絵を見る");
   await shows("計測中"); await hides("出発待ち");
@@ -75,6 +78,14 @@ const path = require("node:path");
   for (const count of ["1件", "なし", "いつもどおり"]) for (const day of "月火水木金土日") { await tool(count); await tool(day + "曜日"); assert((await page.locator("#pic").innerHTML()).length > 500, count + day); }
   await scene("設定"); await press("いつも同じ"); await press("水そう");
   await scene("ホーム"); for (const day of "月日") { await tool(day + "曜日"); assert.strictEqual(await picture(), "水そうの絵"); }
+  // 新しい予定は、絵を1つ押して保存するだけ
+  await tool("水曜日"); await tool("14:00"); await press("時間の予定を追加");
+  assert(await page.locator("#foot button").isDisabled(), "絵を選ぶ前は保存できない");
+  await page.locator(".cats button", { hasText: "運動" }).click(); await press("保存"); await shows("「運動」を作りました"); await shows("21:00〜21:30");
+  // 曜日：全部で毎日、なしで1回だけ
+  await scene("予定の設定"); for (const d of "土日") await press(d + "曜"); await shows("毎日");
+  for (const d of "月火水木金土日") await press(d + "曜"); await shows("12月30日だけ");
+  for (const d of "月火水木金") await press(d + "曜"); await shows("平日");
   assert.deepStrictEqual(errors, []);
   console.log("合格");
   await browser.close();
