@@ -44,7 +44,7 @@ const path = require("node:path");
   const gap = () => page.evaluate(() => document.querySelector(".pin").getBoundingClientRect().top - document.querySelector(".inner").getBoundingClientRect().top);
   const over = () => page.locator('.band[data-over="true"]').count();
   const tool = name => page.locator("#tools").getByRole("button", { name, exact: true }).click();
-  for (const [time, ended] of [["14:00", 2], ["20:50", 3], ["23:10", 4]]) {
+  for (const [time, ended] of [["14:00", 2], ["20:50", 3], ["22:45", 4], ["23:50", 4]] /* 寝る準備は上で0:00までに変えている */) {
     await tool(time);
     const top = await gap();
     assert(top >= 0 && top <= 20, `${time}の赤い線の位置：${top}`);
@@ -60,8 +60,21 @@ const path = require("node:path");
   assert.strictEqual(await outer(), 0); assert((await gap()) >= 0 && (await gap()) <= 20, "途中から押したとき");
   await place(300, 0); await home();
   assert((await gap()) >= 0 && (await gap()) <= 20, "一番上で押したとき");
-  await tool("明日"); await shows("木曜日"); await place(0, 200); await home(); await shows("木曜日");
-  await home(); await shows("水曜日"); assert((await gap()) >= 0 && (await gap()) <= 20, "今日へ戻ったとき");
+  await press("翌日"); await shows("12月31日（木）"); await place(0, 200); await home(); await shows("12月31日（木）");
+  await home(); await shows("12月30日（水）"); assert((await gap()) >= 0 && (await gap()) <= 20, "今日へ戻ったとき");
+  // 曜日ごとの絵。約束の数が変わっても描け、開始で状態が変わる
+  const picture = () => page.locator("#pic").getAttribute("aria-label");
+  const names = [];
+  for (const day of "月火水木金土日") { await tool(day + "曜日"); names.push(await picture()); }
+  assert.strictEqual(new Set(names).size, 7, "7つの絵が違うこと");
+  await scene("予定の設定"); await flip("バーコードで開始"); await scene("ホーム"); // 上でオフにしたので戻す
+  await tool("月曜日"); await tool("22:45"); await shows("出発待ち 15分");
+  await press("開始"); await shows("歯磨き粉のバーコード"); await press("歯磨き粉を読む"); await press("ホームの絵を見る");
+  await shows("計測中"); await hides("出発待ち");
+  await page.locator("#tools summary").click();
+  for (const count of ["1件", "なし", "いつもどおり"]) for (const day of "月火水木金土日") { await tool(count); await tool(day + "曜日"); assert((await page.locator("#pic").innerHTML()).length > 500, count + day); }
+  await scene("設定"); await press("いつも同じ"); await press("水そう");
+  await scene("ホーム"); for (const day of "月日") { await tool(day + "曜日"); assert.strictEqual(await picture(), "水そうの絵"); }
   assert.deepStrictEqual(errors, []);
   console.log("合格");
   await browser.close();
