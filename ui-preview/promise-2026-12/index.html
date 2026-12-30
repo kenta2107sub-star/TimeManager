@@ -156,7 +156,7 @@ function plansOf(w,today){const day=(((w+1)%7)+7)%7,f=S.f,bed=f.promise&&(f.rep=
 /* 絵に渡す状態。今日は記録どおり、前の日は全部守った夜、先の日はまだ何もしていない朝 */
 function scenePs(w,d){return plansOf(w,!d).filter(x=>x.p).map(x=>{const g=S.begun[x.t],a=d<0?x.m:d>0?Infinity:g!==undefined?g:x.done?x.m+x.late:Infinity;return{s:x.m,l:x.l,n:x.t,a,e:a+x.l}})}
 function hero(){const w=S.wd+S.day,dt=dateOf(w),k=((w%7)+7)%7,svg=document.createElementNS("http://www.w3.org/2000/svg","svg");svg.setAttribute("viewBox","0 0 350 130");svg.setAttribute("role","img");svg.setAttribute("aria-label",Scenes.names[pic(w)]+"の絵");svg.id="pic";
- svg.onpointerdown=e=>{const q=svg.getBoundingClientRect();if(pic(w)===2)Scenes.feed((e.clientX-q.left)/q.width*350,(e.clientY-q.top)/q.height*130);if(e.target.closest("[data-find]")){S.found=!S.found;paint(true)}};
+ svg.onpointerdown=e=>{const q=svg.getBoundingClientRect();const x=(e.clientX-q.left)/q.width*350,y=(e.clientY-q.top)/q.height*130;Scenes.tap(x,y);Scenes.feed(x,y);paint(true);if(e.target.closest("[data-find]")){S.found=!S.found;paint(true)}};
  const move=v=>{S.jump=true;S.found=false;set({day:S.day+v})};queueMicrotask(()=>paint(true));
  return div("hero",svg,el("span",{class:"d"+(k===5?" sat":k===6?" sun":"")},`${dt.getUTCMonth()+1}月${dt.getUTCDate()}日（${"月火水木金土日"[k]}）`),btn("‹",()=>move(-1),"",{"aria-label":"前日",style:"left:0"}),btn("›",()=>move(1),"",{"aria-label":"翌日",style:"right:0"}))}
 const still=matchMedia("(prefers-reduced-motion:reduce)").matches;let painted=0,moved=0,fromT=null;
@@ -176,7 +176,7 @@ const homeTap=()=>{const scr=$("screen"),box=scr.querySelector(".inner"),smooth=
 const tabs=()=>el("nav",{class:"tabs","aria-label":"タブ"},[["ホーム","M4 11l8-7 8 7v9h-5v-6H9v6H4z",homeTap,true],["カレンダー","M4 6h16v14H4zM4 10h16M8 3v4M16 3v4",()=>say("カレンダーは変わりません")],["振り返り","M5 19c0-9 5-14 14-14 0 9-5 14-14 14zM5 19l7-7",()=>say("振り返りは変わりません")],["アプリロック","M6 11h12v9H6zM8 11V8a4 4 0 018 0v3",()=>set({scene:3})],["設定","M4 7h16M4 12h16M4 17h16M9 5v4M15 10v4M8 15v4",()=>set({scene:5})]].map(([t,d,on,cur])=>el("button",{type:"button","aria-current":cur&&"page","aria-label":t+"のタブ",on},icon(d),t)));
 
 const scenes=[
-{name:"ホーム",cmp:true,clock:()=>mm(S.at),title:"曜日ごとに違う絵が、約束の進み具合で動く",notes:["絵は曜日で替わる。前日・翌日へ動かすと、その曜日の絵になる","「開始」を押すと絵も動く。押さずにいると、22:45のように絵が待つ","「時間の予定」は、現在時刻の赤い線が枠の一番上に来る位置で開く","終わった予定は、枠線だけに色を残して中を塗らない","下の「ホーム」を押すと、画面が一番上へ、時間の予定が赤い線の位置へ動く"],hint:"曜日と「22:45」を押し、次に「開始」を押してください",
+{name:"ホーム",cmp:true,clock:()=>mm(S.at),title:"曜日ごとに違う絵が、約束の進み具合で動く",notes:["絵は曜日で替わる。前日・翌日へ動かすと、その曜日の絵になる","「開始」を押すと絵も動く。押さずにいると、待たせた長さで絵の様子が変わる","絵を押すと、どれも反応する","「時間の予定」は、現在時刻の赤い線が枠の一番上に来る位置で開く","終わった予定は、枠線だけに色を残して中を塗らない","下の「ホーム」を押すと、画面が一番上へ、時間の予定が赤い線の位置へ動く"],hint:"曜日と「22:45」を押し、次に「開始」を押してください",
  tools(){if(!S.ver)return[];const go=p=>{S.jump=true;S.begun={};S.found=false;set({day:0,...p})},k=pic(S.wd);
   const d=el("details",{class:"more"},el("summary",{},"条件を変える"),div("tool","約束の数",seg([["all","いつもどおり"],["one","1件"],["none","なし"]],S.num,v=>go({num:v}))),div("tool","約束を全部守った日",seg([[1,"1"],[5,"5"],[12,"12"],[16,"16"],[24,"24"],[35,"35"]],S.kept,v=>set({kept:v}))),div("tool","季節（日曜の絵）",seg([[0,"冬"],[1,"春"],[2,"夏"],[3,"秋"]],S.season,v=>set({season:v,found:false}))));
   d.open=!!S.more;d.ontoggle=()=>{S.more=d.open};
