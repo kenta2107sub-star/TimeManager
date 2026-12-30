@@ -19,7 +19,7 @@ Codex運用導入日：`2026-08-22`
 - 催促（FR-29）：開始の記録がない約束を、5分おき・6回まで知らせる。今ある約束と「いつもの日」から入れた約束にも入る。予約は今日と明日だけで、開始の通知を押し出さない。開始を押した時点で、圏外でも止まる。
 - 明日からの変更（FR-32）：時刻・曜日・補助を弱める・約束をやめる・削除は明日から、足す変更は今日から効く。「この回だけ」と「いつもの日」の適用でも、今日の約束は外れない。今日作った約束は、その日のうちは直せる。
 - 画面：予定の設定に、催促の間隔と回数の選択を足した。「どの回を変えますか？」と保存後の知らせに、明日から効くことを出す。新しい形の画面は順4で作り直す。
-- 足したファイル：`Models/PromiseSupport.swift`・`Models/PromiseChange.swift`・`TimeManagerTests/PromiseChangeTests.swift`・`TimeManagerTests/PromiseStoreTests.swift`。**本人のMacで`xcodegen generate`が要る。**
+- 足したファイル：`Models/PromiseSupport.swift`・`Models/PromiseChange.swift`・`TimeManagerTests/PromiseChangeTests.swift`・`TimeManagerTests/PromiseStoreTests.swift`。本人のMacで`xcodegen generate`を実行し、`project.pbxproj`に4ファイルが入ったことを確認した（2026-12-30 22:35）。
 - クラウドの検査：`Tools/check/linux-setup.py`（Swift 5.9.2の準備）と`Tools/check/linux-xctest.py`を足した。計算の4組に加え、`FirestoreService`のメモリ上の経路・通知の内容・ViewModelも、代役を使って動かせる。
 - 確かめたこと（Linux）：全289件が合格。製品コードをわざと壊した写しで、足したテストが失敗することも確認。137ファイルの文法に誤りなし。
 - 確かめていないこと：SwiftUIの画面の型の検査とビルド、Firestoreへの実際の書込み、シミュレータの全件テスト、実機で催促が届くことと止まること。
