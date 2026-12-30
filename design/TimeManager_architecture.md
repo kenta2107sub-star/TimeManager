@@ -620,3 +620,14 @@ ScheduleTiming.interval：実開始／実終了、終了＜開始は翌日、同
 - **認可と運用**　新規の4パスは既存のUID分離に合わせて個別に認可し、保存元・操作結果は作成後の更新を認めない。既存Firestore文書は任意キーの追加で読み続ける。隔離Firestoreでのルール・原子性、端末での通知と拡張の確認は詳細設計12-4に従う。新規パスを使う製品の公開前にルール反映が必要。
 
 データ型、競合時の処理、例外および画面への接続は [詳細設計第12節](TimeManager_detailed_design.md#12-fr-27fr-28-保存スケジュールと曜日条件2026-12-06承認同期) に定める。
+
+## 9. FR-29〜FR-33 約束を時間どおりに始めるための構成（2026-12-30。承認待ち）
+
+| 要素 | 役割 | 置き場所 |
+|---|---|---|
+| 明日からの変更の判断、催促の時刻、読み取りの照合、監視のまとめ | 画面・Firebase・Screen Timeに触れない計算 | `Utilities/`・`Models/` |
+| AVFoundation | バーコードの読み取り。外部の部品は足さない | `Services/`・`Views/` |
+| DeviceActivity・ManagedSettings | 約束の時間のアプリ休み。FR-25の監視と拡張を使う | `Services/`・`TimeManagerScreenTimeMonitor/` |
+| IBM Plex Sans JP（SIL OFL 1.1） | 本体・ウィジェット・残り時間の拡張の書体 | `Resources/Fonts/` |
+
+Firebaseの版、`firestore.rules`、通信先は変えない。費用は増えない。データの形と処理は詳細設計15章に置く。
