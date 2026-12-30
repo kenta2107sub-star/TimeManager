@@ -39,6 +39,8 @@ final class ScheduleFormViewModel: ObservableObject {
     @Published var preNotifyMinutesList: [Int] = []
     /// フォローアップ通知の時刻リスト（終了の何分後か）。同上
     @Published var followUpMinutesList: [Int] = []
+    /// 開始するまでの催促（FR-29）。`nil`は催促なし
+    @Published var nag: PromiseNag? = .standard
     @Published var motivationText = ""
 
     @Published var validationErrors: [ScheduleFormField: String] = [:]
@@ -115,6 +117,8 @@ final class ScheduleFormViewModel: ObservableObject {
             isProtectedTime = schedule.isProtectedTime
             preNotifyMinutesList = schedule.preNotifyMinutesList
             followUpMinutesList = schedule.followUpMinutesList
+            // 約束でない予定を約束に変えたときは、最初の値から始める
+            if schedule.isProtectedTime { nag = schedule.promiseSupport.nag }
             motivationText = schedule.motivationText ?? ""
         } else {
             // 2026-08-01：先頭カテゴリの自動選択をやめ、未選択（空文字）から始める
@@ -207,8 +211,14 @@ final class ScheduleFormViewModel: ObservableObject {
         // 周期・曜日・祝日の条件の変更は、1回だけの変更に含めない（FR-04）
         guard let openedDraft, repeatsEnabled else { return true }
         guard restoredWeekdays.isEmpty else { return false }
-        return ScheduleEdit.hasSameRecurrence(openedDraft, buildSchedule(pledge: nil))
+        let draft = buildSchedule(pledge: nil)
+        // 補助は1回だけの変更に含めない。今日の約束を1回だけ弱めることもできない（FR-32）
+        guard draft.support == openedDraft.support, !(isToday && changesPromiseFromTomorrow) else { return false }
+        return ScheduleEdit.hasSameRecurrence(openedDraft, draft)
     }
+
+    var allowsSingleOccurrenceDelete: Bool { !(isToday && deletesPromiseFromTomorrow) }
+    private var isToday: Bool { Calendar.current.isDateInToday(targetDate) }
 
     /// 上書きで外れていて、選び直した曜日
     private var restoredWeekdays: Set<Weekday> {
@@ -242,7 +252,10 @@ final class ScheduleFormViewModel: ObservableObject {
     }
 
     private var switchesAppliedScheduleToManual: Bool {
-        guard isPersonalizableAppliedSchedule, let editingSchedule else { return false }
+        guard let editingSchedule else { return false }
+        // 適用した予定は補助を保存できないため、普通の予定に切り替える（詳細設計15-1）
+        if buildSchedule(pledge: nil).support != nil, firestoreService.isAppliedSchedule(id: editingSchedule.id) { return true }
+        guard isPersonalizableAppliedSchedule else { return false }
         let selectedType = repeatsEnabled ? repeatType : .once
         return selectedType != editingSchedule.repeatType
             || (selectedType == .weekly && repeatDays != Set(editingSchedule.repeatDays))
@@ -277,6 +290,7 @@ final class ScheduleFormViewModel: ObservableObject {
         // 再スケジューリングがOSに中断されず完了するよう保護する（2026-07-24。
         // HomeViewModel.toggleStatusと同種の不具合対策）
         let savedTitle = title
+        let startsTomorrow = scope != .thisOnly && changesPromiseFromTomorrow
         let didSucceed = await BackgroundTaskRunner.withProtection(name: "ScheduleForm.save", enabled: !firestoreService.isMemoryOnly) {
             guard canWriteForOpenedOwner else { return false }
             let didWrite: Bool
@@ -298,13 +312,25 @@ final class ScheduleFormViewModel: ObservableObject {
         isSaving = false
         pendingEditScopeSchedule = nil
         if didSucceed {
-            OperationBanner.success("「\(savedTitle)」を保存しました。")
+            OperationBanner.success("「\(savedTitle)」を保存しました。" + (startsTomorrow ? "今日の約束はそのままで、明日から変わります。" : ""))
         } else if !showDocumentNotFoundAlert {
             // 入力を直せば保存できる場合は、同じ内容の再試行を出さない
             if rejectedMessage == nil { failedOperation = .save(scope) }
             saveErrorMessage = rejectedMessage ?? "保存に失敗しました。入力は残っています。もう一度お試しください。"
         }
         return didSucceed
+    }
+
+    /// 今の入力を「今後すべて」で保存したとき、今日の約束が変わらず、明日から変わるか
+    var changesPromiseFromTomorrow: Bool {
+        guard let editingSchedule else { return false }
+        return firestoreService.weakensPromiseToday(id: editingSchedule.id,
+                                                    to: futureEdit(of: editingSchedule, draft: buildSchedule(pledge: nil)).schedule)
+    }
+
+    /// 「今後すべて」で削除したとき、今日の約束が残るか
+    var deletesPromiseFromTomorrow: Bool {
+        editingSchedule.map { firestoreService.weakensPromiseToday(id: $0.id, to: nil) } ?? false
     }
 
     private var canWriteForOpenedOwner: Bool {
@@ -353,12 +379,19 @@ final class ScheduleFormViewModel: ObservableObject {
             let parts = start.split(separator: "-").compactMap { Int($0) }
             rejectedMessage = "この変更は\(parts[1])月\(parts[2])日から効きます。その日以降の日付を選んでください"
             return false
+        } catch FirestoreServiceError.promiseTodayIsFixed {
+            rejectedMessage = Self.fixedPromiseMessage(isRepeating: editingSchedule?.repeatType != .once)
+            return false
         } catch FirestoreServiceError.documentNotFound where editingSchedule != nil && scope != .thisOnly {
             showDocumentNotFoundAlert = true
             return false
         } catch {
             return false
         }
+    }
+
+    private static func fixedPromiseMessage(isRepeating: Bool) -> String {
+        "今日の約束は変更できません。" + (isRepeating ? "「今後すべて」を選ぶと、明日から変わります。" : "明日からの予定として追加してください。")
     }
 
     private func saveManualReplacement(for original: Schedule) async -> Bool {
@@ -378,6 +411,9 @@ final class ScheduleFormViewModel: ObservableObject {
             try await firestoreService.switchAppliedScheduleToManual(original: original, replacement: request.replacement,
                 ownerID: ownerID, confirmedAt: request.confirmedAt, originalDay: targetDate)
             return ownerID == firestoreService.privateEventOwnerID
+        } catch FirestoreServiceError.promiseTodayIsFixed {
+            rejectedMessage = Self.fixedPromiseMessage(isRepeating: false)
+            return false
         } catch {
             return false
         }
@@ -392,6 +428,7 @@ final class ScheduleFormViewModel: ObservableObject {
         clearOperationError()
         isSaving = true
         defer { isSaving = false }
+        let endsTomorrow = scope == .all && deletesPromiseFromTomorrow
         let didSucceed = await BackgroundTaskRunner.withProtection(name: "ScheduleForm.delete", enabled: !firestoreService.isMemoryOnly) {
             guard canWriteForOpenedOwner else { return false }
             do {
@@ -409,12 +446,17 @@ final class ScheduleFormViewModel: ObservableObject {
             } catch FirestoreServiceError.documentNotFound {
                 showDocumentNotFoundAlert = true
                 return false
+            } catch FirestoreServiceError.promiseTodayIsFixed {
+                rejectedMessage = "今日の約束は、今日は削除できません"
+                return false
             } catch {
                 return false
             }
         }
         if didSucceed {
-            OperationBanner.success("「\(editingSchedule.title)」を削除しました。")
+            OperationBanner.success("「\(editingSchedule.title)」を削除しました。" + (endsTomorrow ? "今日の約束は残ります。" : ""))
+        } else if let rejectedMessage {
+            saveErrorMessage = rejectedMessage
         } else if !showDocumentNotFoundAlert {
             failedOperation = .delete(scope)
             saveErrorMessage = "削除に失敗しました。もう一度お試しください。"
@@ -456,6 +498,11 @@ final class ScheduleFormViewModel: ObservableObject {
             }
         }
         schedule.recurrenceStartDay = schedule.repeatType == .once ? nil : editingSchedule?.recurrenceStartDay
+        if isProtectedTime {
+            // 変えていなければ、保存済みの形のままにする。開いただけの約束に、変更ありとしない
+            let opened = editingSchedule?.support, support = PromiseSupport(nag: nag)
+            schedule.support = support == opened ?? .standard ? opened : support
+        }
         return schedule
     }
 

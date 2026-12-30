@@ -5,7 +5,7 @@
 #         /bin/bash Tools/check/mac-xctest.sh <offline|history|applock|guidance> ...
 #
 #   offline  圏外の保存、ウィジェットの記録、起動・復帰の順序
-#   history  「今後すべて」の履歴、私用の日付の移動
+#   history  「今後すべて」の履歴、私用の日付の移動、約束の変更は明日から
 #   applock  アプリロックの監視の判断（サービスを通すテストは含まない）
 #   guidance 残り時間、ウィジェットに出す回、予定の長さ、未実施の減点、次の約束
 #
@@ -21,7 +21,7 @@ DEV=/Applications/Xcode.app/Contents/Developer
 FW="$DEV/Platforms/MacOSX.platform/Developer/Library/Frameworks"
 LIB="$DEV/Platforms/MacOSX.platform/Developer/usr/lib"
 
-COMMON=(Models/Schedule Models/Record Models/Weekday Models/WeeklyDayCondition Models/PrivateEvent
+COMMON=(Models/Schedule Models/PromiseSupport Models/PromiseChange Models/Record Models/Weekday Models/WeeklyDayCondition Models/PrivateEvent
         Models/PrivateEventRecurrence Models/ScheduleHistory Services/JapaneseHolidayProvider
         Utilities/ScheduleTiming Extensions/Date+TimeManager)
 
@@ -42,7 +42,7 @@ case "$NAME" in
              Models/WidgetScheduleEntry Utilities/TodayFollower Utilities/StreakCalculator)
     STUBS=(FirestoreStub) ;;
   history)
-    TESTS=(ScheduleHistoryTests PrivateEventDateShiftTests)
+    TESTS=(ScheduleHistoryTests PrivateEventDateShiftTests PromiseChangeTests)
     SOURCES=("${COMMON[@]}" Models/ScheduleException Services/SavedSchedulePlan)
     STUBS=(ResolveStub) ;;
   applock)

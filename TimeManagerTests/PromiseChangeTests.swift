@@ -1,0 +1,244 @@
+import XCTest
+@testable import TimeManager
+
+/// 約束の変更は明日から効き、足した補助だけが今日から効くこと（FR-29・FR-32、詳細設計15-2・15-3）
+final class PromiseChangeTests: XCTestCase {
+    private let calendar = Calendar.current
+    private let today = "2026-12-30", tomorrow = "2026-12-31"
+
+    private func date(_ key: String, _ hour: Int = 12, _ minute: Int = 0) -> Date {
+        let parts = key.split(separator: "-").compactMap { Int($0) }
+        return calendar.date(from: DateComponents(year: parts[0], month: parts[1], day: parts[2], hour: hour, minute: minute))!
+    }
+
+    private func make(_ type: RepeatType = .daily, days: [Weekday] = [], on day: String? = nil, protected: Bool = true,
+                      created: String = "2026-12-01") -> Schedule {
+        Schedule(id: "s", title: "寝る準備", startTime: "22:30", endTime: "23:30", repeatType: type, repeatDays: days, date: day,
+                 categoryId: "sleep", isProtectedTime: protected, preNotifyMinutesList: [10], followUpMinutesList: [5],
+                 createdAt: date(created))
+    }
+
+    private func inputs(_ schedule: Schedule, records: [Record] = []) -> ScheduleOccurrenceInputs {
+        ScheduleOccurrenceInputs(manual: [schedule], applied: [], exceptions: [], records: records)
+    }
+
+    private func occurrence(_ schedule: Schedule, on day: String) throws -> Schedule? {
+        inputs(schedule).occurrences(on: try PrivateEventDay(day), calendar: calendar).first?.schedule
+    }
+
+    /// `FirestoreService.updateSchedule`と同じ順に判断する
+    private func change(_ schedule: Schedule, now: Date? = nil, records: [Record] = [], _ edit: (inout Schedule) -> Void) throws -> Schedule {
+        var edited = schedule
+        edit(&edited)
+        let now = now ?? date(today), inputs = inputs(schedule, records: records)
+        let boundary = inputs.changeBoundary(for: schedule, now: now, calendar: calendar)
+        let created = schedule.createdAt.map { ScheduleTiming.dateKey($0, calendar: calendar) }
+        guard inputs.fixedPromise(id: schedule.id, now: now, calendar: calendar) != nil else {
+            return schedule.changingFuture(to: edited, from: boundary, createdDay: created)
+        }
+        return try schedule.changingPromise(to: edited, from: boundary, today: PromiseToday(day: today, tomorrow: tomorrow), createdDay: created)
+    }
+
+    // MARK: - 明日から効く変更
+
+    func testMovingTheTimeKeepsTodayAndChangesTomorrow() throws {
+        let changed = try change(make()) { $0.startTime = "23:00"; $0.endTime = "23:45" }
+        XCTAssertEqual(try occurrence(changed, on: today)?.startTime, "22:30")
+        XCTAssertEqual(try occurrence(changed, on: today)?.endTime, "23:30")
+        XCTAssertEqual(try occurrence(changed, on: tomorrow)?.startTime, "23:00")
+        XCTAssertEqual(try occurrence(changed, on: "2026-12-10")?.startTime, "22:30")
+        XCTAssertNil(try occurrence(changed, on: "2026-11-30"), "作る前の日へ広げない")
+    }
+
+    func testWeakeningTheSupportStartsTomorrow() throws {
+        let edits: [(String, (inout Schedule) -> Void)] = [
+            ("催促を切る", { $0.support = PromiseSupport(nag: nil) }),
+            ("間隔を延ばす", { $0.support = PromiseSupport(nag: PromiseNag(everyMinutes: 10, times: 6)) }),
+            ("回数を減らす", { $0.support = PromiseSupport(nag: PromiseNag(everyMinutes: 5, times: 3)) }),
+            ("開始前の通知を消す", { $0.preNotifyMinutesList = [] }),
+            ("終了後の通知を消す", { $0.followUpMinutesList = [] }),
+            ("約束をやめる", { $0.isProtectedTime = false; $0.preNotifyMinutesList = []; $0.followUpMinutesList = []; $0.support = nil })
+        ]
+        for (name, edit) in edits {
+            let original = make(), changed = try change(original, edit)
+            let kept = try XCTUnwrap(occurrence(changed, on: today), name), next = try XCTUnwrap(occurrence(changed, on: tomorrow), name)
+            var expected = original
+            edit(&expected)
+            XCTAssertTrue(kept.isProtectedTime, name)
+            XCTAssertEqual(kept.promiseSupport, original.promiseSupport, name)
+            XCTAssertEqual(kept.preNotifyMinutesList, [10], name)
+            XCTAssertEqual(kept.followUpMinutesList, [5], name)
+            XCTAssertEqual(next.isProtectedTime, expected.isProtectedTime, name)
+            XCTAssertEqual(next.promiseSupport, expected.promiseSupport, name)
+            XCTAssertEqual(next.preNotifyMinutesList, expected.preNotifyMinutesList, name)
+            XCTAssertEqual(next.followUpMinutesList, expected.followUpMinutesList, name)
+        }
+    }
+
+    func testRemovingTodaysWeekdayStartsTomorrow() throws {
+        // 2026-12-30は水曜
+        let changed = try change(make(.weekly, days: [.mon, .wed])) { $0.repeatDays = [.mon] }
+        XCTAssertNotNil(try occurrence(changed, on: today))
+        XCTAssertNil(try occurrence(changed, on: "2027-01-06"))
+        XCTAssertNotNil(try occurrence(changed, on: "2027-01-04"))
+    }
+
+    // MARK: - 今日から効く変更
+
+    func testStrengtheningAndRenamingStartToday() throws {
+        let weak = PromiseSupport(nag: PromiseNag(everyMinutes: 10, times: 3))
+        var original = make()
+        original.support = weak
+        let changed = try change(original) {
+            $0.title = "寝る"
+            $0.categoryId = "rest"
+            $0.preNotifyMinutesList = [30, 10]
+            $0.support = PromiseSupport(nag: PromiseNag(everyMinutes: 3, times: 6))
+        }
+        let now = try XCTUnwrap(occurrence(changed, on: today))
+        XCTAssertEqual(now.title, "寝る")
+        XCTAssertEqual(now.categoryId, "rest")
+        XCTAssertEqual(now.preNotifyMinutesList, [30, 10])
+        XCTAssertEqual(now.promiseSupport.nag, PromiseNag(everyMinutes: 3, times: 6))
+        XCTAssertEqual(try occurrence(changed, on: "2026-12-29")?.categoryId, "sleep", "昨日までの成績のカテゴリは変えない")
+    }
+
+    func testMixedChangeAddsOnlyTheStrongerPartToday() throws {
+        let changed = try change(make()) {
+            $0.title = "寝る"
+            $0.startTime = "23:00"
+            $0.preNotifyMinutesList = [30]
+            $0.support = PromiseSupport(nag: PromiseNag(everyMinutes: 3, times: 3))
+        }
+        let now = try XCTUnwrap(occurrence(changed, on: today)), next = try XCTUnwrap(occurrence(changed, on: tomorrow))
+        XCTAssertEqual(now.title, "寝る")
+        XCTAssertEqual(now.startTime, "22:30")
+        XCTAssertEqual(Set(now.preNotifyMinutesList), [10, 30])
+        XCTAssertEqual(now.promiseSupport.nag, PromiseNag(everyMinutes: 3, times: 6))
+        XCTAssertEqual(next.startTime, "23:00")
+        XCTAssertEqual(next.preNotifyMinutesList, [30])
+        XCTAssertEqual(next.promiseSupport.nag, PromiseNag(everyMinutes: 3, times: 3))
+    }
+
+    func testMixedChangeAfterTheStartStillKeepsToday() throws {
+        let changed = try change(make(), now: date(today, 22, 40)) {
+            $0.startTime = "23:00"
+            $0.support = PromiseSupport(nag: nil)
+            $0.followUpMinutesList = [5, 15]
+        }
+        XCTAssertEqual(try occurrence(changed, on: today)?.startTime, "22:30")
+        XCTAssertEqual(try occurrence(changed, on: today)?.promiseSupport, .standard)
+        XCTAssertEqual(try occurrence(changed, on: today)?.followUpMinutesList, [5, 15])
+        XCTAssertNil(try occurrence(changed, on: tomorrow)?.promiseSupport.nag)
+    }
+
+    // MARK: - 続けて変えたとき
+
+    func testSecondWeakeningOnTheSameDayStillKeepsToday() throws {
+        let first = try change(make()) { $0.startTime = "23:00" }
+        let second = try change(first) { $0.startTime = "23:15"; $0.support = PromiseSupport(nag: nil) }
+        XCTAssertEqual(second.pastVersions?.count, 1)
+        XCTAssertEqual(try occurrence(second, on: today)?.startTime, "22:30")
+        XCTAssertEqual(try occurrence(second, on: today)?.promiseSupport, .standard)
+        XCTAssertEqual(try occurrence(second, on: tomorrow)?.startTime, "23:15")
+        XCTAssertNil(try occurrence(second, on: tomorrow)?.promiseSupport.nag)
+    }
+
+    func testStrengtheningAfterAPendingChangeReachesToday() throws {
+        let pending = try change(make()) { $0.startTime = "23:00" }
+        let stronger = try change(pending) { $0.support = PromiseSupport(nag: PromiseNag(everyMinutes: 3, times: 6)) }
+        XCTAssertEqual(try occurrence(stronger, on: today)?.promiseSupport.nag?.everyMinutes, 3)
+        XCTAssertEqual(try occurrence(stronger, on: today)?.startTime, "22:30")
+        XCTAssertEqual(try occurrence(stronger, on: tomorrow)?.startTime, "23:00")
+    }
+
+    func testRestoringTheOriginalRemovesThePendingChange() throws {
+        let original = make()
+        let pending = try change(original) { $0.startTime = "23:00"; $0.support = PromiseSupport(nag: nil) }
+        let restored = try change(pending) { $0.startTime = "22:30"; $0.support = nil }
+        XCTAssertEqual(restored, original)
+        // 前からある期間は残す
+        let older = make().changingFuture(to: { var s = make(); s.startTime = "21:00"; s.endTime = "22:00"; return s }(),
+                                          from: "2026-12-20", createdDay: "2026-12-01")
+        let moved = try change(older) { $0.startTime = "21:30" }
+        XCTAssertEqual(try change(moved) { $0.startTime = "21:00" }, older)
+    }
+
+    // MARK: - 守らない場合
+
+    func testOrdinaryNewAndFinishedDaysFollowTheOldRule() throws {
+        let ordinary = try change(make(protected: false)) { $0.startTime = "23:00" }
+        XCTAssertEqual(try occurrence(ordinary, on: today)?.startTime, "23:00")
+        let new = try change(make(created: today)) { $0.startTime = "23:00" }
+        XCTAssertEqual(try occurrence(new, on: today)?.startTime, "23:00", "今日作った約束は直せる")
+        let promised = try change(make(protected: false)) { $0.isProtectedTime = true }
+        XCTAssertEqual(try occurrence(promised, on: today)?.isProtectedTime, true, "約束にするのは今日から")
+        // 今日の回がない予定は、今日から変えてよい
+        let other = try change(make(.weekly, days: [.mon])) { $0.startTime = "23:00" }
+        XCTAssertEqual(try occurrence(other, on: "2027-01-04")?.startTime, "23:00")
+        XCTAssertEqual(other.pastVersions?.last?.until, today)
+    }
+
+    func testSinglePromiseTodayCannotBeMovedButCanBeStrengthened() throws {
+        let once = make(.once, on: today)
+        XCTAssertThrowsError(try change(once) { $0.startTime = "23:00" }) { XCTAssertTrue($0 is PromiseTodayIsFixed) }
+        XCTAssertThrowsError(try change(once) { $0.date = "2026-12-31" })
+        let stronger = try change(once) { $0.support = PromiseSupport(nag: PromiseNag(everyMinutes: 3, times: 6)) }
+        XCTAssertEqual(try occurrence(stronger, on: today)?.promiseSupport.nag?.everyMinutes, 3)
+        let daily = try change(once) { $0.repeatType = .daily; $0.date = nil; $0.startTime = "23:00" }
+        XCTAssertEqual(try occurrence(daily, on: today)?.startTime, "22:30")
+        XCTAssertEqual(try occurrence(daily, on: tomorrow)?.startTime, "23:00")
+    }
+
+    // MARK: - いつもの日の適用
+
+    private func plan(_ manual: Schedule, target: String?, weekdays: Set<Weekday>) throws -> SavedScheduleApplyPlan {
+        let row = SavedScheduleRow(rowID: UUID().uuidString, title: "読書", startTime: "22:00", endTime: "23:00", categoryId: "study",
+                                   isProtectedTime: false, preNotifyMinutesList: [], followUpMinutesList: [])
+        let command = SavedScheduleApplyCommand(
+            operationID: UUID().uuidString, sourceID: UUID().uuidString, rows: [row], weekdays: weekdays,
+            weekdayCondition: .includeHolidays, confirmedAt: date(today), targetDay: target, mode: .all
+        )
+        return try SavedSchedulePlanner.occurrencePlan(command, revision: 0, inputs: inputs(manual))
+    }
+
+    func testApplyingASavedDayDoesNotRemoveTodaysPromise() throws {
+        XCTAssertThrowsError(try plan(make(), target: today, weekdays: [.wed])) { XCTAssertEqual($0 as? SavedScheduleError, .promiseToday) }
+        XCTAssertNoThrow(try plan(make(created: today), target: today, weekdays: [.wed]))
+        XCTAssertEqual(try plan(make(), target: "2027-01-06", weekdays: [.wed]).removals.count, 1)
+
+        let weekly = try plan(make(), target: nil, weekdays: [.wed])
+        let changed = try XCTUnwrap(weekly.manualChanges.first { $0.id == "s" })
+        XCTAssertNotNil(try occurrence(changed, on: today), "今日の約束は残す")
+        XCTAssertNil(try occurrence(changed, on: "2027-01-06"), "次の週からは外れる")
+        let ordinary = try XCTUnwrap(plan(make(protected: false), target: nil, weekdays: [.wed]).manualChanges.first { $0.id == "s" })
+        XCTAssertNil(try occurrence(ordinary, on: today))
+    }
+
+    // MARK: - 催促の時刻と保存の形
+
+    func testNagStopsAtTheCountOrTheEnd() {
+        let start = date(today, 22, 30)
+        func minutes(_ nag: PromiseNag, _ length: Double) -> [Int] {
+            nag.dates(in: DateInterval(start: start, duration: length * 60)).map { Int($0.timeIntervalSince(start) / 60) }
+        }
+        XCTAssertEqual(minutes(.standard, 60), [5, 10, 15, 20, 25, 30])
+        XCTAssertEqual(minutes(.standard, 15), [5, 10], "終了時刻の分は、終了後の通知に任せる")
+        XCTAssertEqual(minutes(PromiseNag(everyMinutes: 3, times: 3), 60), [3, 6, 9])
+        XCTAssertEqual(minutes(PromiseNag(everyMinutes: 0, times: 6), 60), [])
+    }
+
+    func testOldDocumentsUseTheStandardNagAndRoundTrip() throws {
+        let old = make()
+        XCTAssertFalse(String(decoding: try JSONEncoder().encode(old), as: UTF8.self).contains("support"))
+        XCTAssertEqual(old.promiseSupport.nag, .standard)
+        XCTAssertNil(make(protected: false).promiseSupport.nag)
+        var off = old
+        off.support = PromiseSupport(nag: nil)
+        let read = try JSONDecoder().decode(Schedule.self, from: JSONEncoder().encode(off))
+        XCTAssertEqual(read, off)
+        XCTAssertNil(read.promiseSupport.nag, "切ったことを、決めていないことと取り違えない")
+        let changed = try change(old) { $0.startTime = "23:00" }
+        XCTAssertEqual(try JSONDecoder().decode(Schedule.self, from: JSONEncoder().encode(changed)), changed)
+    }
+}

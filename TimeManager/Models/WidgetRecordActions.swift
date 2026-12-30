@@ -19,9 +19,10 @@ enum WidgetRecordActions {
         }
     }
 
-    /// 開始した回の終了後の通知を、「ストップ」のボタン付きに置き換える。アプリを開かずに開始した場合のため
+    /// 開始した回の催促を止め、終了後の通知を「ストップ」のボタン付きに置き換える。アプリを開かずに開始した場合のため
     static func markFollowUpNotificationsRunning(scheduleId: String, dateKey: String) async {
         await removeDeliveredNotifications(scheduleId: scheduleId, dateKey: dateKey)
+        await cancelNotifications(prefix: "\(scheduleId)_\(dateKey)_nag")
         let center = UNUserNotificationCenter.current()
         let prefix = "\(scheduleId)_\(dateKey)_followUp"
         for request in await center.pendingNotificationRequests() where request.identifier.hasPrefix(prefix) {
@@ -59,8 +60,11 @@ enum WidgetRecordActions {
 
     /// 完了した回の「まだ完了していません」を取り消す（FR-08 Step3）
     static func cancelFollowUpNotifications(scheduleId: String, dateKey: String) async {
+        await cancelNotifications(prefix: "\(scheduleId)_\(dateKey)_followUp")
+    }
+
+    private static func cancelNotifications(prefix: String) async {
         let center = UNUserNotificationCenter.current()
-        let prefix = "\(scheduleId)_\(dateKey)_followUp"
         let identifiers = await center.pendingNotificationRequests().map(\.identifier).filter { $0.hasPrefix(prefix) }
         center.removePendingNotificationRequests(withIdentifiers: identifiers)
     }

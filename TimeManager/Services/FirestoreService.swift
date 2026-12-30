@@ -10,6 +10,8 @@ enum FirestoreServiceError: Error {
     case unauthenticated
     /// 単発へ変えた日付が、変更の効き始める日より前。保存しても、どの日にも表示されない
     case dateBeforeChangeTakesEffect(String)
+    /// 今日の約束を、今日のうちに変える・削除する操作（FR-32）
+    case promiseTodayIsFixed
 }
 
 /// schedules/categories/records/scheduleExceptionsのCRUD共通処理。
@@ -711,10 +713,44 @@ final class FirestoreService: ObservableObject {
     }
 
     private func futureBoundary(of schedule: Schedule, now: Date, calendar: Calendar) -> String {
-        ScheduleOccurrenceInputs(manual: [schedule], applied: [],
-                                 exceptions: scheduleExceptions.filter { $0.originalScheduleId == schedule.id },
-                                 records: records.filter { $0.scheduleId == schedule.id })
-            .changeBoundary(for: schedule, now: now, calendar: calendar)
+        occurrenceInputs(ofScheduleID: schedule.id).changeBoundary(for: schedule, now: now, calendar: calendar)
+    }
+
+    private func occurrenceInputs(ofScheduleID id: String) -> ScheduleOccurrenceInputs {
+        ScheduleOccurrenceInputs(manual: schedules.filter { $0.id == id }, applied: appliedScheduleRows.filter { $0.id == id },
+                                 exceptions: scheduleExceptions.filter { $0.originalScheduleId == id },
+                                 records: records.filter { $0.scheduleId == id })
+    }
+
+    /// 今日は弱められない約束の、今日の回の内容。約束でない・今日の回がない・今日作った予定では`nil`（詳細設計15-2）
+    func fixedPromiseToday(id: String, now: Date = Date(), calendar: Calendar = .current) -> Schedule? {
+        occurrenceInputs(ofScheduleID: id).fixedPromise(id: id, now: now, calendar: calendar)
+    }
+
+    private func promiseToday(id: String, now: Date, calendar: Calendar) -> PromiseToday? {
+        guard fixedPromiseToday(id: id, now: now, calendar: calendar) != nil,
+              let tomorrow = calendar.date(byAdding: .day, value: 1, to: now) else { return nil }
+        return PromiseToday(day: ScheduleTiming.dateKey(now, calendar: calendar), tomorrow: ScheduleTiming.dateKey(tomorrow, calendar: calendar))
+    }
+
+    /// 「この回だけ」の変更と削除で、今日の約束と、前の日から続いている約束を弱めさせない
+    private func checkPromise(_ exception: ScheduleException, now: Date, calendar: Calendar) throws {
+        let today = ScheduleTiming.dateKey(now, calendar: calendar)
+        guard exception.date <= today, let date = Date.mockDateFormatter.date(from: exception.date) else { return }
+        let current: Schedule?
+        if exception.date == today {
+            current = fixedPromiseToday(id: exception.originalScheduleId, now: now, calendar: calendar)
+        } else {
+            current = schedules(on: date, calendar: calendar).first { schedule in
+                schedule.id == exception.originalScheduleId && schedule.isProtectedTime
+                    && ScheduleTiming.interval(startDate: date, startTime: schedule.startTime, endTime: schedule.endTime,
+                                               calendar: calendar).map { $0.end > now } == true
+            }
+        }
+        guard let current else { return }
+        guard let edited = Self.resolving(exception, for: current), !PromiseChange(from: current, to: edited).weakens else {
+            throw FirestoreServiceError.promiseTodayIsFixed
+        }
     }
 
     /// 開いた日の個別変更から、今回「今後すべて」で変えた項目を外す。外さないと、その日だけ古い値が残る。
@@ -755,13 +791,22 @@ final class FirestoreService: ObservableObject {
         }
         let boundary = futureBoundary(of: stored, now: now, calendar: calendar)
         let restoring = context?.restoring ?? []
-        let saved = stored.changingFuture(to: schedule, from: boundary, createdDay: createdDay(of: stored, calendar: calendar),
-                                          restoring: restoring)
+        let created = createdDay(of: stored, calendar: calendar)
+        let saved: Schedule
+        if let today = promiseToday(id: stored.id, now: now, calendar: calendar) {
+            do {
+                saved = try stored.changingPromise(to: schedule, from: boundary, today: today, createdDay: created, restoring: restoring)
+            } catch is PromiseTodayIsFixed {
+                throw FirestoreServiceError.promiseTodayIsFixed
+            }
+        } else {
+            saved = stored.changingFuture(to: schedule, from: boundary, createdDay: created, restoring: restoring)
+        }
         if saved.repeatType == .once, let date = saved.date, let start = saved.pastVersions?.last?.until, date < start {
             throw FirestoreServiceError.dateBeforeChangeTakesEffect(start)
         }
         let exceptionChange = exceptionsAfterFutureEdit(scheduleID: saved.id, repeatType: saved.repeatType, date: saved.date,
-                                                        context: context, boundary: boundary)
+                                                        context: context, boundary: max(boundary, saved.pastVersions?.last?.until ?? boundary))
         if isMemoryOnly {
             try await memoryWrite?(.updateSchedule(saved))
             guard let index = schedules.firstIndex(where: { $0.id == saved.id }) else { throw FirestoreServiceError.documentNotFound }
@@ -778,7 +823,7 @@ final class FirestoreService: ObservableObject {
             data.removeValue(forKey: "createdAt")
             // 除外を触るのは曜日を選び直したときだけ。別の端末の上書き適用を取り消さないため
             if restoring.isEmpty { data.removeValue(forKey: "occurrenceExclusions") }
-            for optionalKey in ["date", "weekdayCondition", "motivationText", "pledge", "recurrenceStartDay"] where data[optionalKey] == nil {
+            for optionalKey in ["date", "weekdayCondition", "motivationText", "pledge", "recurrenceStartDay", "support", "pastVersions"] where data[optionalKey] == nil {
                 data[optionalKey] = FieldValue.delete()
             }
             data["updatedAt"] = FieldValue.serverTimestamp()
@@ -808,10 +853,13 @@ final class FirestoreService: ObservableObject {
             return
         }
         if schedules.first(where: { $0.id == id })?.endedFrom != nil { throw FirestoreServiceError.documentNotFound }
+        let promise = promiseToday(id: id, now: now, calendar: calendar)
         let ended = schedules.first { $0.id == id }.flatMap { stored in
-            stored.endingFuture(from: futureBoundary(of: stored, now: now, calendar: calendar),
-                                createdDay: createdDay(of: stored, calendar: calendar))
+            let boundary = futureBoundary(of: stored, now: now, calendar: calendar)
+            return stored.endingFuture(from: max(boundary, promise?.tomorrow ?? boundary), createdDay: createdDay(of: stored, calendar: calendar))
         }
+        // 今日1回だけの約束は、残す回がないため消せない（ERR-42）
+        if promise != nil, ended == nil { throw FirestoreServiceError.promiseTodayIsFixed }
         if isMemoryOnly {
             try await memoryWrite?(ended.map { .updateSchedule($0) } ?? .deleteSchedule(id))
             schedules = schedules.compactMap { $0.id == id ? ended : $0 }
@@ -835,7 +883,8 @@ final class FirestoreService: ObservableObject {
     }
 
     /// FR-04「この回のみ」編集・削除：scheduleExceptionsへ追加する
-    func addScheduleException(_ exception: ScheduleException) async throws {
+    func addScheduleException(_ exception: ScheduleException, now: Date = Date(), calendar: Calendar = .current) async throws {
+        try checkPromise(exception, now: now, calendar: calendar)
         if isMemoryOnly {
             try await memoryWrite?(.exception(exception))
             scheduleExceptions.removeAll { $0.id == exception.id }
@@ -1030,6 +1079,10 @@ final class FirestoreService: ObservableObject {
     /// 前回の完了時刻が新しい計測に持ち越されないようにする（Step7「実績のやり直し」参照）
     @MainActor
     func startRecord(scheduleId: String, date: String, ownerID: String, at timestamp: Date) async throws {
+        // 圏外では、サーバーの確認が済むまで古い予約が残る。始めた後に催促が届かないよう、先に止める（FR-29）
+        if activeRecordOwnerID == ownerID {
+            await WidgetRecordActions.markFollowUpNotificationsRunning(scheduleId: scheduleId, dateKey: date)
+        }
         try await logged("startRecord") {
             try await writeRecordedActivity(scheduleId: scheduleId, date: date, ownerID: ownerID) { _ in [
                 "status": RecordStatus.inProgress.rawValue,
@@ -1787,7 +1840,8 @@ extension FirestoreService {
             boundaries[row.id] = Self.protectedBoundary(
                 of: row, now: command.confirmedAt, calendar: command.calendar,
                 exception: scheduleExceptions.first { $0.originalScheduleId == row.id && $0.date == day },
-                hasRecord: records.contains { $0.scheduleId == row.id && $0.date == day && $0.hasRecordedActivity }
+                hasRecord: records.contains { $0.scheduleId == row.id && $0.date == day && $0.hasRecordedActivity },
+                fixesPromise: true
             )
         }
         return SavedSchedulePlanner.plan(command, revision: memoryScheduleRevision, applied: applied,
@@ -1906,23 +1960,25 @@ extension FirestoreService {
         var boundaries: [String: String] = [:]
         for row in applied where row.versions.contains(where: { $0.includes(command.effectiveDay) }) {
             boundaries[row.id] = try transactionBoundary(transaction, user: user, row: row, now: command.confirmedAt,
-                                                           calendar: command.calendar)
+                                                           calendar: command.calendar, fixesPromise: true)
         }
         return boundaries
     }
 
     private static func transactionBoundary(_ transaction: Transaction, user: DocumentReference, row: AppliedScheduleRow,
-                                            now: Date, calendar: Calendar) throws -> String {
+                                            now: Date, calendar: Calendar, fixesPromise: Bool) throws -> String {
         let day = ScheduleTiming.dateKey(now, calendar: calendar)
         let id = "\(row.id)_\(day)"
         let record = try transaction.getDocument(user.collection("records").document(id))
         let exception = try transaction.getDocument(user.collection("scheduleExceptions").document(id))
         let decoded = try exception.exists ? exception.data(as: ScheduleException.self) : nil
-        return protectedBoundary(of: row, now: now, calendar: calendar, exception: decoded, hasRecord: try record.exists && record.data(as: Record.self).hasRecordedActivity)
+        return protectedBoundary(of: row, now: now, calendar: calendar, exception: decoded, hasRecord: try record.exists && record.data(as: Record.self).hasRecordedActivity,
+                                 fixesPromise: fixesPromise)
     }
 
+    /// - Parameter fixesPromise: 今日の約束を弱める変更か。今日の回を残し、明日から効かせる
     private static func protectedBoundary(of row: AppliedScheduleRow, now: Date, calendar: Calendar,
-                                          exception: ScheduleException?, hasRecord: Bool) -> String {
+                                          exception: ScheduleException?, hasRecord: Bool, fixesPromise: Bool) -> String {
         let day = ScheduleTiming.dateKey(now, calendar: calendar)
         guard let version = row.versions.last(where: { $0.includes(day) }),
               let tomorrow = calendar.date(byAdding: .day, value: 1, to: now) else { return day }
@@ -1935,7 +1991,7 @@ extension FirestoreService {
         guard let schedule = resolving(exception, for: row.schedule(for: version)),
               let interval = ScheduleTiming.interval(startDate: now, startTime: schedule.startTime,
                                                      endTime: schedule.endTime, calendar: calendar),
-              interval.start <= now else { return day }
+              interval.start <= now || (fixesPromise && schedule.isProtectedTime && row.versions.first?.validFrom != day) else { return day }
         return ScheduleTiming.dateKey(tomorrow, calendar: calendar)
     }
 
@@ -1946,7 +2002,7 @@ extension FirestoreService {
         try requireSavedScheduleOwner(ownerID)
         guard UUID(uuidString: replacement.id) != nil,
               let expected = appliedScheduleRows.first(where: { $0.id == original.id }),
-              replacement.repeatType != .weekly || Set(replacement.repeatDays) != [expected.weekday] else {
+              replacement.repeatType != .weekly || Set(replacement.repeatDays) != [expected.weekday] || replacement.support != nil else {
             throw SavedScheduleError.invalidInput
         }
         let content = try SavedScheduleRow(replacement, rowID: replacement.id).validated()
@@ -1976,6 +2032,9 @@ extension FirestoreService {
         let originKey = ScheduleTiming.dateKey(originalDay ?? confirmedAt, calendar: calendar)
         let originID = "\(expected.id)_\(originKey)"
         let edited = manual
+        let fixesPromise = weakensPromiseToday(id: expected.id, to: edited, now: confirmedAt, calendar: calendar)
+        // 今日の回を残すため、置き換える1回が今日だと2つ並んでしまう
+        if fixesPromise, edited.repeatType == .once, let date = edited.date, date <= today { throw FirestoreServiceError.promiseTodayIsFixed }
 
         if isMemoryOnly {
             if let existing = schedules.first(where: { $0.id == edited.id }) {
@@ -1986,7 +2045,7 @@ extension FirestoreService {
             }
             let exception = scheduleExceptions.first { $0.id == originID }
             try Self.checkManualSwitchOrigin(expected, original: original, day: originKey, exception: exception)
-            let boundary = memoryBoundary(of: expected, now: confirmedAt, calendar: calendar)
+            let boundary = memoryBoundary(of: expected, now: confirmedAt, calendar: calendar, fixesPromise: fixesPromise)
             var closed = expected
             closed.close(from: boundary)
             manual.recurrenceStartDay = manual.repeatType == .once ? nil : boundary
@@ -2016,7 +2075,8 @@ extension FirestoreService {
             let originSnapshot = try transaction.getDocument(user.collection("scheduleExceptions").document(originID))
             let originException = try originSnapshot.exists ? originSnapshot.data(as: ScheduleException.self) : nil
             try Self.checkManualSwitchOrigin(row, original: original, day: originKey, exception: originException)
-            let boundary = try Self.transactionBoundary(transaction, user: user, row: row, now: confirmedAt, calendar: calendar)
+            let boundary = try Self.transactionBoundary(transaction, user: user, row: row, now: confirmedAt, calendar: calendar,
+                                                        fixesPromise: fixesPromise)
             guard boundary >= today else { throw SavedScheduleError.conflict }
             try Self.requireCategories([edited.categoryId], in: transaction, user: user)
             var closed = row
@@ -2033,6 +2093,18 @@ extension FirestoreService {
             return true
         }
         try requireSameSavedScheduleSession(ownerID, generation: generation)
+    }
+
+    /// 今日の約束を弱めるか。`edited`が`nil`なら削除
+    func weakensPromiseToday(id: String, to edited: Schedule?, now: Date = Date(), calendar: Calendar = .current) -> Bool {
+        guard fixedPromiseToday(id: id, now: now, calendar: calendar) != nil else { return false }
+        let today = ScheduleTiming.dateKey(now, calendar: calendar)
+        // その日だけの変更は含めずに比べる。含めると、名前を変えただけで時刻の変更とみなしてしまう
+        let row = appliedScheduleRows.first { $0.id == id }
+        let current = schedules.first { $0.id == id }?.effective(on: today)
+            ?? row?.versions.last { $0.includes(today) }.flatMap { row?.schedule(for: $0) }
+        guard let current, let edited else { return true }
+        return PromiseChange(from: current, to: edited).weakens
     }
 
     private static func checkManualSwitchOrigin(_ row: AppliedScheduleRow, original: Schedule, day: String,
@@ -2056,11 +2128,12 @@ extension FirestoreService {
         return persisted == edited
     }
 
-    private func memoryBoundary(of row: AppliedScheduleRow, now: Date, calendar: Calendar) -> String {
+    private func memoryBoundary(of row: AppliedScheduleRow, now: Date, calendar: Calendar, fixesPromise: Bool) -> String {
         let day = ScheduleTiming.dateKey(now, calendar: calendar)
         return Self.protectedBoundary(of: row, now: now, calendar: calendar,
                                       exception: scheduleExceptions.first { $0.originalScheduleId == row.id && $0.date == day },
-                                      hasRecord: records.contains { $0.scheduleId == row.id && $0.date == day && $0.hasRecordedActivity })
+                                      hasRecord: records.contains { $0.scheduleId == row.id && $0.date == day && $0.hasRecordedActivity },
+                                      fixesPromise: fixesPromise)
     }
 
     @MainActor
@@ -2079,8 +2152,21 @@ extension FirestoreService {
             return try SavedScheduleRow(schedule, rowID: expected.rowID).validated()
         }
         let condition = replacement?.weekdayCondition ?? .includeHolidays
-        func updatedRow(_ row: AppliedScheduleRow, boundary: String) -> AppliedScheduleRow {
+        let today = ScheduleTiming.dateKey(now, calendar: calendar)
+        let fixesPromise = weakensPromiseToday(id: id, to: replacement, now: now, calendar: calendar)
+        func updatedRow(_ row: AppliedScheduleRow, boundary: String) throws -> AppliedScheduleRow {
             var updated = row
+            // 弱める変更と一緒に足した通知は、今日の回から効かせる
+            if fixesPromise, let replacement, let version = row.versions.last(where: { $0.includes(today) }) {
+                let current = row.schedule(for: version), kept = PromiseChange(from: current, to: replacement).today
+                if kept != current {
+                    updated.close(from: today)
+                    updated.versions.append(AppliedScheduleVersion(
+                        validFrom: today, weekdayCondition: version.weekdayCondition,
+                        content: try SavedScheduleRow(kept, rowID: row.rowID).validated()
+                    ))
+                }
+            }
             updated.close(from: boundary)
             if let content {
                 updated.versions.append(AppliedScheduleVersion(validFrom: boundary, weekdayCondition: condition, content: content))
@@ -2091,8 +2177,8 @@ extension FirestoreService {
             exceptionsAfterFutureEdit(scheduleID: id, repeatType: .weekly, date: nil, context: context, boundary: boundary)
         }
         if isMemoryOnly {
-            let boundary = memoryBoundary(of: expected, now: now, calendar: calendar)
-            let updated = updatedRow(expected, boundary: boundary)
+            let boundary = memoryBoundary(of: expected, now: now, calendar: calendar, fixesPromise: fixesPromise)
+            let updated = try updatedRow(expected, boundary: boundary)
             appliedScheduleRows = appliedScheduleRows.map { $0.id == id ? updated : $0 }
             applyToMemory(exceptionChange(boundary: boundary))
             memoryScheduleRevision += 1
@@ -2105,8 +2191,9 @@ extension FirestoreService {
             let revision = try Self.readRevision(transaction.getDocument(Self.revisionRef(user)))
             let row = try Self.decodeAppliedSchedule(transaction.getDocument(ref))
             guard row == expected else { throw SavedScheduleError.stalePlan }
-            let boundary = try Self.transactionBoundary(transaction, user: user, row: row, now: now, calendar: calendar)
-            let updated = updatedRow(row, boundary: boundary)
+            let boundary = try Self.transactionBoundary(transaction, user: user, row: row, now: now, calendar: calendar,
+                                                        fixesPromise: fixesPromise)
+            let updated = try updatedRow(row, boundary: boundary)
             let exceptions = exceptionChange(boundary: boundary).updated
             if let content {
                 try Self.requireCategories(Set([content.categoryId] + exceptions.compactMap(Self.exceptionCategoryID)),

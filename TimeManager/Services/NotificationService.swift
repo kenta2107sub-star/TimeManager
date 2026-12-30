@@ -35,6 +35,9 @@ final class NotificationService: NSObject, ObservableObject, UNUserNotificationC
     /// iOSはアプリ全体で保留中のローカル通知を最大64件までしか登録できないため、
     /// requirements.md記載の60日ではなく7日先までとした（2026-07-22ユーザー承認。FR-19共通ルール#7参照）
     private static let horizonDays = 7
+    /// 催促は件数が多いため、今日と明日の分だけを予約する（FR-29・詳細設計15-3）
+    private static let nagDays = 1
+    private static let pendingLimit = 64
     private static let ownerTagKey = "scheduleNotificationOwner"
 
     var authorizationStatus: UNAuthorizationStatus {
@@ -115,6 +118,7 @@ final class NotificationService: NSObject, ObservableObject, UNUserNotificationC
         let today = calendar.startOfDay(for: now)
         let ownerTag = ownerID.map(Self.ownerTag)
         var requests: [UNNotificationRequest] = []
+        var nags: [UNNotificationRequest] = []
         for offset in -1..<horizonDays {
             guard let date = calendar.date(byAdding: .day, value: offset, to: today) else { continue }
             let dateKey = date.dateKey
@@ -159,6 +163,24 @@ final class NotificationService: NSObject, ObservableObject, UNUserNotificationC
                     }
                 }
 
+                if offset <= nagDays, status == .notStarted, let nag = schedule.promiseSupport.nag {
+                    for (index, nagDate) in nag.dates(in: interval).enumerated() {
+                        let n = index + 1
+                        if let request = Self.makeRequest(now: now,
+                            id: "\(schedule.id)_\(dateKey)_nag\(n)",
+                            fireDate: nagDate,
+                            title: schedule.title,
+                            body: "まだ始めていません（\(n)回目）",
+                            category: startCategory,
+                            userInfo: userInfo,
+                            interruptionLevel: .timeSensitive,
+                            ownerTag: ownerTag
+                        ) {
+                            nags.append(request)
+                        }
+                    }
+                }
+
                 if schedule.isProtectedTime, !schedule.followUpMinutesList.isEmpty, !isCompletedForDate {
                     for (index, minutesAfter) in schedule.followUpMinutesList.enumerated() {
                         let n = index + 1
@@ -183,9 +205,12 @@ final class NotificationService: NSObject, ObservableObject, UNUserNotificationC
             guard let trigger = request.trigger as? UNCalendarNotificationTrigger else { return .distantFuture }
             return calendar.date(from: trigger.dateComponents) ?? .distantFuture
         }
-        return Array(requests.sorted {
-            (fireTime($0), $0.identifier) < (fireTime($1), $1.identifier)
-        }.prefix(64))
+        func sorted(_ requests: [UNNotificationRequest]) -> [UNNotificationRequest] {
+            requests.sorted { (fireTime($0), $0.identifier) < (fireTime($1), $1.identifier) }
+        }
+        // 催促で枠を使い切ると、先の日の開始の通知が届かなくなる。催促は残った枠にだけ入れる
+        let main = Array(sorted(requests).prefix(pendingLimit))
+        return sorted(main + Array(sorted(nags).prefix(pendingLimit - main.count)))
     }
 
     /// FR-08 Step3・FR-09 Step5：statusがdoneになった際、当日分の未発火followUp通知をキャンセルする

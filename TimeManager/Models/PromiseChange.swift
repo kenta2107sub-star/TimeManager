@@ -1,0 +1,38 @@
+import Foundation
+
+/// 約束の変更を、今日から効かせる分と、明日から効かせる分に分ける（FR-32・詳細設計15-2）。
+/// 補助を足す変更は今日から、時刻・曜日の変更と、補助を弱める変更は明日から効かせる。
+struct PromiseChange {
+    /// 今日の回に使う内容。元の約束に、足した補助だけを加えたもの
+    let today: Schedule
+    /// 今日の回には効かせられない変更を含むか
+    let weakens: Bool
+
+    init(from current: Schedule, to edited: Schedule) {
+        let old = current.promiseSupport, new = edited.promiseSupport
+        let merged = PromiseSupport(nag: Self.stronger(old.nag, new.nag))
+        var today = current
+        today.preNotifyMinutesList += edited.preNotifyMinutesList.filter { !current.preNotifyMinutesList.contains($0) }
+        today.followUpMinutesList += edited.followUpMinutesList.filter { !current.followUpMinutesList.contains($0) }
+        if merged != old { today.support = merged }
+        self.today = today
+        weakens = !edited.isProtectedTime || current.startTime != edited.startTime || current.endTime != edited.endTime
+            || !ScheduleEdit.hasSameRecurrence(current, edited) || merged != new
+            || Set(today.preNotifyMinutesList) != Set(edited.preNotifyMinutesList)
+            || Set(today.followUpMinutesList) != Set(edited.followUpMinutesList)
+    }
+
+    private static func stronger(_ old: PromiseNag?, _ new: PromiseNag?) -> PromiseNag? {
+        guard let old, let new else { return old ?? new }
+        return PromiseNag(everyMinutes: min(old.everyMinutes, new.everyMinutes), times: max(old.times, new.times))
+    }
+}
+
+/// 今日の約束を守る期間。今日の回が約束で、今日作ったものでないときだけ作る
+struct PromiseToday {
+    let day: String
+    let tomorrow: String
+}
+
+/// 今日1回だけの約束は、明日からの内容がないため、変更も削除もできない
+struct PromiseTodayIsFixed: Error {}

@@ -48,6 +48,8 @@ struct Schedule: Identifiable, Codable, Hashable {
     var pastVersions: [SchedulePastVersion]? = nil
     /// 「今後すべて」で削除した境界。この日以降の回はない
     var endedFrom: String? = nil
+    /// 約束の時間の補助。決めていなければ`nil`（詳細設計15-1）
+    var support: PromiseSupport? = nil
 }
 
 /// An excluded range of occurrence start days. The upper bound is exclusive.

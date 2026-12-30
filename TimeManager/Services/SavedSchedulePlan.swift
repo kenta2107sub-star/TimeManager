@@ -6,6 +6,8 @@ enum SavedScheduleError: Int, Error, Equatable {
     case noChanges
     case stalePlan
     case conflict
+    /// 今日の約束が外れる適用（ERR-43）
+    case promiseToday
 }
 
 struct SavedSchedule: Identifiable, Equatable {
@@ -444,6 +446,22 @@ struct ScheduleOccurrenceInputs {
         return max(boundary, schedule.pastVersions?.last?.until ?? boundary)
     }
 
+    /// 今日の回が約束で、今日作ったものでなければ、その回の内容を返す。今日は弱める変更ができない（詳細設計15-2）
+    func fixedPromise(id: String, now: Date, calendar: Calendar) -> Schedule? {
+        let today = ScheduleTiming.dateKey(now, calendar: calendar)
+        guard let day = try? PrivateEventDay(today),
+              let schedule = occurrences(on: day, calendar: calendar).first(where: { $0.schedule.id == id })?.schedule,
+              schedule.isProtectedTime, createdDay(id: id, calendar: calendar) != today else { return nil }
+        return schedule
+    }
+
+    private func createdDay(id: String, calendar: Calendar) -> String? {
+        if let schedule = manual.first(where: { $0.id == id }) {
+            return schedule.createdAt.map { ScheduleTiming.dateKey($0, calendar: calendar) }
+        }
+        return applied.first { $0.id == id }?.versions.first?.validFrom
+    }
+
     func boundaries(from start: PrivateEventDay, calendar: Calendar) -> [PrivateEventDay] {
         var keys: Set<String> = [start.raw]
         var dates: Set<PrivateEventDay> = [start]
@@ -588,6 +606,11 @@ extension SavedSchedulePlanner {
                         guard (target != nil || candidate.recurring), !candidate.recorded, !matched.contains(schedule.id),
                               day != today || granularity.map({ schedule.startTime > minuteString($0) }) != false,
                               command.mode == .all || eligible.contains(where: { overlaps($0, schedule) }) else { continue }
+                        // 今日の約束は外さない。毎週の適用では、明日からの回だけを外す
+                        if day == today, inputs.fixedPromise(id: schedule.id, now: command.confirmedAt, calendar: command.calendar) != nil {
+                            if target != nil { throw SavedScheduleError.promiseToday }
+                            continue
+                        }
                         exclude(schedule.id, from: from, until: until, weekday: weekday, scope: scope)
                         if !removals.contains(where: {
                             $0.scheduleID == schedule.id && $0.weekday == weekday && $0.title == schedule.title &&

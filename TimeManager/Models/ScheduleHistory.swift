@@ -1,7 +1,7 @@
 import Foundation
 
 /// 「今後すべて」で変える前の内容。成績に関わる項目だけを持つ（詳細設計13-1）。
-/// 名前・通知・動機の文は期間を分けず、現在の内容を過去の回にも使う。
+/// 名前と動機の文は期間を分けず、現在の内容を過去の回にも使う。通知と補助は、約束を弱めた変更でだけ分ける。
 struct SchedulePastVersion: Codable, Hashable {
     /// この内容が有効だった期間の終わり。この日を含まない
     let until: String
@@ -14,6 +14,17 @@ struct SchedulePastVersion: Codable, Hashable {
     let categoryId: String
     let isProtectedTime: Bool
     var recurrenceStartDay: String?
+    /// 次の3つは、`nil`なら現在の内容を使う（詳細設計15-1）
+    var support: PromiseSupport? = nil
+    var preNotifyMinutesList: [Int]? = nil
+    var followUpMinutesList: [Int]? = nil
+
+    /// 約束の補助を、この期間だけの内容として残す
+    fileprivate mutating func keepSupport(of schedule: Schedule) {
+        support = schedule.promiseSupport
+        preNotifyMinutesList = schedule.preNotifyMinutesList
+        followUpMinutesList = schedule.followUpMinutesList
+    }
 }
 
 extension Schedule {
@@ -36,6 +47,9 @@ extension Schedule {
             result.categoryId = past.categoryId
             result.isProtectedTime = past.isProtectedTime
             result.recurrenceStartDay = past.recurrenceStartDay
+            result.support = past.support ?? support
+            result.preNotifyMinutesList = past.preNotifyMinutesList ?? preNotifyMinutesList
+            result.followUpMinutesList = past.followUpMinutesList ?? followUpMinutesList
             return result
         }
         return self
@@ -68,8 +82,9 @@ extension Schedule {
     ///   - boundary: 変更が効き始める日
     ///   - createdDay: 作成日
     ///   - restoring: 上書きで外れた曜日のうち、利用者が選び直したもの
+    ///   - keepsSupport: 境界より前の回に、変更前の補助と通知を残す（約束を弱めるとき）
     func changingFuture(to edited: Schedule, from boundary: String, createdDay: String?,
-                        restoring: Set<Weekday> = []) -> Schedule {
+                        restoring: Set<Weekday> = [], keepsSupport: Bool = false) -> Schedule {
         var result = edited
         result.id = id
         result.createdAt = createdAt
@@ -92,15 +107,57 @@ extension Schedule {
         }
         // 単発どうしの変更は、その1回の訂正として扱う
         if repeatType == .once && result.repeatType == .once { return result }
-        guard !hasSameResultFields(as: result), mayHaveOccurrences(before: boundary, createdDay: createdDay) else { return result }
+        guard keepsSupport || !hasSameResultFields(as: result), mayHaveOccurrences(before: boundary, createdDay: createdDay) else { return result }
         if result.repeatType != .once { result.recurrenceStartDay = max(result.recurrenceStartDay ?? boundary, boundary) }
         if let last = pastVersions?.last, last.until >= boundary { return result }
-        result.pastVersions = (pastVersions ?? []) + [SchedulePastVersion(
+        var past = SchedulePastVersion(
             until: boundary, startTime: startTime, endTime: endTime, repeatType: repeatType, repeatDays: repeatDays,
             date: date, weekdayCondition: weekdayCondition, categoryId: categoryId, isProtectedTime: isProtectedTime,
             recurrenceStartDay: recurrenceStartDay
-        )]
+        )
+        if keepsSupport { past.keepSupport(of: self) }
+        result.pastVersions = (pastVersions ?? []) + [past]
         return result
+    }
+
+    /// 今日の回が約束である予定の「今後すべて」の変更。弱める変更は明日から効かせ、今日の回には足した補助だけを加える
+    /// （詳細設計15-2）。`boundary`は`changeBoundary`の値で、ほかの引数は`changingFuture`と同じ。
+    func changingPromise(to edited: Schedule, from boundary: String, today: PromiseToday, createdDay: String?,
+                         restoring: Set<Weekday> = []) throws -> Schedule {
+        guard let current = effective(on: today.day) else { throw PromiseTodayIsFixed() }
+        let change = PromiseChange(from: current, to: edited)
+        if let pending = pastVersions?.last, pending.until > today.day {
+            var base = self
+            base.pastVersions?.removeLast()
+            // 明日からの変更を取りやめて、今日と同じ内容に戻した
+            if !change.weakens, current.hasSameResultFields(as: edited) {
+                if base.pastVersions?.isEmpty == true { base.pastVersions = nil }
+                base.recurrenceStartDay = pending.recurrenceStartDay
+                var result = base.changingFuture(to: edited, from: boundary, createdDay: createdDay, restoring: restoring)
+                result.pastVersions = base.pastVersions
+                result.recurrenceStartDay = pending.recurrenceStartDay
+                return result
+            }
+            var kept = pending
+            kept.keepSupport(of: change.today)
+            base.pastVersions?.append(kept)
+            return base.changingFuture(to: edited, from: boundary, createdDay: createdDay, restoring: restoring)
+        }
+        guard change.weakens else {
+            return changingFuture(to: edited, from: boundary, createdDay: createdDay, restoring: restoring)
+        }
+        if current.repeatType == .once && edited.repeatType == .once { throw PromiseTodayIsFixed() }
+        var base = change.today
+        if boundary <= today.day {
+            // 名前・カテゴリ・メモと、足した補助は、今日から効かせる
+            var immediate = change.today
+            immediate.title = edited.title
+            immediate.categoryId = edited.categoryId
+            immediate.motivationText = edited.motivationText
+            immediate.pledge = edited.pledge
+            base = changingFuture(to: immediate, from: boundary, createdDay: createdDay)
+        }
+        return base.changingFuture(to: edited, from: today.tomorrow, createdDay: createdDay, restoring: restoring, keepsSupport: true)
     }
 
     /// 「今後すべて」の削除。過去の回が1つもなければ`nil`（文書ごと消す）
@@ -142,6 +199,7 @@ struct ScheduleEdit {
         apply(\.preNotifyMinutesList, "preNotifyMinutesList")
         apply(\.followUpMinutesList, "followUpMinutesList")
         apply(\.motivationText, "motivationText")
+        apply(\.support, "support")
         result.pledge = draft.pledge
         changesRecurrence = !Self.hasSameRecurrence(opened, draft)
         if changesRecurrence {

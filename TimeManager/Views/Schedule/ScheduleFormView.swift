@@ -110,14 +110,16 @@ struct ScheduleFormView: View {
             }
             Button("やめる", role: .cancel) {}
         } message: {
-            Text("「今後すべて」は、今日以降の回が変わります。過去の回と成績は残ります。今日の回が始まっていれば、明日からです。")
+            Text(viewModel.changesPromiseFromTomorrow
+                ? "今日の約束は変わりません。「今後すべて」は、明日からの回が変わります。過去の回と成績は残ります。"
+                : "「今後すべて」は、今日以降の回が変わります。過去の回と成績は残ります。今日の回が始まっていれば、明日からです。")
         }
         .confirmationDialog(
             viewModel.editingSchedule?.repeatType == .once ? "この予定を削除しますか？" : "どの回を削除しますか？",
             isPresented: $showDeleteConfirmation,
             titleVisibility: .visible
         ) {
-            if viewModel.editingSchedule?.repeatType != .once {
+            if viewModel.editingSchedule?.repeatType != .once, viewModel.allowsSingleOccurrenceDelete {
                 Button(viewModel.singleScopeLabel, role: .destructive) {
                     Task {
                         if await viewModel.delete(scope: .thisOnly) { onSaved() }
@@ -132,7 +134,9 @@ struct ScheduleFormView: View {
             Button("やめる", role: .cancel) {}
         } message: {
             if viewModel.editingSchedule?.repeatType != .once {
-                Text("「今後すべて」は、今日以降の回を消します。過去の回と成績は残ります。今日の回が始まっていれば、明日からです。")
+                Text(viewModel.deletesPromiseFromTomorrow
+                    ? "今日の約束は残ります。「今後すべて」は、明日からの回を消します。過去の回と成績も残ります。"
+                    : "「今後すべて」は、今日以降の回を消します。過去の回と成績は残ります。今日の回が始まっていれば、明日からです。")
             }
         }
         .onChange(of: viewModel.saveErrorMessage) { message in
@@ -375,6 +379,8 @@ struct ScheduleFormView: View {
                     )
                 }
                 .transition(.opacity)
+                NagPicker(nag: $viewModel.nag)
+                    .transition(.opacity)
             }
         }
     }
@@ -651,6 +657,50 @@ private struct NotifyTimesCard: View {
             .frame(maxWidth: .infinity)
             .padding(.vertical, 10)
             .background(Capsule().fill(Color.appButton))
+    }
+}
+
+/// 開始するまでの催促（FR-29）。間隔を選ぶと入り、もう一度押すと切れる
+private struct NagPicker: View {
+    @Binding var nag: PromiseNag?
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Label("開始するまで繰り返す", systemImage: "bell")
+                .font(.appFont(.footnote))
+                .foregroundStyle(Color.appInkMuted)
+            HStack(spacing: 8) {
+                ForEach(PromiseNag.intervals, id: \.self) { minutes in
+                    chip("\(minutes)分おき", isSelected: nag?.everyMinutes == minutes) {
+                        nag = nag?.everyMinutes == minutes ? nil : PromiseNag(everyMinutes: minutes, times: nag?.times ?? PromiseNag.standard.times)
+                    }
+                }
+            }
+            if let nag {
+                HStack(spacing: 8) {
+                    ForEach(PromiseNag.counts, id: \.self) { times in
+                        chip("\(times)回まで", isSelected: nag.times == times) { self.nag?.times = times }
+                    }
+                }
+            }
+        }
+    }
+
+    private func chip(_ title: String, isSelected: Bool, action: @escaping () -> Void) -> some View {
+        Button {
+            Haptics.impact(.light)
+            withAnimation(DesignTokens.completionAnimation) { action() }
+        } label: {
+            Text(title)
+                .font(.appFont(.subheadline))
+                .foregroundStyle(isSelected ? Color.white : Color.appInk)
+                .frame(maxWidth: .infinity, minHeight: 44)
+                .background(RoundedRectangle(cornerRadius: DesignTokens.cornerRadiusChip, style: .continuous)
+                    .fill(isSelected ? Color.appButton : Color.appPaper))
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
     }
 }
 

@@ -10,6 +10,8 @@ final class ScheduleNotificationTests: XCTestCase {
                              repeatType: .weekly, repeatDays: [.tue], categoryId: "learning",
                              isProtectedTime: true, preNotifyMinutesList: [15], followUpMinutesList: [15])
         value.weekdayCondition = .businessDaysOnly
+        // 催促は、催促のテストでだけ入れる
+        value.support = PromiseSupport(nag: nil)
         return value
     }
 
@@ -58,6 +60,56 @@ final class ScheduleNotificationTests: XCTestCase {
         XCTAssertEqual(running["followUp1"]?.body, "まだストップしていません（1回目）")
         XCTAssertEqual(running["followUp1"]?.categoryIdentifier, WidgetRecordActions.Notice.stopCategory)
         XCTAssertEqual(running["reminder"]?.categoryIdentifier, "", "計測中の回を始め直させない")
+    }
+
+    // MARK: - 催促（FR-29・詳細設計15-3）
+
+    private func requests(_ schedules: [Schedule], from now: Date, status: RecordStatus? = nil) -> [UNNotificationRequest] {
+        let records = status.map { status in schedules.map { Record(scheduleId: $0.id, date: now.dateKey, status: status) } } ?? []
+        return NotificationService.requests(now: now, records: records) { _ in schedules }
+    }
+
+    private func promise(_ id: String = "p", start: String = "22:30", end: String = "23:30") -> Schedule {
+        Schedule(id: id, title: "寝る準備", startTime: start, endTime: end, repeatType: .daily, repeatDays: [], categoryId: "sleep",
+                 isProtectedTime: true, preNotifyMinutesList: [], followUpMinutesList: [])
+    }
+
+    func testNagRepeatsUntilTheStartForTodayAndTomorrowOnly() throws {
+        let all = requests([promise()], from: day("2026-12-30").addingTimeInterval(12 * 3600))
+        let nags = all.filter { $0.identifier.contains("_nag") }
+        XCTAssertEqual(Set(nags.map { String($0.identifier.dropFirst(2).prefix(10)) }), ["2026-12-30", "2026-12-31"])
+        let first = nags.filter { $0.identifier.hasPrefix("p_2026-12-30") }
+        XCTAssertEqual(first.compactMap { ($0.trigger as? UNCalendarNotificationTrigger)?.dateComponents.minute }, [35, 40, 45, 50, 55, 0])
+        XCTAssertEqual(first.first?.content.title, "寝る準備")
+        XCTAssertEqual(first.first?.content.body, "まだ始めていません（1回目）")
+        XCTAssertEqual(first.first?.content.categoryIdentifier, WidgetRecordActions.Notice.startCategory)
+        XCTAssertEqual(all.filter { $0.identifier.hasSuffix("_reminder") }.count, 7, "開始の通知は、これまでどおり7日分")
+    }
+
+    func testNagStopsOnceTheOccurrenceHasStarted() {
+        let now = day("2026-12-30").addingTimeInterval(12 * 3600)
+        for status in [RecordStatus.inProgress, .done] {
+            XCTAssertFalse(requests([promise()], from: now, status: status).contains { $0.identifier.contains("2026-12-30_nag") })
+        }
+        var ordinary = promise(), off = promise()
+        ordinary.isProtectedTime = false
+        off.support = PromiseSupport(nag: nil)
+        XCTAssertFalse(requests([ordinary, off], from: now).contains { $0.identifier.contains("_nag") })
+        // 始める時刻を過ぎてからも、残りの回を知らせる
+        let late = requests([promise()], from: day("2026-12-30").addingTimeInterval(22 * 3600 + 42 * 60))
+        XCTAssertEqual(late.first?.identifier, "p_2026-12-30_nag3")
+        // 前の日から続いている約束
+        let overnight = requests([promise(start: "23:50", end: "00:40")], from: day("2026-12-31").addingTimeInterval(60))
+        XCTAssertEqual(overnight.first?.identifier, "p_2026-12-30_nag3")
+    }
+
+    func testNagNeverPushesOutTheOtherNotifications() {
+        let many = (0..<6).map { promise("p\($0)", start: String(format: "%02d:00", 14 + $0), end: String(format: "%02d:50", 14 + $0)) }
+        let all = requests(many, from: day("2026-12-30").addingTimeInterval(12 * 3600))
+        XCTAssertEqual(all.count, 64)
+        XCTAssertEqual(all.filter { $0.identifier.hasSuffix("_reminder") }.count, 42)
+        XCTAssertEqual(all.filter { $0.identifier.contains("_nag") }.count, 22)
+        XCTAssertTrue(all.filter { $0.identifier.contains("_nag") }.allSatisfy { $0.identifier.contains("2026-12-30") }, "近い回から入れる")
     }
 
     func testOrdinaryScheduleHasNoButton() {

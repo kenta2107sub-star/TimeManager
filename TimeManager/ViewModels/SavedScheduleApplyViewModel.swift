@@ -234,7 +234,7 @@ final class SavedScheduleApplyViewModel: ObservableObject, Identifiable {
             errorMessage = nil
         } catch {
             guard requestedRevision == revision, ownsSession, !Task.isCancelled, !isBusy, confirmation == nil else { return }
-            fail(at: .preview)
+            fail(at: .preview, error)
         }
     }
 
@@ -252,7 +252,7 @@ final class SavedScheduleApplyViewModel: ObservableObject, Identifiable {
                 confirmation = current
             }
         } catch {
-            fail(at: .review)
+            fail(at: .review, error)
         }
     }
 
@@ -299,10 +299,10 @@ final class SavedScheduleApplyViewModel: ObservableObject, Identifiable {
                 guard ownsSession else { return }
                 updateConfirmation(current)
             } catch {
-                fail(at: .confirm)
+                fail(at: .confirm, error)
             }
         } catch {
-            fail(at: .confirm)
+            fail(at: .confirm, error)
         }
     }
 
@@ -370,9 +370,11 @@ final class SavedScheduleApplyViewModel: ObservableObject, Identifiable {
         if !service.isMemoryOnly { NotificationService.shared.refreshSchedules() }
     }
 
-    private func fail(at step: RetryStep) {
+    private func fail(at step: RetryStep, _ error: Error) {
         guard ownsSession else { return }
         retryStep = step
-        errorMessage = "保存スケジュールを適用できませんでした。もう一度お試しください"
+        errorMessage = error as? SavedScheduleError == .promiseToday
+            ? "今日の約束は外せません。明日からの日を選んでください"
+            : "保存スケジュールを適用できませんでした。もう一度お試しください"
     }
 }
