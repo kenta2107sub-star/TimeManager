@@ -42,7 +42,7 @@ final class AppLockMonitoringTests: XCTestCase {
     func testZeroMinutesLocksWithoutWaitingForTheThreshold() {
         XCTAssertEqual(action(0, registered(60)), .lockAllDay)
         XCTAssertEqual(action(0, registered(0)), .keep)
-        XCTAssertTrue(AppLockMonitoring.shouldLockAtStart(registration: registered(0), reached: nil, today: today))
+        XCTAssertTrue(AppLockMonitoring.shouldLockAtStart(registration: registered(0), reached: nil, today: today, isActiveDay: true))
         XCTAssertEqual(action(60, registered(0), reached: AppLockReached(dateKey: today, usedMinutes: 0)),
                        .register(thresholdMinutes: 60, consumedMinutes: 0))
     }
@@ -73,11 +73,18 @@ final class AppLockMonitoringTests: XCTestCase {
 
     func testDayStartUnlocksOnlyWhenTodayWasNotUsedUp() {
         func locks(_ reached: AppLockReached?) -> Bool {
-            AppLockMonitoring.shouldLockAtStart(registration: registered(60), reached: reached, today: today)
+            AppLockMonitoring.shouldLockAtStart(registration: registered(60), reached: reached, today: today, isActiveDay: true)
         }
         XCTAssertFalse(locks(nil))
         XCTAssertFalse(locks(AppLockReached(dateKey: yesterday, usedMinutes: 60)))
         XCTAssertTrue(locks(AppLockReached(dateKey: today, usedMinutes: 60)))
+    }
+
+    /// 監視は毎日くり返す。金曜に登録した0分の枠を、アプリを開かない土曜にも掛けない
+    func testOtherWeekdaysAreNeverLocked() {
+        XCTAssertFalse(AppLockMonitoring.shouldLockAtStart(registration: registered(0), reached: nil, today: today, isActiveDay: false))
+        XCTAssertFalse(AppLockMonitoring.shouldLockAtStart(registration: registered(60), reached: AppLockReached(dateKey: today, usedMinutes: 60),
+                                                           today: today, isActiveDay: false))
     }
 
     func testUsageIsSummedInSecondsForBothAppAndCategoryFrames() {
@@ -137,7 +144,7 @@ final class ScreenTimeServiceMonitoringTests: XCTestCase {
         // 実際の拡張と同じく、登録の直後に区間の開始を受け取る
         center.onStart = { [shield] name in
             guard let id = name.frameId else { return }
-            if AppLockMonitoring.shouldLockAtStart(registration: store.registration(id), reached: store.reached(id), today: self.today) {
+            if AppLockMonitoring.shouldLockAtStart(registration: store.registration(id), reached: store.reached(id), today: self.today, isActiveDay: true) {
                 shield.locked.insert(id)
             } else {
                 shield.locked.remove(id)
@@ -306,26 +313,85 @@ final class ScreenTimeServiceMonitoringTests: XCTestCase {
         XCTAssertEqual(service.settings.todayAllowanceByFrameId.map(\.todayAllowanceMinutes), [120])
     }
 
-    /// もう一方のタブのロックは1件と残りの件数、同じタブのロックはカードの中だけに出す（詳細設計16-5）
-    func testLocksAreShownOnceAndBrokenOnesStayVisible() {
+    /// 一番上の状態は、効いていない休みを休み中より先に知らせる（詳細設計15-7-2）
+    func testStatusPutsBrokenLocksBeforeRunningOnes() {
         typealias Lock = AppLockViewModel.NowLock
         let limit = Lock(id: UUID(), selection: FamilyActivitySelection(), text: "今日は40分まで使えます", isLocked: false)
-        let broken = Lock(id: UUID(), selection: FamilyActivitySelection(), text: "まだロックされません。監視が外れています", isLocked: false, tab: .scheduledLock, kind: .date, isBroken: true)
-        let upcoming = Lock(id: UUID(), selection: FamilyActivitySelection(), text: "22:00〜翌07:00にロックします", isLocked: false, tab: .scheduledLock, kind: .weekdays)
-        let locked = Lock(id: UUID(), selection: FamilyActivitySelection(), text: "07:00までロック中です", isLocked: true, tab: .scheduledLock, kind: .weekdays)
-        // 効いていないものを先頭にする。1件しか出さない所で隠れないように
+        let broken = Lock(id: UUID(), selection: FamilyActivitySelection(), text: "まだロックされません。監視が外れています", isLocked: false, isBroken: true)
+        let upcoming = Lock(id: UUID(), selection: FamilyActivitySelection(), text: "22:00〜翌07:00にロックします", isLocked: false)
+        let locked = Lock(id: UUID(), selection: FamilyActivitySelection(), text: "07:00までロック中です", isLocked: true)
         XCTAssertEqual(AppLockViewModel.ordered([limit, upcoming, locked, broken]).map(\.id), [broken.id, locked.id, limit.id, upcoming.id])
-        XCTAssertEqual(AppLockViewModel.hiddenLock([upcoming, broken], selected: .weekdays)?.lock.id, broken.id)
-        XCTAssertNil(AppLockViewModel.hiddenLock([upcoming, broken], selected: .date), "まだ先のロックは知らせない")
-        let locks = AppLockViewModel.ordered([limit, upcoming, broken])
 
-        XCTAssertEqual(AppLockViewModel.otherTabLock(locks, selectedTab: .usageLimit)?.lock.id, broken.id)
-        XCTAssertEqual(AppLockViewModel.otherTabLock(locks, selectedTab: .usageLimit)?.others, 1)
-        XCTAssertEqual(AppLockViewModel.otherTabLock(locks, selectedTab: .scheduledLock)?.lock.id, limit.id)
-        XCTAssertNil(AppLockViewModel.otherTabLock([limit], selectedTab: .usageLimit))
+        let free = AppLockViewModel.status([limit, upcoming])
+        XCTAssertEqual(free.status, .available)
+        XCTAssertNil(free.reason, "まだ先のロックは知らせない")
+        let checking = Lock(id: UUID(), selection: FamilyActivitySelection(), text: "今日の上限を確認しています", isLocked: false, isChecking: true)
+        XCTAssertEqual(AppLockViewModel.status([limit, checking]).reason, checking.text, "日付が変わった直後は、まだ決まっていないと知らせる")
+        let resting = AppLockViewModel.status([limit, locked])
+        XCTAssertEqual(resting.status, .locked)
+        XCTAssertEqual(resting.reason, locked.text)
+        let stopped = AppLockViewModel.status([limit, locked, broken])
+        XCTAssertEqual(stopped.status, .stopped)
+        XCTAssertEqual(stopped.reason, broken.text + "（ほか1件）")
 
+        let locks = [limit, upcoming, broken]
         XCTAssertEqual(AppLockViewModel.notice(locks, for: broken.id), broken.text)
         XCTAssertNil(AppLockViewModel.notice(locks, for: upcoming.id))
-        XCTAssertNil(AppLockViewModel.notice(locks, for: limit.id))
+    }
+
+    /// 曜日を1つも選ばない新しい時間帯は、日を選ぶ1回だけの休みになる（詳細設計15-7-2）
+    @MainActor
+    func testNewTimeBandWithoutWeekdaysBecomesAReservation() throws {
+        let viewModel = AppLockViewModel(scheduledLockService: ScheduledLockService(settingsStore: EmptyScheduledLockStore()))
+        viewModel.beginAddingScheduledLockFrame()
+        XCTAssertFalse(viewModel.isReservation)
+        viewModel.changeScheduledLockStartTime("22:00")
+        viewModel.changeScheduledLockEndTime("07:00")
+        viewModel.changeScheduledLockWeekdays([])
+        XCTAssertTrue(viewModel.isReservation)
+        XCTAssertEqual(viewModel.scheduledLockInputError, .missingTargets, "曜日がないことは誤りにしない")
+        let interval = try XCTUnwrap(viewModel.reservationInterval)
+        XCTAssertGreaterThan(interval.start, Date())
+        XCTAssertEqual(interval.duration, 9 * 3600, accuracy: 3600)
+
+        XCTAssertFalse(viewModel.canMoveReservationEnd(by: -1), "終わりを始まりより前にしない")
+        viewModel.moveReservationEnd(by: 1)
+        XCTAssertEqual(viewModel.reservationExtraDays, 1)
+        for _ in 0..<20 { viewModel.moveReservationEnd(by: 1) }
+        XCTAssertEqual(viewModel.reservationExtraDays, 6, "9時間＋6日まで。7日延ばすと1週間を超える")
+        XCTAssertFalse(viewModel.canMoveReservationEnd(by: 1))
+
+        let saved = try XCTUnwrap(viewModel.scheduledLockFrameToSave)
+        XCTAssertEqual(saved.dateRange?.start, interval.start)
+        XCTAssertEqual(saved.dateRange?.end, viewModel.reservationInterval?.end)
+        XCTAssertEqual(saved.activeWeekdays, Set(Weekday.allCases))
+
+        viewModel.changeScheduledLockWeekdays([.mon])
+        XCTAssertFalse(viewModel.isReservation)
+        XCTAssertNil(viewModel.scheduledLockFrameToSave?.dateRange)
+    }
+
+    func testReservationRefusesPastStartsAndWrongLengths() {
+        func error(_ start: TimeInterval, _ end: TimeInterval) -> ScheduledLockValidationError? {
+            ScheduledLockDateRange(start: now.addingTimeInterval(start), end: now.addingTimeInterval(end)).inputError(at: now)
+        }
+        XCTAssertNil(error(60, 3660))
+        XCTAssertEqual(error(0, 3600), .startNotFuture)
+        XCTAssertEqual(error(60, 660), .invalidDateRange, "15分より短い")
+        XCTAssertEqual(error(60, 60 + 604_801), .invalidDateRange, "1週間より長い")
+    }
+
+    /// 自分で0分に決めた枠を、遅れのせいにしない
+    func testZeroLimitIsNotBlamedOnDelay() {
+        var frame = AppLockFrame.makeNew(mode: .timeLimitWithDelay)
+        XCTAssertTrue(frame.losesTimeToDelay)
+        frame.baseBudgetMinutes = 0
+        XCTAssertFalse(frame.losesTimeToDelay)
+        XCTAssertFalse(AppLockFrame.makeNew(mode: .timeLimitOnly).losesTimeToDelay)
+    }
+
+    private struct EmptyScheduledLockStore: ScheduledLockSettingsStoring {
+        func load() -> ScheduledLockSettings { .default }
+        func save(_ settings: ScheduledLockSettings) throws {}
     }
 }

@@ -64,7 +64,7 @@ struct PromiseLockGroup: Codable, Hashable, Identifiable {
 enum PromiseLockPlan {
     /// 先の何日分を拡張に渡すか
     static let horizonDays = 60
-    /// 使える時間・時間帯ロック・約束を合わせた、監視の上限（iOSの決まり）
+    /// 1日の上限・時間帯・約束を合わせた、監視の上限（iOSの決まり）
     static let maximumActivities = 20
     /// 開始時刻よりわずかに早く呼ばれても、その日の回とみなす秒数
     static let startTolerance: TimeInterval = 5

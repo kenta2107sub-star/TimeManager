@@ -232,7 +232,7 @@ final class NotificationService: NSObject, ObservableObject, UNUserNotificationC
         await WidgetRecordActions.cancelFollowUpNotifications(scheduleId: scheduleId, dateKey: date)
     }
 
-    private static func isAuthorized(_ status: UNAuthorizationStatus) -> Bool {
+    static func isAuthorized(_ status: UNAuthorizationStatus) -> Bool {
         status == .authorized || status == .provisional || status == .ephemeral
     }
 

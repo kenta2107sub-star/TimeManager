@@ -112,7 +112,8 @@ final class ScheduleFormViewModel: ObservableObject {
     }
 
     init(editing schedule: Schedule? = nil, firestoreService: FirestoreService = .shared, targetDate: Date = Date(),
-         allowsAppliedPersonalization: Bool = false, lockService: PromiseLockService? = nil) {
+         allowsAppliedPersonalization: Bool = false, lockService: PromiseLockService? = nil,
+         starting: PromiseDefaults = .load(), startsWithLock: Bool = false) {
         let lockService = lockService ?? .shared
         self.lockService = lockService
         openedLockApps = schedule.flatMap { lockService.selection(for: $0.id) } ?? FamilyActivitySelection()
@@ -136,6 +137,9 @@ final class ScheduleFormViewModel: ObservableObject {
             isProtectedTime = true
             preNotifyMinutesList = Self.defaultPreNotify
             followUpMinutesList = Self.defaultFollowUp
+            nag = starting.nag
+            setLength(starting.lengthMinutes)
+            if startsWithLock { lock = PromiseLock() }
         }
         openedDraft = schedule.map { buildSchedule(pledge: $0.pledge) }
         openedDays = selectedDays

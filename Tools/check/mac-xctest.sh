@@ -51,8 +51,8 @@ case "$NAME" in
     TESTS=(AppLockMonitoringTests)
     SOURCES=(Models/AppLockMonitoring) ;;
   guidance)
-    TESTS=(RecordGuidanceTests DelayPenaltyTests TimelineBandTests StartCheckTests PromiseLockPlanTests PromiseFlowTests)
-    SOURCES=("${COMMON[@]}" Models/PromiseLockPlan Utilities/PromiseFlow Models/WidgetScheduleEntry Models/StartRequest Utilities/StartCheck Utilities/RemainingTime Utilities/DelayPenalty) ;;
+    TESTS=(RecordGuidanceTests DelayPenaltyTests TimelineBandTests StartCheckTests PromiseLockPlanTests PromiseFlowTests DayBandTests)
+    SOURCES=("${COMMON[@]}" Models/PromiseLockPlan Utilities/PromiseFlow Utilities/DayBand Models/WidgetScheduleEntry Models/StartRequest Utilities/StartCheck Utilities/RemainingTime Utilities/DelayPenalty) ;;
   store)
     MODULE=TimeManager   # テストの中に TimeManager.型名 と書いた所がある
     OPT=-O               # 最適化なしだと、async の関数が待ち続けて止まることがある（Swift 5.9.2。linux-xctest.py と同じ）

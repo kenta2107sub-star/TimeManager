@@ -15,6 +15,11 @@ struct ScheduledLockDateRange: Codable, Equatable {
     func contains(_ date: Date) -> Bool {
         start <= date && date < end
     }
+
+    /// これから登録する休みとして受け付けられない理由
+    func inputError(at now: Date) -> ScheduledLockValidationError? {
+        hasValidDuration ? (start <= now ? .startNotFuture : nil) : .invalidDateRange
+    }
 }
 
 struct ScheduledLockFrame: Codable, Identifiable, Equatable {
@@ -138,7 +143,7 @@ enum ScheduledLockValidationError: Error, Equatable, Identifiable {
         case .invalidDateRange:
             return "終了日時は開始より後にし、時間帯は15分以上1週間以内にしてください"
         case .maximumFrames:
-            return "時間帯ロック枠は最大10個まで作成できます"
+            return "時間帯の休みは10件まで作れます"
         }
     }
 }

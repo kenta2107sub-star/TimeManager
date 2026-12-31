@@ -465,8 +465,9 @@ struct ScheduleNewDestination: View {
     @StateObject private var viewModel: ScheduleFormViewModel
     let onSaved: () -> Void
 
-    init(initialDate: Date = Date(), service: FirestoreService = .shared, onSaved: @escaping () -> Void) {
-        _viewModel = StateObject(wrappedValue: ScheduleFormViewModel(firestoreService: service, targetDate: initialDate))
+    /// - Parameter startsWithLock: アプリ休みを入れた形から始める（アプリ休みの「約束と連動」から開くとき）
+    init(initialDate: Date = Date(), service: FirestoreService = .shared, startsWithLock: Bool = false, onSaved: @escaping () -> Void) {
+        _viewModel = StateObject(wrappedValue: ScheduleFormViewModel(firestoreService: service, targetDate: initialDate, startsWithLock: startsWithLock))
         self.onSaved = onSaved
     }
 

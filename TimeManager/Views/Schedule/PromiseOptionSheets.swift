@@ -93,14 +93,10 @@ struct PromiseOptionSheet: View {
     }
 
     private func stepper(_ label: String, selection: Binding<Date>, move: @escaping (Int) -> Void) -> some View {
-        let value = ClockText.short(ScheduleFormViewModel.hhmm(from: selection.wrappedValue))
-        return HStack {
-            RoundIconButton(systemName: "minus", label: "\(label)を5分早く", value: value) { move(-5) }
-            DatePicker(label, selection: selection, displayedComponents: .hourAndMinute)
-                .labelsHidden().tint(Color.appLeafText).frame(maxWidth: .infinity)
-            RoundIconButton(systemName: "plus", label: "\(label)を5分遅く", value: value) { move(5) }
+        StepperCard(label: label, step: "5分", value: ClockText.short(ScheduleFormViewModel.hhmm(from: selection.wrappedValue)), isClock: true,
+                    move: { move($0 * 5) }) {
+            DatePicker(label, selection: selection, displayedComponents: .hourAndMinute).labelsHidden().tint(Color.appLeafText)
         }
-        .settingCard()
     }
 
     private var date: some View {

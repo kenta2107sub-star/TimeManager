@@ -54,8 +54,9 @@ enum AppLockMonitoring {
     }
 
     /// 監視の区間が始まったとき（0時、または区間の途中での登録直後）にロックするか
-    static func shouldLockAtStart(registration: AppLockRegistration?, reached: AppLockReached?, today: String) -> Bool {
-        registration?.thresholdMinutes == 0 || reached?.dateKey == today
+    /// - Parameter isActiveDay: 今日が枠の対象の曜日か。監視は毎日くり返すので、アプリを開かないまま対象外の曜日になることがある
+    static func shouldLockAtStart(registration: AppLockRegistration?, reached: AppLockReached?, today: String, isActiveDay: Bool) -> Bool {
+        isActiveDay && (registration?.thresholdMinutes == 0 || reached?.dateKey == today)
     }
 
     /// - Parameter offset: 届いた知らせが、上限の何分後のものか（`eventOffsets`）

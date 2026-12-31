@@ -22,16 +22,24 @@ final class DeviceActivityMonitorExtension: DeviceActivityMonitor {
               let settings = ScreenTimeSettings.loadFromAppGroup(),
               let frame = settings.active.first(where: { $0.id == frameId })
         else { return }
-        applyShield(for: frame.restrictedSelection, storeName: .forFrame(frameId))
-        // アプリ本体が、当日の使い切った分を差し引いて登録し直せるように残す
+        let now = Date()
+        // アプリ本体が、当日の使い切った分を差し引いて登録し直せるように残す。対象外の曜日でも残す。
+        // 今日から対象に加える変更は、アプリを開いたときに初めて反映されるため
         let store = AppLockMonitoringStore()
-        store.setReached(AppLockMonitoring.reached(registration: store.registration(frameId), offset: offset, today: todayKey), for: frameId)
+        store.setReached(AppLockMonitoring.reached(registration: store.registration(frameId), offset: offset, today: dayKey(now)), for: frameId)
+        // 監視は毎日くり返す。アプリを開かないまま対象外の曜日になった日は、使い切ってもロックしない
+        guard isActive(frame, at: now) else { return }
+        applyShield(for: frame.restrictedSelection, storeName: .forFrame(frameId))
     }
 
-    private var todayKey: String {
+    private func dayKey(_ date: Date) -> String {
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = .current
-        return scheduledLockDateKey(for: Date(), calendar: calendar)
+        return scheduledLockDateKey(for: date, calendar: calendar)
+    }
+
+    private func isActive(_ frame: AppLockFrame, at date: Date) -> Bool {
+        frame.activeWeekdays.contains(scheduledLockWeekday(for: date, calendar: .current))
     }
 
     /// FR-22 Step6：新しい日（0時）が始まったタイミングで、発火した`activity`に対応する枠の
@@ -52,8 +60,11 @@ final class DeviceActivityMonitorExtension: DeviceActivityMonitor {
         }
         guard let frameId = activity.frameId else { return }
         let store = AppLockMonitoringStore()
-        if AppLockMonitoring.shouldLockAtStart(registration: store.registration(frameId), reached: store.reached(frameId), today: todayKey),
-           let frame = ScreenTimeSettings.loadFromAppGroup()?.active.first(where: { $0.id == frameId }) {
+        // 0時よりわずかに早く呼ばれても、始まる日の日付と曜日で決める
+        let day = Date().addingTimeInterval(PromiseLockPlan.startTolerance)
+        if let frame = ScreenTimeSettings.loadFromAppGroup()?.active.first(where: { $0.id == frameId }),
+           AppLockMonitoring.shouldLockAtStart(registration: store.registration(frameId), reached: store.reached(frameId), today: dayKey(day),
+                                               isActiveDay: isActive(frame, at: day)) {
             applyShield(for: frame.restrictedSelection, storeName: .forFrame(frameId))
             return
         }

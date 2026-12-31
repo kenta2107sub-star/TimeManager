@@ -81,16 +81,16 @@ struct RemainingScreenTimeReport: DeviceActivityReportScene {
         let monitoringStore = AppLockMonitoringStore()
         let frames = settings.active.map { frame -> FrameGaugeConfiguration in
             guard let allowance = settings.todayAllowanceByFrameId.first(where: { $0.frameId == frame.id }) else {
-                return FrameGaugeConfiguration(id: frame.id, mode: frame.mode, state: .offDay)
+                return FrameGaugeConfiguration(id: frame.id, subtractsDelay: frame.losesTimeToDelay, state: .offDay)
             }
             // ロックされない枠に残り時間を出すと、制限が効いていると誤解させる
             if monitoringStore.hasFailed(frame.id) {
-                return FrameGaugeConfiguration(id: frame.id, mode: frame.mode, state: .notRegistered(todayAllowanceMinutes: allowance.todayAllowanceMinutes))
+                return FrameGaugeConfiguration(id: frame.id, subtractsDelay: frame.losesTimeToDelay, state: .notRegistered)
             }
             let usedMinutes = usedMinutesByFrameId[frame.id] ?? 0
             return FrameGaugeConfiguration(
                 id: frame.id,
-                mode: frame.mode,
+                subtractsDelay: frame.losesTimeToDelay,
                 state: .gauge(
                     remainingMinutes: max(0, allowance.todayAllowanceMinutes - usedMinutes),
                     todayAllowanceMinutes: allowance.todayAllowanceMinutes
@@ -114,10 +114,11 @@ struct FrameGaugeConfiguration: Identifiable {
         case gauge(remainingMinutes: Int, todayAllowanceMinutes: Int)
         case offDay
         /// 監視を登録できていない（ERR-24〜ERR-27）
-        case notRegistered(todayAllowanceMinutes: Int)
+        case notRegistered
     }
     let id: UUID
-    let mode: AppLockMode
+    /// 使えない理由を、きのうの遅れとして書くか
+    let subtractsDelay: Bool
     let state: State
 }
 
@@ -137,7 +138,7 @@ struct FrameGaugeConfiguration: Identifiable {
 /// `DeviceActivityReport`を画面に同時配置することを非推奨としているため、枠ごとに個別の
 /// レポートは配置できない。1つのレポートをカード一覧に重ねることで「カードの中にゲージが
 /// 入っている」ように見せる）。この拡張はホストアプリ側のカードの実際の高さを知りようがないため、
-/// `AppLockLayoutMetrics.frameCardHeight`という共有定数で1行の高さを固定し、ホスト側の
+/// `AppLockLayoutMetrics.cardHeight`という共有定数で1行の高さを固定し、ホスト側の
 /// カードの高さと一致させることで位置がずれないようにしている。ゲージはカードの下半分に
 /// 収まるよう`.frame(height:alignment:)`で下寄せする（カード上半分はホスト側がモード名・
 /// アイコン・前日の遅れへのリンクを描画するため、重ならないようにする設計）。
@@ -157,7 +158,7 @@ struct RemainingGaugeListView: View {
                     .frame(height: AppLockLayoutMetrics.cardHeight, alignment: .bottomLeading)
             }
         }
-        .padding(.leading, 16)
+        .padding(.leading, AppLockLayoutMetrics.cardPadding)
         .frame(maxWidth: .infinity, alignment: .leading)
         .appTextDefaults()
     }
@@ -170,26 +171,25 @@ private struct FrameGaugeRow: View {
         Group {
             switch frame.state {
             case .gauge(let remainingMinutes, let todayAllowanceMinutes):
-                GaugeContent(remainingMinutes: remainingMinutes, todayAllowanceMinutes: todayAllowanceMinutes, subtractsDelay: frame.mode == .timeLimitWithDelay)
+                GaugeContent(remainingMinutes: remainingMinutes, todayAllowanceMinutes: todayAllowanceMinutes, subtractsDelay: frame.subtractsDelay)
             case .offDay:
-                // 2026-08-07新設：曜日指定機能。今日が対象曜日でない枠はゲージのかわりに
-                // このテキストを表示する（ホスト側カードの「本日は対象外」バッジと対になる表示）
-                Text("今日は対象の曜日ではありません")
-                    .font(.appFont(.footnote, weight: .regular))
-                    .foregroundStyle(Color.appInkMuted)
-            case .notRegistered(let minutes):
-                VStack(alignment: .leading, spacing: 4) {
-                    Text("上限 \(minutes)分")
-                        .foregroundStyle(Color.appInkMuted)
-                    Text("まだロックされません。監視を登録できていません")
-                        .foregroundStyle(Color.appDuskText)
-                }
-                .font(.appFont(.footnote, weight: .semibold))
+                // 2026-08-07新設：曜日指定機能。今日が対象曜日でない枠はゲージのかわりにこの文を表示する
+                message("今日は対象の曜日ではありません", color: .appInkMuted)
+            case .notRegistered:
+                message("まだロックされません。監視を登録できていません", color: .appDuskText)
             }
         }
         // カードと同じ所で文字の拡大を止める。違うと、円とカードの文字の位置がずれる
         .dynamicTypeSize(...DynamicTypeSize.xxLarge)
-        .padding(.bottom, 16 + AppLockLayoutMetrics.actionsSpace)
+        .padding(.bottom, AppLockLayoutMetrics.cardPadding + AppLockLayoutMetrics.actionsSpace)
+    }
+
+    /// 円の代わりに出す文。右の欄（アプリ・上限・曜日）に重ならないよう、円と同じ場所に収める
+    private func message(_ text: String, color: Color) -> some View {
+        Text(text).font(.appFont(.footnote, weight: .semibold)).foregroundStyle(color)
+            .multilineTextAlignment(.center).minimumScaleFactor(0.8)
+            .frame(width: AppLockLayoutMetrics.ringDiameter, height: AppLockLayoutMetrics.ringDiameter)
+            .padding(.bottom, AppLockLayoutMetrics.ringCaptionSpace)
     }
 }
 

@@ -39,7 +39,8 @@ final class AppTypefaceTests: XCTestCase {
     func testSymbolsOnTheSettingScreensExist() {
         let names = ["plus", "minus", "xmark", "trash", "pencil", "flag", "stop", "repeat", "bell", "lock", "barcode", "barcode.viewfinder", "sun.max",
                      "clock", "calendar", "checkmark", "circle", "circle.circle", "checkmark.circle.fill", "exclamationmark.circle.fill",
-                     "chevron.right", "arrow.right", "arrow.down", "arrow.uturn.backward"]
+                     "chevron.right", "arrow.right", "arrow.down", "arrow.uturn.backward", "hourglass", "moon", "minus.circle", "exclamationmark",
+                     "tag", "person", "clock.badge.exclamationmark"]
             + MockData.categories.compactMap(\.symbolName)
         for name in names { XCTAssertNotNil(UIImage(systemName: name), name) }
         XCTAssertEqual(MockData.categories.filter { $0.isDefault && $0.symbolName == nil }.map(\.name), [], "最初からあるカテゴリには絵がある")

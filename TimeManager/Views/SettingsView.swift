@@ -1,148 +1,132 @@
 import SwiftUI
+import UserNotifications
 
-/// SCR-11 設定画面（FR-11導線・FR-23遅れ時間の計算方法設定）。
-/// 2026-07-29：アプリ利用制限（FR-22）はSCR-12「アプリロック」画面へ移動したため、この画面は
-/// カテゴリ管理への導線のみを持つ元の姿のまま（本コードは元々FR-22実装前だったため変更不要）。
-/// 2026-08-01：FR-23（遅れ時間の計算方法設定）を追加。同日中に、①変更前の確認モーダル、
-/// ②「今日ぶんは変更不可・編集は翌日0:00から反映」（FR-22の`ScreenTimeSettings`と同じ
-/// active/draftパターン）、③常時表示の説明文、の3点を追加。あわせて`List`+`Section`＋
-/// `.listRowBackground(Color.appCard)`という、SCR-12（アプリロック画面）と同じ構成・書式に
-/// 統一した（「UIに統一感がない」との指摘のため）。
+/// SCR-11 設定（基本設計12-1）。一番上に、通知とアプリ休みが動いているかを出し、ほかは6つの絵から入る
 struct SettingsView: View {
     @EnvironmentObject private var authViewModel: AuthViewModel
     @ObservedObject private var service: FirestoreService
-
-    /// Pickerが表示する値（確定前の一時状態を含む）。確定後は`DelayCalculationMode.draft`と一致する
-    @State private var selectedMode: DelayCalculationMode
-    /// 確認モーダルの表示トリガー。非nilの間、選択しようとしている値を保持する
-    @State private var pendingMode: DelayCalculationMode?
+    private let openAppLock: () -> Void
     @State private var savedScheduleApply: SavedScheduleApplyViewModel?
+    @State private var sheet: Sheet?
+    @State private var isShowingCategories = false
+    @State private var isShowingBarcodes = false
+    /// サインアウトを選んだ。土台の画面ごと入れ替わるので、下から出た画面が閉じ終わってから行う
+    @State private var isSigningOut = false
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
-    init(service: FirestoreService = .shared) {
+    private enum Sheet: String, Identifiable {
+        case defaults, delay, account
+        var id: String { rawValue }
+    }
+
+    init(service: FirestoreService = .shared, openAppLock: @escaping () -> Void = {}) {
         self.service = service
-        _selectedMode = State(initialValue: service.isMemoryOnly ? .endTimeOnly : DelayCalculationMode.draft)
+        self.openAppLock = openAppLock
     }
 
     var body: some View {
-        List {
-            Section(titled: "時間の予定") {
-                Button {
-                    guard let ownerID = service.privateEventOwnerID else { return }
-                    savedScheduleApply = SavedScheduleApplyViewModel(service: service, ownerID: ownerID)
-                } label: {
-                    Label("いつもの日を適用", systemImage: "bookmark")
-                        .foregroundStyle(Color.appInk)
-                }
-                .disabled(service.privateEventOwnerID == nil)
+        ScrollView {
+            VStack(spacing: 10) {
+                if !service.isMemoryOnly { SettingsStatusRow(openAppLock: openAppLock) }
+                entrances
             }
-            .listRowBackground(Color.appCard)
-
-            if !service.isMemoryOnly { accountSettings }
+            .padding(.horizontal, 16).padding(.vertical, 10)
         }
-        .scrollContentBackground(.hidden)
         .background(Color.appPaper.ignoresSafeArea())
         .navigationTitle("設定")
+        .navigationDestination(isPresented: $isShowingCategories) { CategoryManagementView() }
+        .navigationDestination(isPresented: $isShowingBarcodes) { BarcodeItemsView(service: service) }
         .sheet(item: $savedScheduleApply) { model in
             ApplySavedScheduleSheet(service: service, model: model, onSuccess: OperationBanner.success)
         }
-        .alert(
-            "計算方法を変更しますか？",
-            isPresented: Binding(
-                get: { pendingMode != nil },
-                set: { if !$0 { pendingMode = nil } }
-            )
-        ) {
-            Button("やめる", role: .cancel) {
-                selectedMode = DelayCalculationMode.draft
-                pendingMode = nil
+        .sheet(item: $sheet, onDismiss: signOutIfChosen) { sheet in
+            switch sheet {
+            case .defaults: PromiseDefaultsSheet()
+            case .delay: DelayCalculationSheet()
+            case .account: AccountSheet { isSigningOut = true }
             }
-            Button("変更する") {
-                if let pendingMode {
-                    Haptics.impact()
-                    DelayCalculationMode.draft = pendingMode
-                }
-                pendingMode = nil
-            }
-        } message: {
-            Text("「\(pendingMode?.label ?? "")」に変更します。変更は本日には反映されず、明日0:00から適用されます")
         }
     }
 
-    @ViewBuilder
-    private var accountSettings: some View {
-            Section(titled: "約束") {
-                NavigationLink {
-                    BarcodeItemsView(service: service)
-                } label: {
-                    Label {
-                        Text("バーコード")
-                            .font(.appFont(.body, weight: .regular))
-                            .foregroundStyle(Color.appInk)
-                    } icon: {
-                        Image(systemName: "barcode.viewfinder")
-                            .foregroundStyle(Color.appLeafText)
-                    }
-                }
-            }
-            .listRowBackground(Color.appCard)
-
-            Section(titled: "カテゴリ") {
-                NavigationLink {
-                    CategoryManagementView()
-                } label: {
-                    Label {
-                        Text("絵と色")
-                            .font(.appFont(.body, weight: .regular))
-                            .foregroundStyle(Color.appInk)
-                    } icon: {
-                        Image(systemName: "tag")
-                            .foregroundStyle(Color.appLeafText)
-                    }
-                }
-            }
-            .listRowBackground(Color.appCard)
-
-            Section {
-                Picker("遅れ時間の計算方法", selection: $selectedMode) {
-                    ForEach(DelayCalculationMode.allCases, id: \.self) { mode in
-                        Text(mode.label).tag(mode)
-                    }
-                }
-                .pickerStyle(.segmented)
-                .onChange(of: selectedMode) { newValue in
-                    guard newValue != DelayCalculationMode.draft else { return }
-                    pendingMode = newValue
-                }
-            } header: {
-                Text("実施記録").font(.appFont(.footnote, weight: .regular)).foregroundStyle(Color.appInkMuted)
-            } footer: {
-                Text(delayModeFooterText)
-                    .font(.appFont(.footnote, weight: .regular))
-                    .foregroundStyle(Color.appInkMuted)
-            }
-            .listRowBackground(Color.appCard)
-
-            // テスト用（設計書に定義されたFRではない）：初回ログイン状態に戻して動作確認するための一時的な導線
-            Section(titled: "テスト用") {
-                Button("サインアウト", role: .destructive) {
-                    authViewModel.signOut()
-                }
-                .foregroundStyle(Color.appDestructive)
-            }
-            .listRowBackground(Color.appCard)
+    private func signOutIfChosen() {
+        guard isSigningOut else { return }
+        isSigningOut = false
+        authViewModel.signOut()
     }
 
-    /// 実施記録セクションのfooterに常時表示する説明文（2026-08-01追加）。
-    /// active（今日実際に使われている値）とdraft（選択中の値）が異なる場合は
-    /// 「本日はX、明日からY」という昇格待ちの状態を明示する
-    private var delayModeFooterText: String {
-        let active = DelayCalculationMode.current
-        let draft = DelayCalculationMode.draft
-        if active == draft {
-            return "変更すると翌日0:00から適用されます"
-        } else {
-            return "本日は「\(active.label)」で計算しています。明日0:00から「\(draft.label)」に切り替わります"
+    private var entrances: some View {
+        // 文字を大きくしたときは2列にし、短い言葉が途中で折れないようにする
+        LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 10), count: dynamicTypeSize.isAccessibilitySize ? 2 : 3), spacing: 10) {
+            if !service.isMemoryOnly {
+                BigTile(systemName: "tag", title: "絵と色") { isShowingCategories = true }
+                BigTile(systemName: "barcode.viewfinder", title: "バーコード") { isShowingBarcodes = true }
+            }
+            BigTile(systemName: "calendar", title: "いつもの日") {
+                guard let ownerID = service.privateEventOwnerID else { return }
+                savedScheduleApply = SavedScheduleApplyViewModel(service: service, ownerID: ownerID)
+            }
+            .disabled(service.privateEventOwnerID == nil)
+            if !service.isMemoryOnly {
+                BigTile(systemName: "clock", title: "初期値") { sheet = .defaults }
+                BigTile(systemName: "clock.badge.exclamationmark", title: "遅れの計算") { sheet = .delay }
+                BigTile(systemName: "person", title: "アカウント") { sheet = .account }
+            }
         }
+    }
+}
+
+/// 通知とアプリ休みが、いま動いているか。止まっていたら赤くし、押すと直す所を開く
+private struct SettingsStatusRow: View {
+    let openAppLock: () -> Void
+    @StateObject private var locks = AppLockViewModel()
+    @State private var notification: UNAuthorizationStatus?
+
+    var body: some View {
+        HStack(spacing: 10) {
+            notificationTile
+            lockTile
+        }
+        .fixedSize(horizontal: false, vertical: true)
+        .task { await readNotification() }
+        // iPhoneの設定で変えて戻ったとき
+        .onReceive(NotificationCenter.default.publisher(for: UIApplication.didBecomeActiveNotification)) { _ in Task { await readNotification() } }
+    }
+
+    private func readNotification() async { notification = await NotificationService.shared.authorizationStatus }
+
+    private var notificationTile: some View {
+        let isStopped = notification == .denied
+        return BigTile(systemName: "bell", title: isStopped ? "通知は停止中" : "通知",
+                       mark: isStopped ? .warning : notification.map(NotificationService.isAuthorized) == true ? .on : nil) {
+            switch notification {
+            case .denied:
+                if let url = URL(string: UIApplication.openNotificationSettingsURLString) { UIApplication.shared.open(url) }
+            case .notDetermined:
+                Task {
+                    await NotificationService.shared.requestAuthorizationIfNeeded()
+                    NotificationService.shared.refreshSchedules()
+                    await readNotification()
+                }
+            default:
+                OperationBanner.success("通知は動いています")
+            }
+        }
+        .accessibilityValue(isStopped ? "押すと、iPhoneの設定を開きます" : notification == .notDetermined ? "まだ許可していません" : "動いています")
+    }
+
+    private var lockTile: some View {
+        let isBroken = AppLockViewModel.status(locks.nowLocks(at: Date())).status == .stopped
+        let mark: BigTile.Mark? = locks.isDenied || isBroken ? .warning : locks.isAuthorized ? .on : nil
+        return BigTile(systemName: "lock", title: mark == .warning ? "アプリ休みは停止中" : "アプリ休み", mark: mark) {
+            if locks.isDenied {
+                CameraSettings.open()
+            } else if mark == .on {
+                OperationBanner.success("アプリ休みは動いています")
+            } else {
+                openAppLock()
+            }
+        }
+        .accessibilityValue(mark == .on ? "動いています" : locks.isDenied ? "押すと、iPhoneの設定を開きます" : isBroken ? "押すと、理由を見られます" : "まだ許可していません")
     }
 }
 

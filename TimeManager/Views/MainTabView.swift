@@ -111,7 +111,9 @@ struct MainTabView: View {
             })),
          NativeTabContent(id: .garden, title: "振り返り", systemImage: "leaf", selectedSystemImage: "leaf.fill", content: hosted(NavigationStack { GardenView() })),
          NativeTabContent(id: .appLock, title: "アプリ休み", systemImage: "lock", selectedSystemImage: "lock.fill", content: hosted(NavigationStack { AppLockView() })),
-         NativeTabContent(id: .settings, title: "設定", systemImage: "gearshape", selectedSystemImage: "gearshape.fill", content: hosted(NavigationStack { SettingsView() }))]
+         NativeTabContent(id: .settings, title: "設定", systemImage: "gearshape", selectedSystemImage: "gearshape.fill", content: hosted(NavigationStack {
+             SettingsView(openAppLock: { [tabRouter] in tabRouter.selectedTab = .appLock })
+         }))]
     }
 
     private func hosted<Content: View>(_ content: Content) -> AnyView {

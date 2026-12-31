@@ -87,6 +87,9 @@ struct AppLockFrame: Codable, Identifiable, Equatable {
     /// 既に定義済みの型をそのまま再利用する。1件以上必須（ERR-19）。デフォルトは全曜日
     var activeWeekdays: Set<Weekday>
 
+    /// 遅れのために今日の上限が減ることがあるか。自分で0分に決めた枠は、遅れのせいにしない
+    var losesTimeToDelay: Bool { mode == .timeLimitWithDelay && baseBudgetMinutes > 0 }
+
     /// 「枠を追加」モーダルの初期値生成（2026-08-05新設。2026-08-07：activeWeekdaysのデフォルトを追加）
     static func makeNew(mode: AppLockMode) -> AppLockFrame {
         AppLockFrame(
@@ -199,17 +202,21 @@ extension DeviceActivityReport.Context {
 /// カード1件ぶんの高さと、拡張側のゲージ1件ぶんの行の高さを**同じ定数**で固定して位置を
 /// 合わせる必要がある（片方だけ変更すると表示がずれるため、変更する場合は両方一緒に直すこと）
 enum AppLockLayoutMetrics {
-    /// 枠カード1件ぶんの高さ（`AppLockFrameInfoCard`の`.frame(height:)`と
-    /// `RemainingGaugeListView`内の1行の高さの両方に使う）
-    static let frameCardHeight: CGFloat = 260
+    /// カードの内側の余白
+    static let cardPadding: CGFloat = 16
+    /// カードの一番上の1行（「1日の上限」と、明日からの変更の札）の高さと、円までの余白（2026-12-31）
+    static let headerHeight: CGFloat = 26
+    static let headerSpacing: CGFloat = 8
+    /// 円グラフの直径と、その下の1行（使い切った知らせ）の高さ
+    static let ringDiameter: CGFloat = 120
+    static let ringCaptionSpace: CGFloat = 21
     /// 円グラフの下に置くボタン（計算のしかた・編集）の高さと余白（2026-12-30）
     static let actionsHeight: CGFloat = 44
     static let actionsSpacing: CGFloat = 4
     static let actionsSpace = actionsHeight + actionsSpacing
-    static let cardHeight = frameCardHeight + actionsSpace
-    /// 円グラフの直径と、その下の1行（使い切った知らせ）の高さ
-    static let ringDiameter: CGFloat = 120
-    static let ringCaptionSpace: CGFloat = 21
+    /// 枠カード1件ぶんの高さ（`UsageLimitCard`の`.frame(height:)`と
+    /// `RemainingGaugeListView`内の1行の高さの両方に使う）
+    static let cardHeight = cardPadding * 2 + headerHeight + headerSpacing + ringDiameter + ringCaptionSpace + actionsSpace
     /// カード間の縦の余白
     static let frameCardSpacing: CGFloat = 12
 }

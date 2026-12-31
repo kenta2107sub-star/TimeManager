@@ -31,6 +31,45 @@ struct RoundIconButton: View {
     }
 }
 
+/// 値の左右に「−」と「＋」を置く欄
+struct StepperCard<Center: View>: View {
+    /// 読み上げに使う、動かす値の名前
+    let label: String
+    /// 1回で動く量。「5分」「1日」など
+    let step: String
+    /// 押した後に読み上げる、いまの値
+    let value: String
+    var canDecrease = true
+    var canIncrease = true
+    /// 時刻と日付なら「早く」「遅く」、長さなら「減らす」「増やす」と読み上げる
+    var isClock = false
+    /// -1か1を渡す
+    let move: (Int) -> Void
+    @ViewBuilder let center: () -> Center
+
+    var body: some View {
+        HStack {
+            button("minus", "\(label)を\(step)\(isClock ? "早く" : "減らす")", isEnabled: canDecrease) { move(-1) }
+            center().frame(maxWidth: .infinity)
+            button("plus", "\(label)を\(step)\(isClock ? "遅く" : "増やす")", isEnabled: canIncrease) { move(1) }
+        }
+        .settingCard()
+    }
+
+    private func button(_ systemName: String, _ text: String, isEnabled: Bool, action: @escaping () -> Void) -> some View {
+        RoundIconButton(systemName: systemName, label: text, value: value, action: action).disabled(!isEnabled).opacity(isEnabled ? 1 : 0.4)
+    }
+}
+
+extension StepperCard where Center == Text {
+    /// 真ん中に、値を大きい文字で出す
+    init(label: String, step: String, value: String, canDecrease: Bool = true, canIncrease: Bool = true, isClock: Bool = false, move: @escaping (Int) -> Void) {
+        self.init(label: label, step: step, value: value, canDecrease: canDecrease, canIncrease: canIncrease, isClock: isClock, move: move) {
+            Text(value).font(.appFont(.title, weight: .medium)).foregroundColor(Color.appInk)
+        }
+    }
+}
+
 /// 選んだものを緑で塗る、文字だけのボタンの並び。1つだけ選ぶ欄にも、いくつも選べる欄にも使う
 struct ChipGrid<Value: Hashable>: View {
     let options: [(value: Value, title: String)]
@@ -98,6 +137,8 @@ struct BigTile: View {
 /// 絵と言葉のカードから1つを選ぶ
 struct ChoiceCard: View {
     let systemName: String
+    /// 記号の代わりに出す図
+    var figure: AnyView?
     let title: String
     let isSelected: Bool
     let action: () -> Void
@@ -109,7 +150,10 @@ struct ChoiceCard: View {
             action()
         } label: {
             VStack(spacing: 6) {
-                Image(systemName: systemName).font(.system(size: 26)).frame(height: 32).accessibilityHidden(true)
+                Group {
+                    if let figure { figure } else { Image(systemName: systemName).font(.system(size: 26)).frame(height: 32) }
+                }
+                .accessibilityHidden(true)
                 Text(title).font(.appFont(.subheadline)).multilineTextAlignment(.center)
             }
             .foregroundStyle(isSelected ? Color.appLeafText : Color.appInk)

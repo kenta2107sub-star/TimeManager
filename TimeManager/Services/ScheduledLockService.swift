@@ -69,19 +69,19 @@ enum ScheduledLockRegistrationError: Equatable, Identifiable {
 
     /// 利用上限（FR-22）で使う文言。ERR-27だけ対象の名前が違う
     var usageLimitMessage: String {
-        self == .registrationFailed ? "利用上限の監視登録に失敗しました。アプリを開き直して再試行してください" : message
+        self == .registrationFailed ? "1日の上限の監視登録に失敗しました。アプリを開き直して再試行してください" : message
     }
 
     var message: String {
         switch self {
         case .maximumActivities:
-            return "監視の登録数が上限です。使える時間・時間帯ロック・約束の休みの合計を20件以下にしてください"
+            return "監視の登録数が上限です。1日の上限・時間帯・約束の休みの合計を20件以下にしてください"
         case .invalidInterval:
             return "指定した時間帯はScreen Timeの監視に登録できません。時刻を確認してください"
         case .authorizationRequired:
             return "Screen Timeのアクセス権がないため登録できません。設定アプリでアクセスを許可してください"
         case .registrationFailed:
-            return "時間帯ロックの監視登録に失敗しました。アプリを開き直して再試行してください"
+            return "時間帯の休みの監視登録に失敗しました。アプリを開き直して再試行してください"
         }
     }
 }

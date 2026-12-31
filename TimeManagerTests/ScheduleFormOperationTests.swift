@@ -61,6 +61,36 @@ final class ScheduleFormOperationTests: XCTestCase {
         XCTAssertEqual(new.lengthMinutes, 5, "長さを0にしない")
     }
 
+    /// 「設定」の初期値は新しい予定だけに使う。「約束と連動」から開いたら、アプリ休みを入れておく
+    func testStartingValuesApplyOnlyToNewSchedules() throws {
+        let store = FirestoreService(schedules: [], categories: [], records: [])
+        let starting = PromiseDefaults(lengthMinutes: 60, nag: PromiseNag(everyMinutes: 3, times: 3))
+        let new = ScheduleFormViewModel(firestoreService: store, starting: starting, startsWithLock: true)
+        XCTAssertEqual(new.lengthMinutes, 60)
+        XCTAssertEqual(new.nag, starting.nag)
+        XCTAssertEqual(new.lock, PromiseLock())
+        XCTAssertNil(ScheduleFormViewModel(firestoreService: store, starting: starting).lock)
+
+        let saved = Schedule(id: "old", title: "読書", startTime: "21:00", endTime: "21:30", repeatType: .daily, repeatDays: [], categoryId: "c",
+                             isProtectedTime: true, preNotifyMinutesList: [], followUpMinutesList: [])
+        let edit = ScheduleFormViewModel(editing: saved, firestoreService: store, starting: starting, startsWithLock: true)
+        XCTAssertEqual(edit.lengthMinutes, 30)
+        XCTAssertEqual(edit.nag, .standard)
+        XCTAssertNil(edit.lock)
+    }
+
+    func testStartingValuesAreKeptAndBrokenOnesAreIgnored() throws {
+        let name = "promise-defaults-\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: name))
+        defer { defaults.removePersistentDomain(forName: name) }
+        XCTAssertEqual(PromiseDefaults.load(from: defaults), PromiseDefaults(lengthMinutes: 30, nag: .standard))
+        let chosen = PromiseDefaults(lengthMinutes: 15, nag: PromiseNag(everyMinutes: 10, times: 3))
+        chosen.save(to: defaults)
+        XCTAssertEqual(PromiseDefaults.load(from: defaults), chosen)
+        PromiseDefaults(lengthMinutes: 0, nag: .standard).save(to: defaults)
+        XCTAssertEqual(PromiseDefaults.load(from: defaults), PromiseDefaults(), "長さ0分の予定を作らせない")
+    }
+
     // MARK: - 曜日を押す操作（基本設計12-1）
 
     func testTappedDaysDecideTheRepeat() {
