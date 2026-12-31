@@ -45,7 +45,7 @@ struct ScheduleTimelineView: View {
                             VStack(spacing: 0) {
                                 ForEach(0..<25, id: \.self) { hour in
                                     HStack(alignment: .top, spacing: 4) {
-                                        Text(String(format: "%02d:00", hour)).font(.caption).monospacedDigit()
+                                        Text(String(format: "%02d:00", hour)).font(.appFont(.caption, weight: .regular)).monospacedDigit()
                                             .foregroundStyle(Color.appInkMuted)
                                             .dynamicTypeSize(...DynamicTypeSize.xLarge)
                                             .frame(width: Self.timeColumnWidth - 4, alignment: .leading)
@@ -66,7 +66,7 @@ struct ScheduleTimelineView: View {
                             ForEach(placements.filter { $0.groupIDs.count > 1 && $0.id == $0.groupIDs.first }) { placement in
                                 Button { openOverlaps(of: placement, in: placements) } label: {
                                     Text("重なり\n\(placement.groupIDs.count)件")
-                                        .font(.system(size: 12, weight: .bold)).monospacedDigit()
+                                        .font(.appFont(fixed: 12, weight: .bold)).monospacedDigit()
                                         .multilineTextAlignment(.center)
                                         .foregroundStyle(Color.appLeafText)
                                         .frame(width: 44, height: 40)
@@ -129,7 +129,7 @@ struct ScheduleTimelineView: View {
                 // 予定の帯の上でも線が埋もれないように、上下をカードの色で縁取る
                 .padding(.vertical, 2).background(Color.appCard)
                 .padding(.leading, Self.timeColumnWidth - 4)
-            Text(time).font(.system(size: 12, weight: .bold)).monospacedDigit()
+            Text(time).font(.appFont(fixed: 12, weight: .bold)).monospacedDigit()
                 .foregroundStyle(Color.appSealText)
                 .frame(width: Self.timeColumnWidth - 2, height: 20)
                 .background(Color.appSeal, in: RoundedRectangle(cornerRadius: 6))
@@ -183,14 +183,14 @@ struct ScheduleTimelineView: View {
     private func eventLabel(_ segment: ScheduleDaySegment) -> some View {
         let schedule = segment.occurrence.schedule
         return VStack(alignment: .leading, spacing: 1) {
-            Text(schedule.title).font(.subheadline.weight(.bold)).lineLimit(1)
+            Text(schedule.title).font(.appFont(.subheadline, weight: .bold)).lineLimit(1)
             HStack(spacing: 4) {
                 Text(segment.visibleStart > segment.occurrence.interval.start ? "前日から〜" + schedule.endTime : segment.occurrence.timeText)
                     .monospacedDigit().lineLimit(1)
                 // 記録のボタンが出ない画面では、鍵の印だけが約束の時間の目印になる
                 if schedule.isProtectedTime && (recordControls == nil || (!showsRecordControls && status(segment.occurrence) == .notStarted)) { Image(systemName: "lock.fill").accessibilityHidden(true) }
             }
-            .font(.footnote)
+            .font(.appFont(.footnote, weight: .regular))
         }
         .padding(.leading, 14).padding(.trailing, 4).padding(.vertical, 4)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)

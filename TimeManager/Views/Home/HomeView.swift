@@ -119,7 +119,7 @@ struct HomeView: View {
                     .padding(.bottom, 20)
                 if holidayUnresolved {
                     Text(WeeklyDayCondition.unavailableHolidayMessage)
-                        .font(.footnote).foregroundStyle(Color.appInkMuted).padding(.bottom, 12)
+                        .font(.appFont(.footnote, weight: .regular)).foregroundStyle(Color.appInkMuted).padding(.bottom, 12)
                 }
                 PrivateEventCard(display: privateDisplay,
                     hasSeries: viewModel.firestoreService.privateEvents.contains { $0.privateRecurrence != nil },

@@ -34,7 +34,7 @@ final class CategoryViewModel: ObservableObject {
             guard let uses = references[category.id] else { continue }
             var labels: [String] = []
             if uses.contains(.schedule) { labels.append("残っている時間の予定") }
-            if uses.contains(.saved) { labels.append("保存スケジュール") }
+            if uses.contains(.saved) { labels.append("いつもの日") }
             if uses.contains(.history) { labels.append("記録・履歴") }
             reasons[category.id] = labels.joined(separator: "・") + "で使用中"
         }

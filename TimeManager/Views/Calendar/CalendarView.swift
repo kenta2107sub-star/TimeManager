@@ -293,7 +293,7 @@ struct CalendarView: View {
                     .foregroundStyle(Color.appLeafText)
                 HStack(alignment: .lastTextBaseline, spacing: 4) {
                     Text(Self.monthNumberFormatter.string(from: date))
-                        .font(.system(size: 44, weight: .medium, design: .serif))
+                        .font(.appFont(fixed: 44, weight: .medium))
                         .foregroundStyle(Color.appInk)
                     Text("月")
                         .font(.appFont(.title3, weight: .regular))
@@ -390,7 +390,7 @@ private struct MonthGridView: View {
         let limited = displays.flatMap(\.limited).filter { seenSeries.insert($0.seriesID).inserted }
         return VStack(spacing: 0) {
             HStack(spacing: 0) { ForEach(Array(["月", "火", "水", "木", "金", "土", "日"].enumerated()), id: \.offset) { index, label in
-                Text(label).font(.caption).foregroundStyle(index == 6 ? Color.appDuskText : index == 5 ? .appSaturdayText : .appInkMuted).frame(maxWidth: .infinity)
+                Text(label).font(.appFont(.caption, weight: .regular)).foregroundStyle(index == 6 ? Color.appDuskText : index == 5 ? .appSaturdayText : .appInkMuted).frame(maxWidth: .infinity)
             } }.padding(.bottom, 8)
             weekRows(weeks, displays: displays)
                 .background {
@@ -407,7 +407,7 @@ private struct MonthGridView: View {
             }
             if displays.contains(where: \.hasUnresolvedHoliday) {
                 Text(WeeklyDayCondition.unavailableHolidayMessage)
-                    .font(.footnote).foregroundStyle(Color.appInkMuted)
+                    .font(.appFont(.footnote, weight: .regular)).foregroundStyle(Color.appInkMuted)
                     .padding(.horizontal, 8).padding(.top, 8)
             }
         }.padding(.vertical, 10).padding(.horizontal, 2).softCard().padding(.horizontal, 2)
@@ -431,12 +431,12 @@ private struct MonthGridView: View {
                                 VStack(spacing: 2) {
                                     dayNumber(day, isToday: isToday, isNarrow: isNarrow)
                                     if showsCountsOnly {
-                                        if !covering.isEmpty { Text("\(covering.count)件").font(.system(size: 17)).foregroundStyle(Color.appInkMuted).padding(.top, 4) }
+                                        if !covering.isEmpty { Text("\(covering.count)件").font(.appFont(fixed: 17)).foregroundStyle(Color.appInkMuted).padding(.top, 4) }
                                         Spacer(minLength: 0)
                                     } else {
-                                        if let holiday { Text(JapaneseHolidayProvider.shortName(holiday)).font(.system(size: 11)).lineLimit(1).minimumScaleFactor(0.9) }
+                                        if let holiday { Text(JapaneseHolidayProvider.shortName(holiday)).font(.appFont(fixed: 11)).lineLimit(1).minimumScaleFactor(0.9) }
                                         Spacer(minLength: 0)
-                                        if count > 0 { Text("＋\(count)件").font(.system(size: 11)).foregroundStyle(Color.appInkMuted).frame(height: 13) }
+                                        if count > 0 { Text("＋\(count)件").font(.appFont(fixed: 11)).foregroundStyle(Color.appInkMuted).frame(height: 13) }
                                     }
                                 }
                                 .foregroundStyle(dayColor(day))
@@ -455,8 +455,8 @@ private struct MonthGridView: View {
                             }
                         } }
                         ForEach(showsCountsOnly ? [] : bands.filter { $0.lane < PrivateEventWeekLayout.visibleLaneCount }) { band in
-                            Text(band.event.title).font(.system(size: 11, weight: .semibold)).lineLimit(1)
-                                .padding(.horizontal, 4).frame(width: width * CGFloat(band.endColumn - band.startColumn + 1) - 2, height: 14, alignment: .leading)
+                            Text(band.event.title).font(.appFont(fixed: 11, weight: .semibold)).lineLimit(1)
+                                .padding(.horizontal, 2).frame(width: width * CGFloat(band.endColumn - band.startColumn + 1) - 2, height: 14, alignment: .leading)
                                 .foregroundStyle(Color.readableTextColor(onHex: band.event.effectiveColorHex))
                                 .background(Color(hex: band.event.effectiveColorHex), in: RoundedRectangle(cornerRadius: 4))
                                 .overlay { RoundedRectangle(cornerRadius: 4).stroke(Color.appInk.opacity(0.25), lineWidth: 0.5) }
@@ -482,7 +482,7 @@ private struct MonthGridView: View {
     /// 今日は、薄い緑の地だけでは選択中と見分けにくいため、丸印を付ける
     private func dayNumber(_ day: Date, isToday: Bool, isNarrow: Bool) -> some View {
         Text("\(calendar.component(.day, from: day))")
-            .font(.system(size: showsCountsOnly ? 20 : isNarrow ? 13 : 14, weight: .bold))
+            .font(.appFont(fixed: showsCountsOnly ? 20 : isNarrow ? 13 : 14, weight: .bold))
             .foregroundStyle(isToday ? Color.appPaper : dayColor(day))
             .padding(.horizontal, 5)
             .frame(minWidth: 20, minHeight: showsCountsOnly ? 26 : 18)
@@ -642,11 +642,11 @@ private struct DayListView: View {
         let date = viewModel.targetDate
         let privateDisplay = service.privateOccurrenceDisplay(from: date, through: date)
         VStack(alignment: .leading, spacing: 16) {
-            Text(viewModel.targetDate.formatted(.dateTime.month().day().weekday(.wide).locale(Locale(identifier: "ja_JP")))).font(.title3.bold())
+            Text(viewModel.targetDate.formatted(.dateTime.month().day().weekday(.wide).locale(Locale(identifier: "ja_JP")))).font(.appFont(.title3, weight: .bold))
             if let holiday = JapaneseHolidayProvider.shared.holidayName(on: viewModel.targetDate) { Text(holiday).foregroundStyle(Color.appDuskText) }
             if privateDisplay.hasUnresolvedHoliday || service.scheduleHolidayStatusUnresolved(on: date) {
                 Text(WeeklyDayCondition.unavailableHolidayMessage)
-                    .font(.footnote).foregroundStyle(Color.appInkMuted)
+                    .font(.appFont(.footnote, weight: .regular)).foregroundStyle(Color.appInkMuted)
             }
             PrivateEventCard(display: privateDisplay,
                              hasSeries: service.privateEvents.contains { $0.privateRecurrence != nil },

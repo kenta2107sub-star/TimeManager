@@ -67,7 +67,7 @@ struct ExcuseRecordView: View {
                         }
                         TextField("理由を入力してください", text: $viewModel.reasonNote, axis: .vertical)
                             .lineLimit(3...6)
-                            .textFieldStyle(InkUnderlineTextFieldStyle())
+                            .textFieldStyle(InkUnderlineTextFieldStyle(isMultiline: true))
                     }
                 }
             }

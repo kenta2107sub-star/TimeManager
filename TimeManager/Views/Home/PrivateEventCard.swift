@@ -61,7 +61,7 @@ struct PrivateSeriesLimitNotice: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
             Text("表示範囲の繰り返し候補が上限を超えたシリーズがあります。期間・周期・終了日を調整できます。")
-                .font(.footnote).foregroundStyle(Color.appInkMuted)
+                .font(.appFont(.footnote, weight: .regular)).foregroundStyle(Color.appInkMuted)
                 .fixedSize(horizontal: false, vertical: true)
             ForEach(series) { context in
                 Button { onEdit(context) } label: {

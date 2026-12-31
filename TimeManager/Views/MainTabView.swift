@@ -110,7 +110,7 @@ struct MainTabView: View {
                     .safeAreaInset(edge: .bottom, spacing: 0) { runningRecordDock }
             })),
          NativeTabContent(id: .garden, title: "振り返り", systemImage: "leaf", selectedSystemImage: "leaf.fill", content: hosted(NavigationStack { GardenView() })),
-         NativeTabContent(id: .appLock, title: "アプリロック", systemImage: "lock", selectedSystemImage: "lock.fill", content: hosted(NavigationStack { AppLockView() })),
+         NativeTabContent(id: .appLock, title: "アプリ休み", systemImage: "lock", selectedSystemImage: "lock.fill", content: hosted(NavigationStack { AppLockView() })),
          NativeTabContent(id: .settings, title: "設定", systemImage: "gearshape", selectedSystemImage: "gearshape.fill", content: hosted(NavigationStack { SettingsView() }))]
     }
 

@@ -87,13 +87,13 @@ struct EnsoRateView: View {
                 if let rate {
                     HStack(alignment: .firstTextBaseline, spacing: 1) {
                         Text("\(rate)")
-                            .font(.system(size: numberFontSize, weight: .bold, design: .serif))
+                            .font(.appFont(fixed: numberFontSize, weight: .bold))
                         Text("%")
                             .font(.appFont(.footnote))
                     }
                 } else {
                     Text("-")
-                        .font(.system(size: numberFontSize, weight: .bold, design: .serif))
+                        .font(.appFont(fixed: numberFontSize, weight: .bold))
                 }
             }
             .foregroundStyle(Color.appInk)

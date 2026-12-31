@@ -239,7 +239,7 @@ struct ScheduleFormView: View {
             .padding(.vertical, 4)
             if let interval = viewModel.resolvedInterval {
                 Text("終了：" + interval.end.formatted(.dateTime.year().month().day().hour().minute().locale(Locale(identifier: "ja_JP"))))
-                    .font(.footnote).foregroundStyle(Color.appInkMuted)
+                    .font(.appFont(.footnote, weight: .regular)).foregroundStyle(Color.appInkMuted)
             }
             if let error = viewModel.validationErrors[.endTime] {
                 errorText(error)
@@ -291,17 +291,17 @@ struct ScheduleFormView: View {
                             get: { viewModel.weekdayCondition }, set: { viewModel.setWeekdayCondition($0) }
                         ))
                         if viewModel.weekdayCondition == .businessDaysOnly {
-                            Text(WeeklyDayCondition.businessDaysDescription).font(.footnote).foregroundStyle(Color.appInkMuted)
+                            Text(WeeklyDayCondition.businessDaysDescription).font(.appFont(.footnote, weight: .regular)).foregroundStyle(Color.appInkMuted)
                         }
                         if let notice = viewModel.weekdayConditionNotice {
-                            Text(notice).font(.footnote).foregroundStyle(Color.appInkMuted)
+                            Text(notice).font(.appFont(.footnote, weight: .regular)).foregroundStyle(Color.appInkMuted)
                         }
                         if let error = viewModel.businessDaysError ?? viewModel.validationErrors[.weekdays] {
                             errorText(error)
                         }
                     }
                     if let notice = viewModel.excludedWeekdayNotice {
-                        Text(notice).font(.footnote).foregroundStyle(Color.appInkMuted)
+                        Text(notice).font(.appFont(.footnote, weight: .regular)).foregroundStyle(Color.appInkMuted)
                             .fixedSize(horizontal: false, vertical: true)
                         if viewModel.repeatType == .daily, !viewModel.stillExcludedWeekdays.isEmpty {
                             Button("\(viewModel.stillExcludedWeekdays.map(\.shortLabel).joined(separator: "・"))曜を戻す") {
@@ -356,7 +356,7 @@ struct ScheduleFormView: View {
             fieldLabel("なぜこれを守りたいですか？（任意）")
             TextField("例：三日坊主を今度こそ克服したいから", text: $viewModel.motivationText, axis: .vertical)
                 .lineLimit(3...6)
-                .textFieldStyle(InkUnderlineTextFieldStyle())
+                .textFieldStyle(InkUnderlineTextFieldStyle(isMultiline: true))
         }
     }
 }

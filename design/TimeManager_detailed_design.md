@@ -4478,9 +4478,15 @@ safearea黒帯とCalendarマスからの縦scroll不具合は別debuggerのsourc
 
 ### 15-7. 書体と見た目
 
-- `TimeManager/Resources/Fonts/`に、IBM Plex Sans JPのRegular・Medium・SemiBoldと、使用条件の文書（SIL OFL 1.1）を置く。ファイルは加工しない（「Plex」は、加工したものに使えない名前のため）。
+- `TimeManager/Resources/Fonts/`に、IBM Plex Sans JPのRegular・Medium・SemiBoldと、使用条件の文書（SIL OFL 1.1）を置く。ファイルは加工しない（「Plex」は、加工したものに使えない名前のため）。配布元は`github.com/IBM/plex`の`packages/plex-sans-jp/fonts/complete/otf/unhinted`、版は1.004。
+- 書体の名前（PostScript名）はファイル名と違う：`IBMPlexSansJP`・`IBMPlexSansJP-Medm`・`IBMPlexSansJP-SmBld`。数字の幅はそろっている。
 - `appFont`を`Font.custom(_:size:relativeTo:)`に変え、直接の書体の指定（約80か所。明朝体の指定が残る4ファイルを含む）を`appFont`へまとめる。アイコンの大きさの指定は残す。
-- 本体は起動時に`CTFontManagerRegisterFontsForURL`で登録する。拡張は、それぞれの`Info.plist`の`UIAppFonts`で登録する。
+- 枠の大きさが決まっている所（月の表示のマス、円グラフの中、時間軸の札）は`appFont(fixed:)`を使い、文字を大きくする設定では変えない。今までと同じ。
+- 本体は、最初に書体を使うとき（起動時）に`CTFontManagerRegisterFontsForURL`で登録する。拡張は、それぞれの`Info.plist`の`UIAppFonts`で登録する。ウィジェットは別のプロセスが描くため、こちらが要る。
+- ウィジェットにはRegularとSemiBold、残り時間の拡張にはSemiBoldだけを入れる。ない太さは、近い太さで出す。
+- 文字の指定がない所にも書体が付くように、`appTextDefaults()`を一番外側・タブの中・UIKitから出す画面に付ける。この書体は行の高さが文字と同じ（17ptで17pt。iOSの書体は20pt）なので、行間を4pt足す。
+- 画面の上の題とボタン、タブ、切り替えの選択欄は、UIKitの`appearance()`で渡す。場所の大きさが決まっているので、大きさは変えない。大きい題だけは44ptまで広げ、設定を変えた後は次の起動から効く。
+- 何行も書ける入力欄（メモ、理由、誓いの言葉）はiOSの書体のままにする（`multilineInputText()`）。UIKitが描き、この書体の行間の値（文字1つ分）が足されて間延びするため。
 - 読めなかったときは、iOSの書体で表示する。
 - アイコンはSF Symbolsの線の形を使う。使う名前がiOS 16.2にあることを、テストで確かめる。
 

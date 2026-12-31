@@ -62,7 +62,7 @@ struct NativeTabContainer: UIViewControllerRepresentable {
     }
 
     private func root(_ tab: NativeTabContent) -> AnyView {
-        AnyView(tab.content.environment(\.locale, locale).environment(\.dynamicTypeSize, dynamicTypeSize)
+        AnyView(tab.content.appTextDefaults().environment(\.locale, locale).environment(\.dynamicTypeSize, dynamicTypeSize)
             .environment(\.colorScheme, colorScheme).tint(Color(uiColor: tint))
             .environment(\.scheduleReturnContext, ScheduleReturnContext(
                 renderedRevision: router.programmaticSelectionRevision,

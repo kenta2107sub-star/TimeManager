@@ -247,11 +247,15 @@ struct InkTabSwitcher<T: Hashable>: View {
 
 /// 下線のみのテキストフィールド（角丸カードのボーダーレス版）。日記に書き込む筆致をイメージする。
 struct InkUnderlineTextFieldStyle: TextFieldStyle {
+    /// 何行も書ける欄か
+    var isMultiline = false
+
     func _body(configuration: TextField<Self._Label>) -> some View {
         VStack(spacing: 4) {
-            configuration
-                .font(.appFont(.body, weight: .regular))
-                .foregroundStyle(Color.appInk)
+            Group {
+                if isMultiline { configuration.multilineInputText() } else { configuration.font(.appFont(.body, weight: .regular)) }
+            }
+            .foregroundStyle(Color.appInk)
             InkRule()
                 .stroke(Color.appOutline, style: StrokeStyle(lineWidth: 1, lineCap: .round))
                 .frame(height: 3)

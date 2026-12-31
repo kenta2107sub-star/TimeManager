@@ -95,7 +95,7 @@ struct FormErrorText: View {
 extension Section where Parent == Text, Content: View, Footer == EmptyView {
     /// 標準の見出しは灰色が薄く、明るい表示で読みにくいので、補足の文字の色で書く
     init(titled title: String, @ViewBuilder content: () -> Content) {
-        self.init(content: content, header: { Text(title).foregroundColor(Color.appInkMuted) })
+        self.init(content: content, header: { Text(title).font(.appFont(.footnote, weight: .regular)).foregroundColor(Color.appInkMuted) })
     }
 }
 

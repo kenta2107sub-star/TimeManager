@@ -16,7 +16,7 @@ struct AppLockAccessNotice: View {
         let log = service.revocationLog
         if log.isRevoked {
             VStack(alignment: .leading, spacing: 8) {
-                Text("アプリロックが外れています").font(.appFont(.headline, weight: .bold)).foregroundStyle(Color.appDuskText)
+                Text("アプリ休みが止まっています").font(.appFont(.headline, weight: .bold)).foregroundStyle(Color.appDuskText)
                 Text("スクリーンタイムの許可がオフです。戻すまで、すべてのロックが効きません。開いた画面で、スクリーンタイムの項目をオンにしてください。")
                     .font(.appFont(.footnote, weight: .regular)).foregroundStyle(Color.appInk)
                 Button("許可を戻す") {

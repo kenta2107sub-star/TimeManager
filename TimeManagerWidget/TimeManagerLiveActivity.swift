@@ -45,13 +45,14 @@ struct TimeManagerLiveActivity: Widget {
                             DynamicIslandRecordSection(attributes: context.attributes, state: context.state)
                         }
                     }
+                    .appTextDefaults()
                 }
             } compactLeading: {
                 liveActivityRing(state: context.state)
                     .frame(width: 20, height: 20)
             } compactTrailing: {
                 Text(timerInterval: context.state.countdownRange, countsDown: true)
-                    .monospacedDigit()
+                    .font(.appFont(fixed: 15, weight: .semibold).monospacedDigit())
             } minimal: {
                 liveActivityRing(state: context.state)
                     .frame(width: 20, height: 20)
@@ -149,6 +150,7 @@ private struct LockScreenView: View {
         }
         .padding()
         .background(Color.appPaper)
+        .appTextDefaults()
     }
 
     /// 計測中は、アプリのパネルと同じく「あと何分か」を主役にする（2026-12-30に本人が選択）。
@@ -159,17 +161,17 @@ private struct LockScreenView: View {
         case .notStarted:
             HStack(spacing: 4) {
                 Text("あと")
-                    .font(.system(size: 17, weight: .bold, design: .default))
+                    .font(.appFont(fixed: 17, weight: .bold))
                     .foregroundStyle(Color.appInkMuted)
                 Text(timerInterval: state.countdownRange, countsDown: true)
-                    .font(.system(size: 17, weight: .bold, design: .default).monospacedDigit())
+                    .font(.appFont(fixed: 17, weight: .bold).monospacedDigit())
                     .foregroundStyle(Color.appInk)
             }
         case .inProgress:
             HStack(alignment: .firstTextBaseline, spacing: 6) {
                 Text("あと").font(.appFont(.subheadline, weight: .regular)).foregroundStyle(Color.appInkMuted)
                 Text(timerInterval: state.countdownRange, countsDown: true)
-                    .font(.system(size: 34, weight: .bold, design: .default).monospacedDigit())
+                    .font(.appFont(fixed: 34, weight: .bold).monospacedDigit())
                     .foregroundStyle(Color.appInk)
                     .lineLimit(1).minimumScaleFactor(0.6)
             }
@@ -188,13 +190,13 @@ private struct LockScreenView: View {
                         .font(.appFont(.caption, weight: .bold))
                         .foregroundStyle(Color.appInkMuted)
                     Text(start.formatted(.dateTime.hour().minute()))
-                        .font(.system(size: 22, weight: .bold, design: .default).monospacedDigit())
+                        .font(.appFont(fixed: 22, weight: .bold).monospacedDigit())
                         .foregroundStyle(Color.appInk)
                     Image(systemName: "arrow.right")
                         .font(.system(size: 13, weight: .semibold))
                         .foregroundStyle(Color.appInkMuted)
                     Text(end.formatted(.dateTime.hour().minute()))
-                        .font(.system(size: 22, weight: .bold, design: .default).monospacedDigit())
+                        .font(.appFont(fixed: 22, weight: .bold).monospacedDigit())
                         .foregroundStyle(Color.appInk)
                 }
             }

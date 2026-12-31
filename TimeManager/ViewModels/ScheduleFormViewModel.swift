@@ -298,7 +298,7 @@ final class ScheduleFormViewModel: ObservableObject {
         func names(_ days: [Weekday]) -> String { days.map(\.shortLabel).joined(separator: "・") + "曜" }
         if !stillExcludedWeekdays.isEmpty {
             let guide = repeatType == .weekly ? "選ぶと、保存した日から戻ります。" : ""
-            return "\(names(stillExcludedWeekdays))は、保存スケジュールの上書きで外れています。\(guide)"
+            return "\(names(stillExcludedWeekdays))は、いつもの日の上書きで外れています。\(guide)"
         }
         let restored = Weekday.allCases.filter(restoredWeekdays.contains)
         return restored.isEmpty ? nil : "\(names(restored))は、保存した日から戻ります。"

@@ -188,7 +188,7 @@ enum StartScanPresenter {
             // 閉じ終わってから記録する。先に記録すると、下の一覧が一緒に閉じようとして動きが重なる
             close(opened) { if let result { request.onStart(result.method, result.time) } }
         }
-        let host = Host(rootView: AnyView(view.environment(\.locale, Locale(identifier: "ja_JP"))))
+        let host = Host(rootView: AnyView(view.appTextDefaults().environment(\.locale, Locale(identifier: "ja_JP"))))
         host.occurrenceID = request.occurrence.id
         host.onDisappear = { [weak host] in
             if shown === host { shown = nil }

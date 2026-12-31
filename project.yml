@@ -75,6 +75,9 @@ targets:
           - PrivateEventRecurrence.swift
       - path: TimeManager/Resources/MockData.swift
       - path: TimeManager/Resources/DesignTokens.swift
+      # 書体。Info.plistのUIAppFontsにも同じ名前を書く（詳細設計15-7）
+      - path: TimeManager/Resources/Fonts/IBMPlexSansJP-Regular.otf
+      - path: TimeManager/Resources/Fonts/IBMPlexSansJP-SemiBold.otf
       - path: TimeManager/Views/Components/InkComponents.swift
       - path: TimeManager/Views/Components/JournalVisuals.swift
       - path: TimeManager/Extensions/Date+TimeManager.swift
@@ -129,6 +132,8 @@ targets:
       - path: TimeManager/Models/Weekday.swift
       # 2026-08-01：残り時間ゲージのデザイン刷新（円相`EnsoShape`の再利用）のため共有を追加
       - path: TimeManager/Resources/DesignTokens.swift
+      # 書体。Info.plistのUIAppFontsにも同じ名前を書く（詳細設計15-7）
+      - path: TimeManager/Resources/Fonts/IBMPlexSansJP-SemiBold.otf
       - path: TimeManager/Views/Components/InkComponents.swift
     settings:
       groups: [versioning, teamSigning]

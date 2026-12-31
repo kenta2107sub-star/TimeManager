@@ -22,7 +22,7 @@ struct PrivateEventFormSheet: View {
                 if viewModel.isWholeSeriesContext {
                     Section {
                         Text("シリーズ全体の共通設定を編集しています。")
-                            .font(.footnote)
+                            .font(.appFont(.footnote, weight: .regular))
                     }
                 }
                 Section(titled: "予定名") {
@@ -43,7 +43,7 @@ struct PrivateEventFormSheet: View {
                     ), displayedComponents: .date).accessibilityIdentifier("private-end-date")
                     fieldError("endDate")
                     if let original = viewModel.originalStartDate, viewModel.isSeries {
-                        Text("元の回：\(original)／実期間：\(viewModel.dateRangeText)").font(.footnote)
+                        Text("元の回：\(original)／実期間：\(viewModel.dateRangeText)").font(.appFont(.footnote, weight: .regular))
                     }
                 }
                 Section(titled: "繰り返し") {
@@ -61,10 +61,10 @@ struct PrivateEventFormSheet: View {
                         .pickerStyle(.segmented)
                         .accessibilityIdentifier("private-weekday-condition")
                         if viewModel.weekdayCondition == .businessDaysOnly {
-                            Text(WeeklyDayCondition.businessDaysDescription).font(.footnote).foregroundStyle(Color.appInkMuted)
+                            Text(WeeklyDayCondition.businessDaysDescription).font(.appFont(.footnote, weight: .regular)).foregroundStyle(Color.appInkMuted)
                         }
                         if let notice = viewModel.weekdayConditionNotice {
-                            Text(notice).font(.footnote).foregroundStyle(Color.appInkMuted)
+                            Text(notice).font(.appFont(.footnote, weight: .regular)).foregroundStyle(Color.appInkMuted)
                         }
                         if let error = viewModel.businessDaysError {
                             FormErrorText(message: error)
@@ -82,10 +82,10 @@ struct PrivateEventFormSheet: View {
                             ), displayedComponents: .date)
                         }
                         Text("指定日までの場合、自動生成する回の開始日がこの日まで。最終回の期間末尾や個別に編集した回は上限を越えて保持されます。")
-                            .font(.footnote).foregroundStyle(Color.appInkMuted)
+                            .font(.appFont(.footnote, weight: .regular)).foregroundStyle(Color.appInkMuted)
                         if viewModel.frequency == .monthly || viewModel.frequency == .yearly {
                             Text("31日や2月29日がない月・年には、その回を作りません。")
-                                .font(.footnote).foregroundStyle(Color.appInkMuted)
+                                .font(.appFont(.footnote, weight: .regular)).foregroundStyle(Color.appInkMuted)
                         }
                         fieldError("repeatUntil")
                     }
@@ -97,6 +97,7 @@ struct PrivateEventFormSheet: View {
                 Section(titled: "メモ（任意）") {
                     TextField("メモ", text: $viewModel.memo, axis: .vertical)
                         .lineLimit(3...6)
+                        .multilineInputText()
                         .accessibilityIdentifier("private-memo")
                     fieldError("memo")
                 }

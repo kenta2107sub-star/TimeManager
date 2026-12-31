@@ -159,6 +159,7 @@ struct RemainingGaugeListView: View {
         }
         .padding(.leading, 16)
         .frame(maxWidth: .infinity, alignment: .leading)
+        .appTextDefaults()
     }
 }
 
@@ -225,7 +226,7 @@ private struct GaugeContent: View {
                         .foregroundStyle(Color.appInkMuted)
                     HStack(alignment: .firstTextBaseline, spacing: 2) {
                         Text("\(remainingMinutes)")
-                            .font(.system(size: 42, weight: .bold, design: .serif))
+                            .font(.appFont(fixed: 42, weight: .bold))
                         Text("分")
                             .font(.appFont(.footnote, weight: .semibold))
                     }

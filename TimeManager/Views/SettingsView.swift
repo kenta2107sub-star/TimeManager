@@ -30,7 +30,7 @@ struct SettingsView: View {
                     guard let ownerID = service.privateEventOwnerID else { return }
                     savedScheduleApply = SavedScheduleApplyViewModel(service: service, ownerID: ownerID)
                 } label: {
-                    Label("保存スケジュールを適用", systemImage: "bookmark")
+                    Label("いつもの日を適用", systemImage: "bookmark")
                         .foregroundStyle(Color.appInk)
                 }
                 .disabled(service.privateEventOwnerID == nil)
@@ -91,7 +91,7 @@ struct SettingsView: View {
                     CategoryManagementView()
                 } label: {
                     Label {
-                        Text("カテゴリ管理")
+                        Text("絵と色")
                             .font(.appFont(.body, weight: .regular))
                             .foregroundStyle(Color.appInk)
                     } icon: {
@@ -114,7 +114,7 @@ struct SettingsView: View {
                     pendingMode = newValue
                 }
             } header: {
-                Text("実施記録").foregroundStyle(Color.appInkMuted)
+                Text("実施記録").font(.appFont(.footnote, weight: .regular)).foregroundStyle(Color.appInkMuted)
             } footer: {
                 Text(delayModeFooterText)
                     .font(.appFont(.footnote, weight: .regular))

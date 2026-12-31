@@ -42,7 +42,7 @@ struct AppLockView: View {
     var body: some View {
         content
             .background(Color.appPaper.ignoresSafeArea())
-            .navigationTitle("アプリロック")
+            .navigationTitle("アプリ休み")
             .sheet(isPresented: isPresentingFrameEditSheet) {
                 AppLockFrameEditSheet(viewModel: viewModel)
             }
@@ -252,7 +252,7 @@ struct AppLockView: View {
                 }
             } header: {
                 HStack {
-                    Text(isDated ? "予約済み" : "時間帯ロック").foregroundStyle(Color.appInkMuted)
+                    Text(isDated ? "予約済み" : "時間帯ロック").font(.appFont(.footnote, weight: .regular)).foregroundStyle(Color.appInkMuted)
                     if isDated, viewModel.canAddScheduledLockFrame {
                         Spacer()
                         Button(action: beginAddingScheduledLockFrame) {

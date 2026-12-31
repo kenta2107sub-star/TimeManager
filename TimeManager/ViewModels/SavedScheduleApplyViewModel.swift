@@ -375,6 +375,6 @@ final class SavedScheduleApplyViewModel: ObservableObject, Identifiable {
         retryStep = step
         errorMessage = error as? SavedScheduleError == .promiseToday
             ? "今日の約束は外せません。明日からの日を選んでください"
-            : "保存スケジュールを適用できませんでした。もう一度お試しください"
+            : "いつもの日を適用できませんでした。もう一度お試しください"
     }
 }

@@ -194,7 +194,8 @@ private final class EventColorPopupViewController: UIViewController, UIColorPick
         panel.addSubview(stack)
         let title = UILabel()
         title.text = "自由に色を選ぶ"
-        title.font = .preferredFont(forTextStyle: .headline)
+        title.font = AppTypeface.name(for: .semibold).flatMap { UIFont(name: $0, size: 17) }
+            .map { UIFontMetrics(forTextStyle: .headline).scaledFont(for: $0) } ?? .preferredFont(forTextStyle: .headline)
         title.adjustsFontForContentSizeCategory = true
         title.textColor = UIColor(Color.appInk)
         title.numberOfLines = 0

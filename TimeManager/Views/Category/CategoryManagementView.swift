@@ -52,7 +52,7 @@ struct CategoryManagementView: View {
         }
         .scrollContentBackground(.hidden)
         .background(Color.appPaper.ignoresSafeArea())
-        .navigationTitle("カテゴリ管理")
+        .navigationTitle("絵と色")
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
                 Button {

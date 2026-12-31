@@ -227,7 +227,7 @@ final class SavedScheduleOccurrenceTests: XCTestCase {
         model.finishRowEdit()
         let draft = model.rows
         await model.submit()
-        XCTAssertEqual(model.errorMessage, "保存スケジュールを適用できませんでした。もう一度お試しください")
+        XCTAssertEqual(model.errorMessage, "いつもの日を適用できませんでした。もう一度お試しください")
         XCTAssertNil(model.confirmation)
         XCTAssertEqual(model.source, source)
         XCTAssertEqual(model.rows, draft)

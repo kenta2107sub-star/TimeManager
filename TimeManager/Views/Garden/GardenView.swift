@@ -375,7 +375,7 @@ struct GardenView: View {
         Section {
             aiCommentSection
         } header: {
-            Text("AIコメント")
+            Text("AIコメント").font(.appFont(.footnote, weight: .regular))
         }
         .listRowBackground(Color.appCard)
     }
@@ -392,7 +392,6 @@ struct GardenView: View {
             Text(comment)
                 .font(.appFont(.subheadline, weight: .regular))
                 .foregroundStyle(Color.appLeafText)
-                .lineSpacing(5)
                 .padding(.leading, 10)
                 .overlay(alignment: .leading) {
                     Rectangle()
@@ -408,7 +407,7 @@ struct GardenView: View {
         Section {
             weeklyReportSection
         } header: {
-            Text("週次レポート")
+            Text("週次レポート").font(.appFont(.footnote, weight: .regular))
         }
         .listRowBackground(Color.appCard)
     }
@@ -452,11 +451,9 @@ struct GardenView: View {
                     Text(report.summary)
                         .font(.appFont(.subheadline, weight: .regular))
                         .foregroundStyle(Color.appInkMuted)
-                        .lineSpacing(4)
                     Text(report.suggestion)
                         .font(.appFont(.subheadline, weight: .regular))
                         .foregroundStyle(Color.appInkMuted)
-                        .lineSpacing(4)
                 }
             }
         }

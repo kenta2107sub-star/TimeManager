@@ -399,7 +399,7 @@ struct TapedPicture<Content: View>: View {
 struct OathMark: View {
     var body: some View {
         Text("誓")
-            .font(.system(.caption2, design: .serif).weight(.bold))
+            .font(.appFont(.caption2, weight: .bold))
             .foregroundStyle(Color.appLeafText)
             .padding(.horizontal, 3)
             .padding(.vertical, 2)

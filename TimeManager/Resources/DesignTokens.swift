@@ -1,3 +1,4 @@
+import CoreText
 import SwiftUI
 import UIKit
 
@@ -127,12 +128,79 @@ extension DesignTokens {
     static let playfulPalette: [Color] = [.appDay, .appTeal, .appMustard, .appDusk, .appNight, .appDawn]
 }
 
-extension Font {
-    /// アプリ全体の標準書体（San Francisco・サンセリフ）。数字・見出し・本文で使用する。
-    /// 2026-07-22：明朝体（New York）が「しっくりこない」というユーザー指摘により変更した。
-    static func appFont(_ style: Font.TextStyle, weight: Font.Weight = .semibold) -> Font {
-        .system(style, design: .default).weight(weight)
+/// アプリの書体 IBM Plex Sans JP（詳細設計15-7）。本体は最初に使うときに登録し、拡張は`Info.plist`の`UIAppFonts`でも登録する。
+/// 書体の名前はファイル名と違う（`Medium`は`Medm`、`SemiBold`は`SmBld`）
+enum AppTypeface {
+    static let regular = "IBMPlexSansJP", medium = "IBMPlexSansJP-Medm", semiBold = "IBMPlexSansJP-SmBld"
+    static let files = [regular: "IBMPlexSansJP-Regular", medium: "IBMPlexSansJP-Medium", semiBold: "IBMPlexSansJP-SemiBold"]
+
+    /// 使える書体。拡張には、使う太さだけを入れている
+    static let available: Set<String> = {
+        for (name, file) in files where UIFont(name: name, size: 12) == nil {
+            guard let url = Bundle.main.url(forResource: file, withExtension: "otf") else { continue }
+            CTFontManagerRegisterFontsForURL(url as CFURL, .process, nil)
+        }
+        return Set(files.keys.filter { UIFont(name: $0, size: 12) != nil })
+    }()
+
+    /// 太さに合う書体。その太さがなければ近いもの、1つも読めなければ`nil`（iOSの書体を使う）
+    static func name(for weight: Font.Weight, in available: Set<String> = available) -> String? {
+        let candidates: [String]
+        switch weight {
+        case .ultraLight, .thin, .light, .regular: candidates = [regular, semiBold]
+        case .medium: candidates = [medium, semiBold, regular]
+        default: candidates = [semiBold, medium, regular]
+        }
+        return candidates.first(where: available.contains)
     }
+
+    /// 文字の大きさの設定が標準のときの大きさ。iOSの書体と同じにする
+    static func size(of style: Font.TextStyle) -> CGFloat {
+        switch style {
+        case .largeTitle: return 34
+        case .title: return 28
+        case .title2: return 22
+        case .title3: return 20
+        case .headline, .body: return 17
+        case .callout: return 16
+        case .subheadline: return 15
+        case .footnote: return 13
+        case .caption: return 12
+        case .caption2: return 11
+        default: return 17
+        }
+    }
+}
+
+extension Font {
+    /// アプリ全体の書体。文字を大きくする設定に従う
+    static func appFont(_ style: Font.TextStyle, weight: Font.Weight = .semibold) -> Font {
+        guard let name = AppTypeface.name(for: weight) else { return .system(style, design: .default).weight(weight) }
+        return .custom(name, size: AppTypeface.size(of: style), relativeTo: style)
+    }
+
+    /// 枠の大きさが決まっている所（月の表示のマス、円グラフの中）の文字。文字を大きくする設定では変わらない
+    static func appFont(fixed size: CGFloat, weight: Font.Weight = .regular) -> Font {
+        guard let name = AppTypeface.name(for: weight) else { return .system(size: size, weight: weight) }
+        return .custom(name, fixedSize: size)
+    }
+}
+
+/// 文字の指定がない所にも、アプリの書体を使う。この書体は行の高さが文字と同じで詰まるため、行間も足す
+private struct AppTextDefaults: ViewModifier {
+    @ScaledMetric(relativeTo: .body) private var lineSpacing: CGFloat = 4
+
+    func body(content: Content) -> some View {
+        content.font(.appFont(.body, weight: .regular)).lineSpacing(lineSpacing)
+    }
+}
+
+extension View {
+    /// 画面の一番外側に付ける。UIKitから出す画面とタブの中には伝わらないので、それぞれに付ける
+    func appTextDefaults() -> some View { modifier(AppTextDefaults()) }
+
+    /// 何行も書ける入力欄に付ける。UIKitが描き、アプリの書体だと行の間が文字1つ分空くため、iOSの書体を使う
+    func multilineInputText() -> some View { font(.body).lineSpacing(0) }
 }
 
 extension Color {
