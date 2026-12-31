@@ -207,32 +207,20 @@ struct OptionHeading: View {
     }
 }
 
-extension Category {
-    /// カテゴリの絵。自分で作ったカテゴリは、絵を選ぶまで頭文字を出す
-    var symbolName: String? {
-        switch id {
-        case "cat_reading": return "book"
-        case "cat_exercise": return "figure.run"
-        case "cat_work": return "briefcase"
-        case "cat_sleep": return "moon"
-        case "cat_other": return "ellipsis"
-        default: return nil
-        }
-    }
-}
-
 /// カテゴリの絵か頭文字。選んだものは色で塗る
 struct CategoryFace: View {
     let category: Category
     var isSelected = false
+    /// 選ぶ欄ではない所で、色をそのまま見せる
+    var isFilled = false
     var size: CGFloat = 46
 
     var body: some View {
         let color = Color(hex: category.colorHex), shape = RoundedRectangle(cornerRadius: size * 0.26, style: .continuous)
         mark
-            .foregroundStyle(isSelected ? Color.readableTextColor(onHex: category.colorHex) : Color.appInk)
+            .foregroundStyle(isSelected || isFilled ? Color.readableTextColor(onHex: category.colorHex) : Color.appInk)
             .frame(width: size, height: size)
-            .background(color.opacity(isSelected ? 1 : 0.28), in: shape)
+            .background(color.opacity(isSelected || isFilled ? 1 : 0.28), in: shape)
             // 薄い色のカテゴリでは、塗りの濃さだけだと選んだことが分かりにくい
             .overlay { if isSelected { shape.inset(by: -4).strokeBorder(Color.appLeafText, lineWidth: 2) } }
             .padding(4)
@@ -241,8 +229,8 @@ struct CategoryFace: View {
 
     @ViewBuilder
     private var mark: some View {
-        if let symbol = category.symbolName {
-            Image(systemName: symbol).font(.system(size: size * 0.46))
+        if let icon = category.shownIcon {
+            Image(systemName: icon.symbolName).font(.system(size: size * 0.46))
         } else {
             Text(String(category.name.first ?? "？")).font(.appFont(fixed: size * 0.44, weight: .semibold))
         }

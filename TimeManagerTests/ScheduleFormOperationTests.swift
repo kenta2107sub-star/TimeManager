@@ -574,6 +574,97 @@ final class ScheduleFormOperationTests: XCTestCase {
         XCTAssertTrue(messages.isEmpty)
     }
 
+    // MARK: - 絵と色・プライベート（詳細設計15-7-3）
+
+    /// 実際に保存される最初のカテゴリは、見本データとIDが違う。どちらでも絵が出ることを確かめる
+    func testDefaultCategoriesHaveIconsWithTheirRealIDs() throws {
+        func category(_ id: String, _ name: String, isDefault: Bool = true, icon: String? = nil) -> TimeManager.Category {
+            TimeManager.Category(id: id, name: name, colorHex: "#FF6B6B", isDefault: isDefault, icon: icon)
+        }
+        XCTAssertEqual((1...5).map { category("default_\($0)", "x").shownIcon }, [.book, .run, .work, .moon, .dots], "名前を変えても絵は残る")
+        XCTAssertEqual(category("ランダムなID", "睡眠").shownIcon, .moon, "IDを固定する前に作られたカテゴリ")
+        XCTAssertEqual(MockData.categories.filter(\.isDefault).map(\.shownIcon), [.book, .run, .work, .moon, .dots])
+        XCTAssertNil(category("cat_1", "読書", isDefault: false).shownIcon, "自分で作ったものは、選ぶまで頭文字")
+        XCTAssertEqual(category("cat_1", "英語", isDefault: false, icon: "music").shownIcon, .music)
+        XCTAssertEqual(category("default_1", "読書", icon: "heart").shownIcon, .heart)
+        XCTAssertEqual(category("default_1", "読書", icon: "これから足す絵").shownIcon, .book)
+
+        let old = try JSONDecoder().decode(TimeManager.Category.self, from: Data(##"{"id":"a","name":"b","colorHex":"#FF6B6B","isDefault":false}"##.utf8))
+        XCTAssertNil(old.icon, "絵の項目がない古い文書も読める")
+    }
+
+    func testSameCategoryNameIsRefusedOnlyWhenItChanges() {
+        let first = TimeManager.Category(id: "a", name: "英語", colorHex: "#FF6B6B", isDefault: false)
+        let second = TimeManager.Category(id: "b", name: "英語", colorHex: "#FF6B6B", isDefault: false)
+        let form = CategoryViewModel(firestoreService: FirestoreService(schedules: [], categories: [first, second], records: []))
+        XCTAssertNotNil(form.validateName("英語"))
+        XCTAssertNotNil(form.validateName(" 英語 "))
+        XCTAssertNil(form.validateName("英語", editing: second), "前から重なっている名前は、色だけ変えて保存できる")
+        XCTAssertNil(form.validateName("数学", editing: second))
+        XCTAssertNotNil(form.validateName("  "))
+    }
+
+    func testTappingDaysAndWeekdaysOfAPrivateEvent() throws {
+        let event = PrivateEvent(id: "trip", title: "旅行", date: "2026-12-29")
+        let store = FirestoreService(schedules: [], categories: [], records: [], privateEvents: [event], savedScheduleUserID: "u")
+        let form = PrivateEventFormViewModel(event: event, service: store)
+        form.pick(try PrivateEventDay("2026-12-31"))
+        XCTAssertEqual([form.date, form.endDate], ["2026-12-31", "2026-12-31"], "開いたときの日からの期間にしない")
+        form.pick(try PrivateEventDay("2027-01-02"))
+        XCTAssertEqual([form.date, form.endDate], ["2026-12-31", "2027-01-02"])
+        form.pick(try PrivateEventDay("2026-12-30"))
+        XCTAssertEqual([form.date, form.endDate], ["2026-12-30", "2026-12-30"])
+        XCTAssertEqual(form.selectedWeekdays, [.wed], "曜日を触るまでは、開始日の曜日に合わせる")
+
+        form.frequency = .weekly
+        XCTAssertTrue(form.canRestOnHolidays)
+        form.setWeekdayCondition(.businessDaysOnly)
+        let before = form.input
+        form.tapWeekday(.sat)
+        XCTAssertEqual(form.selectedWeekdays, [.wed, .sat])
+        XCTAssertEqual(form.weekdayCondition, .includeHolidays)
+        XCTAssertFalse(form.canRestOnHolidays)
+        form.tapWeekday(.sat)
+        XCTAssertEqual(form.input, before, "押して戻したら「祝日は休み」も戻る")
+        form.tapWeekday(.mon)
+        form.tapWeekday(.wed)
+        form.tapWeekday(.wed)
+        form.tapWeekday(.mon)
+        XCTAssertEqual(form.input, before)
+
+        form.turnOnRepeatLimit()
+        XCTAssertEqual(form.repeatUntil, "2027-01-29")
+        form.repeatUntil = "2027-03-01"
+        form.endsOnDate = false
+        form.turnOnRepeatLimit()
+        XCTAssertEqual(form.repeatUntil, "2027-03-01", "選んだ期限は残す")
+    }
+
+    /// 期限の日に始まる回を開いて期限のボタンを押しても、期限を勝手に延ばさない
+    func testOpeningTheRepeatLimitDoesNotMoveIt() throws {
+        var event = PrivateEvent(id: "class", title: "教室", date: "2026-12-31")
+        event.privateRecurrence = PrivateEventRecurrence(
+            rule: .init(frequency: .daily, until: try PrivateEventDay("2026-12-31")), originAnchor: try PrivateEventDay("2026-12-31"))
+        let form = PrivateEventFormViewModel(event: event, service: FirestoreService(schedules: [], categories: [], records: [], privateEvents: [event]))
+        let opened = form.input
+        form.turnOnRepeatLimit()
+        XCTAssertEqual(form.repeatUntil, "2026-12-31")
+        XCTAssertEqual(form.input, opened)
+    }
+
+    func testCategoryIconIsSavedAndReadBack() async throws {
+        let store = FirestoreService(schedules: [], categories: [], records: [], savedScheduleUserID: "u")
+        let form = CategoryViewModel(firestoreService: store)
+        var category = TimeManager.Category(id: "eng", name: "英語", colorHex: "#D6336C", isDefault: false, icon: "music")
+        let added = await form.save(category, isNew: true)
+        XCTAssertTrue(added)
+        category.icon = "book"
+        let updated = await form.save(category, isNew: false)
+        XCTAssertTrue(updated)
+        XCTAssertEqual(store.categories, [category])
+        XCTAssertEqual(try JSONDecoder().decode(TimeManager.Category.self, from: JSONEncoder().encode(category)), category)
+    }
+
     /// 計測は、止めた結果だけを知らせる（詳細設計16-4）
     func testOnlyStoppingARecordHasAResultMessage() throws {
         let occurrence = try XCTUnwrap(ScheduleOccurrence(schedule: dailySchedule(), startDate: day(0)))

@@ -215,6 +215,131 @@ final class SavedScheduleOccurrenceTests: XCTestCase {
         XCTAssertEqual(Set(store.schedules(on: date(target)).map(\.title)), ["経過", "同じ分"])
     }
 
+    /// 2本の帯の「入れた後」が、実際に入れた結果と同じになる（詳細設計15-7-3）
+    func testComparisonMatchesWhatIsApplied() async throws {
+        func titles(_ schedules: [Schedule]) -> [String] { schedules.map(\.title).sorted() }
+        for mode in [SavedScheduleApplyMode.keep, .overlap, .all] {
+            let store = FirestoreService(schedules: [schedule("a", "通院", "09:00", "09:30", .once, day: target),
+                                                     schedule("b", "散歩", "18:00", "18:30", .once, day: target)],
+                                         categories: [], records: [], savedScheduleUserID: owner)
+            let source = SavedSchedule(id: UUID().uuidString, name: "午前", rows: [row("勉強", "09:00", "10:00")])
+            try await store.saveSavedSchedule(source, ownerID: owner)
+            let model = SavedScheduleApplyViewModel(service: store, ownerID: owner, now: { self.date("2026-12-09") })
+            model.choose(source)
+            model.selectedDate = date(target)
+            model.mode = mode
+            XCTAssertNil(model.schedulesAfter, "計算できるまでは、結果のように見せない")
+            await model.loadPreview()
+            XCTAssertEqual(titles(model.schedulesBefore), ["散歩", "通院"])
+            let expected = titles(try XCTUnwrap(model.schedulesAfter))
+            XCTAssertEqual(expected, mode == .keep ? ["勉強", "散歩", "通院"] : mode == .overlap ? ["勉強", "散歩"] : ["勉強"])
+            XCTAssertEqual(titles(store.schedules(on: date(target))), ["散歩", "通院"], "見せるだけでは書き込まない")
+            await model.submit()
+            await model.confirm(try XCTUnwrap(model.confirmation))
+            XCTAssertNotNil(model.result)
+            XCTAssertEqual(store.schedules(on: date(target)).map(\.title).sorted(), expected, "\(mode)")
+        }
+    }
+
+    /// 前に毎週入れた「いつもの日」を、1行だけ直して入れ直す。どの入れ方でも、帯と結果が同じになる
+    func testWeeklyComparisonMatchesWhatIsAppliedAgain() async throws {
+        for (mode, expected) in [(SavedScheduleApplyMode.keep, ["06:45", "07:00", "20:00"]), (.overlap, ["06:45", "20:00"]), (.all, ["06:45", "20:00"])] {
+            let store = FirestoreService(schedules: [], categories: [], records: [], savedScheduleUserID: owner)
+            let source = SavedSchedule(id: UUID().uuidString, name: "朝晩", rows: [row("読書", "07:00", "07:30"), row("日記", "20:00", "20:30")])
+            try await store.saveSavedSchedule(source, ownerID: owner)
+            func model() -> SavedScheduleApplyViewModel {
+                let model = SavedScheduleApplyViewModel(service: store, ownerID: owner, now: { self.date("2026-12-09", hour: 12) })
+                model.choose(source)
+                model.selectDays([.wed])
+                return model
+            }
+            let first = model()
+            XCTAssertTrue(first.isWeekly)
+            XCTAssertEqual(ScheduleTiming.dateKey(first.sampleDate), target, "今日が水曜でも、次の水曜で比べる")
+            await first.submit()
+            await first.confirm(try XCTUnwrap(first.confirmation))
+
+            let second = model()
+            second.mode = mode
+            second.beginRowEdit(second.rows[0])
+            second.edit(startTime: "06:45", endTime: "07:15")
+            second.finishRowEdit()
+            XCTAssertTrue(second.hasEditedRows)
+            await second.loadPreview()
+            XCTAssertEqual(second.schedulesBefore.map(\.startTime).sorted(), ["07:00", "20:00"])
+            XCTAssertEqual(second.schedulesAfter?.map(\.startTime).sorted(), expected, "同じ内容の予定は二重に出さない。\(mode)")
+            await second.submit()
+            await second.confirm(try XCTUnwrap(second.confirmation))
+            XCTAssertEqual(store.schedules(on: date(target)).map(\.startTime).sorted(), expected, "\(mode)")
+        }
+    }
+
+    /// 例の日だけ動かした回と、約束だけが違う同じ名前の予定。IDや名前だけで比べると、結果とずれる
+    func testComparisonHandlesMovedOccurrencesAndDifferentPromises() async throws {
+        let moved = ScheduleException(originalScheduleId: "gym", date: target, overrideFields: ["startTime": "15:00", "endTime": "15:30"])
+        var study = schedule("study", "勉強", "09:00", "10:00", .weekly)
+        study.isProtectedTime = true
+        let store = FirestoreService(schedules: [schedule("gym", "運動", "09:10", "09:40", .weekly), study], categories: [], records: [],
+                                     savedScheduleUserID: owner, scheduleExceptions: [moved])
+        for mode in [SavedScheduleApplyMode.keep, .overlap] {
+            let source = SavedSchedule(id: UUID().uuidString, name: "\(mode)", rows: [row("勉強", "09:00", "10:00")])
+            try await store.saveSavedSchedule(source, ownerID: owner)
+            let model = SavedScheduleApplyViewModel(service: store, ownerID: owner, now: { self.date("2026-12-09", hour: 12) })
+            model.choose(source)
+            model.selectDays([.wed])
+            model.mode = mode
+            await model.loadPreview()
+            let shown = try XCTUnwrap(model.schedulesAfter).map { "\($0.startTime) \($0.title) \($0.isProtectedTime)" }.sorted()
+            XCTAssertTrue(shown.contains("15:00 運動 false"), "動かした回は重ならないので残る")
+            XCTAssertTrue(shown.contains("09:00 勉強 false"), "約束だけが違う行は足される")
+            await model.submit()
+            await model.confirm(try XCTUnwrap(model.confirmation))
+            XCTAssertEqual(store.schedules(on: date(target)).map { "\($0.startTime) \($0.title) \($0.isProtectedTime)" }.sorted(), shown, "\(mode)")
+        }
+    }
+
+    /// 「祝日は休み」では、予定が入らない祝日を例に使わない。2027-01-01は金曜の祝日
+    func testComparisonDaySkipsHolidaysWhenTheyAreOff() {
+        let store = fixture().service
+        let model = SavedScheduleApplyViewModel(service: store, ownerID: owner, now: { self.date("2026-12-31") })
+        model.choose(SavedSchedule(id: UUID().uuidString, name: "午前", rows: [row("勉強", "09:00", "10:00")]))
+        model.selectDays([.fri])
+        XCTAssertEqual(ScheduleTiming.dateKey(model.sampleDate), "2027-01-01")
+        model.setCondition(.businessDaysOnly)
+        XCTAssertEqual(ScheduleTiming.dateKey(model.sampleDate), "2027-01-08")
+    }
+
+    func testChoosingWeekdaysSwitchesBetweenWeeklyAndOneDay() {
+        let store = fixture().service
+        let model = SavedScheduleApplyViewModel(service: store, ownerID: owner, now: { self.date("2026-12-09") })
+        let source = SavedSchedule(id: UUID().uuidString, name: "午前", rows: [row("勉強", "09:00", "10:00")])
+        model.choose(source)
+        model.mode = .all
+        model.selectDays([.mon])
+        model.setCondition(.businessDaysOnly)
+        model.selectDays([.mon, .sat])
+        XCTAssertEqual(model.weekdays, [.mon, .sat])
+        XCTAssertEqual(model.condition, .includeHolidays)
+        XCTAssertFalse(model.canRestOnHolidays)
+        model.selectDays([.mon])
+        XCTAssertEqual(model.condition, .businessDaysOnly)
+
+        let other = SavedSchedule(id: UUID().uuidString, name: "午後", rows: [row("運動", "15:00", "16:00")])
+        model.replaceSource(other)
+        XCTAssertEqual(model.rows, other.rows)
+        XCTAssertEqual(model.weekdays, [.mon], "いつもの日を替えても、入れる日と入れ方は残る")
+        XCTAssertEqual(model.mode, .all)
+
+        model.selectDays([])
+        XCTAssertFalse(model.isWeekly)
+        XCTAssertEqual(model.condition, .includeHolidays)
+        XCTAssertNil(model.dateError)
+        model.selectDays([.tue])
+        XCTAssertEqual(model.condition, .businessDaysOnly, "曜日を1つずつ選び替えても「祝日は休み」を黙って外さない")
+        for days in [[.tue, .sun], [.sun], [], [.thu]] as [Set<Weekday>] { model.selectDays(days) }
+        XCTAssertEqual(model.condition, .businessDaysOnly)
+    }
+
     func testApplyFailureRetainsDraftAndRetriesAfterSourceBecomesAvailable() async throws {
         let store = fixture().service
         let model = SavedScheduleApplyViewModel(service: store, ownerID: owner, now: { self.date("2026-12-09") })

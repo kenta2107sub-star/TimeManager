@@ -1,5 +1,30 @@
 import SwiftUI
 
+/// 平日だけを選んでいるときに出す「祝日は休み」の入り切り
+struct HolidayRestButton: View {
+    let isOn: Bool
+    let action: () -> Void
+
+    var body: some View {
+        Button {
+            Haptics.impact(.light)
+            action()
+        } label: {
+            HStack(spacing: 8) {
+                Image(systemName: isOn ? "checkmark" : "calendar").font(.system(size: 17, weight: .medium)).accessibilityHidden(true)
+                Text("祝日は休み").font(.appFont(.subheadline))
+            }
+            .foregroundStyle(isOn ? Color.appLeafText : Color.appInkMuted)
+            .frame(maxWidth: .infinity, minHeight: 44)
+            .background(isOn ? Color.appLeafFaint : Color.appPaper, in: RoundedRectangle(cornerRadius: DesignTokens.cornerRadiusMedium, style: .continuous))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityValue(isOn ? "オン" : "オフ")
+        .accessibilityHint(WeeklyDayCondition.businessDaysDescription)
+    }
+}
+
 /// 7つの四角いボタンで曜日を複数選択するコンポーネント（2026-12-31に丸から変更。基本設計12-1）。もとはFR-03のスケジュール登録画面
 /// （`ScheduleFormView.swift`）専用の`private struct`だったが、FR-22（アプリロックの対象曜日設定）
 /// でも同じUIが必要になったため、`Views/Components/`へ共有コンポーネントとして切り出した

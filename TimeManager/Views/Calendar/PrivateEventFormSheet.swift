@@ -1,11 +1,18 @@
 import SwiftUI
 import UIKit
 
+/// プライベートの予定の追加・編集（FR-26。基本設計12-1「プライベート」）。
+/// カレンダーの日を1回押すと1日、続けて後の日を押すと、そこまでの何日間かになる
 struct PrivateEventFormSheet: View {
     @StateObject private var viewModel: PrivateEventFormViewModel
     @Environment(\.dismiss) private var dismiss
     @State private var confirmDelete = false
     @State private var confirmSave = false
+    @State private var isChoosingLimit = false
+    /// メモの欄を開いたか。書いてあるときは、いつも出す
+    @State private var isMemoOpen = false
+    @FocusState private var isMemoFocused: Bool
+    @ScaledMetric(relativeTo: .footnote) private var repeatWidth: CGFloat = 58
 
     init(event: PrivateEvent? = nil, occurrence: PrivateEventOccurrence? = nil, initialDate: Date = Date(), service: FirestoreService = .shared) {
         _viewModel = StateObject(wrappedValue: PrivateEventFormViewModel(event: event, occurrence: occurrence, initialDate: initialDate, service: service))
@@ -17,103 +24,18 @@ struct PrivateEventFormSheet: View {
 
     var body: some View {
         NavigationStack {
-            Form {
-                Group {
-                if viewModel.isWholeSeriesContext {
-                    Section {
-                        Text("シリーズ全体の共通設定を編集しています。")
-                            .font(.appFont(.footnote, weight: .regular))
-                    }
+            ScrollView {
+                VStack(spacing: 10) {
+                    if viewModel.isWholeSeriesContext { note("シリーズ全体の共通設定を編集しています。") }
+                    nameCard
+                    dateCard
+                    repeatCard
+                    memoCard
                 }
-                Section(titled: "予定名") {
-                    TextField("例：買い物", text: $viewModel.title)
-                        .accessibilityIdentifier("private-title")
-                    fieldError("title")
-                }
-                Section(titled: "期間") {
-                    DatePicker("開始日", selection: Binding(
-                        get: { (try? PrivateEventDay(viewModel.date).localDate) ?? Date() },
-                        set: { viewModel.date = (try? PrivateEventDay(localDate: $0).raw) ?? viewModel.date }
-                    ), displayedComponents: .date)
-                    .accessibilityIdentifier("private-date")
-                    fieldError("date")
-                    DatePicker("終了日", selection: Binding(
-                        get: { (try? PrivateEventDay(viewModel.endDate).localDate) ?? Date() },
-                        set: { if let day = try? PrivateEventDay(localDate: $0) { viewModel.setEndDate(day.raw) } }
-                    ), displayedComponents: .date).accessibilityIdentifier("private-end-date")
-                    fieldError("endDate")
-                    if let original = viewModel.originalStartDate, viewModel.isSeries {
-                        Text("元の回：\(original)／実期間：\(viewModel.dateRangeText)").font(.appFont(.footnote, weight: .regular))
-                    }
-                }
-                Section(titled: "繰り返し") {
-                    Picker("周期", selection: $viewModel.frequency) {
-                        ForEach(PrivateEventRule.Frequency.allCases, id: \.self) { Text($0.label).tag($0) }
-                    }
-                    if viewModel.frequency == .weekly {
-                        WeekdaySelector(selectedDays: weekdays, condition: viewModel.weekdayCondition)
-                            .buttonStyle(.borderless)
-                        Picker("曜日条件", selection: Binding(
-                            get: { viewModel.weekdayCondition }, set: { viewModel.setWeekdayCondition($0) }
-                        )) {
-                            ForEach(WeeklyDayCondition.allCases) { Text($0.label).tag($0) }
-                        }
-                        .pickerStyle(.segmented)
-                        .accessibilityIdentifier("private-weekday-condition")
-                        if viewModel.weekdayCondition == .businessDaysOnly {
-                            Text(WeeklyDayCondition.businessDaysDescription).font(.appFont(.footnote, weight: .regular)).foregroundStyle(Color.appInkMuted)
-                        }
-                        if let notice = viewModel.weekdayConditionNotice {
-                            Text(notice).font(.appFont(.footnote, weight: .regular)).foregroundStyle(Color.appInkMuted)
-                        }
-                        if let error = viewModel.businessDaysError {
-                            FormErrorText(message: error)
-                        }
-                    }
-                    if viewModel.businessDaysError == nil { fieldError("repeat") }
-                    if viewModel.frequency != .once {
-                        Picker("繰り返し終了", selection: $viewModel.endsOnDate) {
-                            Text("終了なし").tag(false); Text("指定日まで").tag(true)
-                        }
-                        if viewModel.endsOnDate {
-                            DatePicker("回の開始日がこの日まで", selection: Binding(
-                                get: { (try? PrivateEventDay(viewModel.repeatUntil).localDate) ?? Date() },
-                                set: { if let day = try? PrivateEventDay(localDate: $0) { viewModel.repeatUntil = day.raw } }
-                            ), displayedComponents: .date)
-                        }
-                        Text("指定日までの場合、自動生成する回の開始日がこの日まで。最終回の期間末尾や個別に編集した回は上限を越えて保持されます。")
-                            .font(.appFont(.footnote, weight: .regular)).foregroundStyle(Color.appInkMuted)
-                        if viewModel.frequency == .monthly || viewModel.frequency == .yearly {
-                            Text("31日や2月29日がない月・年には、その回を作りません。")
-                                .font(.appFont(.footnote, weight: .regular)).foregroundStyle(Color.appInkMuted)
-                        }
-                        fieldError("repeatUntil")
-                    }
-                }
-                Section(titled: "色") {
-                    EventColorPicker(colorHex: $viewModel.colorHex)
-                    fieldError("colorHex")
-                }
-                Section(titled: "メモ（任意）") {
-                    TextField("メモ", text: $viewModel.memo, axis: .vertical)
-                        .lineLimit(3...6)
-                        .multilineInputText()
-                        .accessibilityIdentifier("private-memo")
-                    fieldError("memo")
-                }
-                if viewModel.isEditing {
-                    Section {
-                        Button(viewModel.isWholeSeriesContext ? "シリーズ全体を削除" : "この予定を削除",
-                               role: .destructive) { confirmDelete = true }
-                            .buttonStyle(TextButtonStyle(color: .appDestructive, fillsWidth: true))
-                    }
-                }
-                }
-                .listRowBackground(Color.appCard)
+                .padding(.horizontal, 16).padding(.vertical, 10)
             }
-            .scrollContentBackground(.hidden)
-            .background(Color.appPaper.ignoresSafeArea())
             .disabled(viewModel.isSaving)
+            .background(Color.appPaper.ignoresSafeArea())
             .safeAreaInset(edge: .bottom) {
                 SaveBar(isBusy: viewModel.isSaving, isDisabled: viewModel.businessDaysError != nil, identifier: "private-save") {
                     if viewModel.isSeries && !viewModel.isWholeSeriesContext { confirmSave = true }
@@ -129,17 +51,27 @@ struct PrivateEventFormSheet: View {
                 }
             }
             .onChange(of: viewModel.errorMessage) { message in
-                if viewModel.canRetryOperation, let message {
-                    UIAccessibility.post(notification: .announcement, argument: message)
-                }
+                if viewModel.canRetryOperation, let message { announce(message) }
             }
-            .navigationTitle(viewModel.isEditing ? "プライベートの予定を編集" : "プライベートの予定を追加")
+            // 直す欄が画面の外にあっても、理由が分かるようにする
+            .onChange(of: viewModel.validationErrors) { errors in
+                if let first = ["title", "date", "endDate", "repeat", "repeatUntil", "colorHex", "memo"].lazy.compactMap({ errors[$0] }).first { announce(first) }
+            }
+            .navigationTitle(viewModel.isEditing ? "プライベートを編集" : "プライベート")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("キャンセル") { if hasChanges { isConfirmingDiscard = true } else { dismiss() } }
-                        .foregroundStyle(Color.appInkMuted)
+                    Button { if hasChanges { isConfirmingDiscard = true } else { dismiss() } } label: { Image(systemName: "xmark") }
+                        .foregroundStyle(Color.appInkMuted).accessibilityLabel("やめる")
                         .disabled(viewModel.isSaving)
+                }
+                if viewModel.isEditing {
+                    ToolbarItem(placement: .primaryAction) {
+                        Button { confirmDelete = true } label: { Image(systemName: "trash") }
+                            .foregroundStyle(Color.appDestructive)
+                            .accessibilityLabel(viewModel.isWholeSeriesContext ? "シリーズ全体を削除" : "この予定を削除")
+                            .disabled(viewModel.isSaving)
+                    }
                 }
             }
             .confirmationDialog("保存する範囲（元の回：\(viewModel.originalStartDate ?? viewModel.date)、実期間：\(viewModel.dateRangeText)）", isPresented: $confirmSave, titleVisibility: .visible) {
@@ -168,26 +100,171 @@ struct PrivateEventFormSheet: View {
             } message: { Text(viewModel.errorMessage ?? "") }
         }
         .onAppear { if openedInput == nil { openedInput = viewModel.input } }
+        .sheet(isPresented: $isChoosingLimit) { limitSheet }
         .modifier(DiscardConfirmation(isPresented: $isConfirmingDiscard, hasChanges: hasChanges, isSaving: viewModel.isSaving) { dismiss() })
         .tint(Color.appLeafText)
     }
 
-    /// 曜日の番号（1=日曜）で持つ値を、共通の曜日の部品へ渡す
-    private var weekdays: Binding<Set<Weekday>> {
-        Binding(
-            get: { Set(viewModel.repeatWeekdays.compactMap(Weekday.init(calendarWeekday:))) },
-            set: { days in
-                for number in 1...7 {
-                    guard let day = Weekday(calendarWeekday: number) else { continue }
-                    if days.contains(day) != viewModel.repeatWeekdays.contains(number) { viewModel.toggleWeekday(number) }
-                }
+    private func announce(_ message: String) { UIAccessibility.post(notification: .announcement, argument: message) }
+
+    // MARK: - 名前と色
+
+    private var nameCard: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            TextField("予定名", text: $viewModel.title)
+                .font(.appFont(.headline)).foregroundStyle(Color.appInk)
+                .padding(.horizontal, 14).frame(minHeight: 48)
+                .background(Color.appPaper, in: RoundedRectangle(cornerRadius: DesignTokens.cornerRadiusMedium, style: .continuous))
+                .accessibilityIdentifier("private-title")
+            fieldError("title")
+            EventColorPicker(colorHex: $viewModel.colorHex)
+            fieldError("colorHex")
+        }
+        .settingCard()
+    }
+
+    // MARK: - 日にち
+
+    private var dateCard: some View {
+        VStack(spacing: 8) {
+            DayRangeCalendar(range: viewModel.range, colorHex: viewModel.colorHex, onPick: viewModel.pick)
+                .accessibilityIdentifier("private-date")
+            if let range = viewModel.range {
+                Text(range.text(thisYear: Calendar(identifier: .gregorian).component(.year, from: Date())))
+                    .font(.appFont(.subheadline).monospacedDigit()).foregroundStyle(Color.appInk).multilineTextAlignment(.center)
             }
-        )
+            if viewModel.range?.dayCount == 1 { note("何日間かの予定は、始まりの日と終わりの日を続けて押します") }
+            if let original = viewModel.originalStartDate, viewModel.isSeries { note("元の回：\(original)") }
+            fieldError("date")
+            fieldError("endDate")
+        }
+        .settingCard()
+    }
+
+    // MARK: - くり返し
+
+    private var repeatCard: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: repeatWidth), spacing: 6)], spacing: 6) {
+                ForEach(PrivateEventRule.Frequency.allCases, id: \.self) { frequencyButton($0) }
+            }
+            if viewModel.frequency == .weekly {
+                WeekdaySelector(selectedDays: Binding(
+                    get: { viewModel.selectedWeekdays },
+                    set: { days in days.symmetricDifference(viewModel.selectedWeekdays).forEach(viewModel.tapWeekday) }
+                ))
+                if viewModel.canRestOnHolidays || viewModel.weekdayCondition == .businessDaysOnly {
+                    let isOn = viewModel.weekdayCondition == .businessDaysOnly
+                    HolidayRestButton(isOn: isOn) { viewModel.setWeekdayCondition(isOn ? .includeHolidays : .businessDaysOnly) }
+                        .accessibilityIdentifier("private-weekday-condition")
+                }
+                if let notice = viewModel.weekdayConditionNotice { note(notice) }
+                if let error = viewModel.businessDaysError { FormErrorText(message: error) }
+            }
+            if viewModel.businessDaysError == nil { fieldError("repeat") }
+            if viewModel.frequency != .once {
+                ChipGrid(options: [(false, "期限なし"), (true, limitText)], isSelected: { viewModel.endsOnDate == $0 }) { hasLimit in
+                    if hasLimit {
+                        viewModel.turnOnRepeatLimit()
+                        isChoosingLimit = true
+                    } else {
+                        viewModel.endsOnDate = false
+                    }
+                }
+                if viewModel.frequency == .monthly || viewModel.frequency == .yearly { note("31日や2月29日がない月・年には、その回を作りません。") }
+                fieldError("repeatUntil")
+            }
+        }
+        .settingCard()
+    }
+
+    private func frequencyButton(_ frequency: PrivateEventRule.Frequency) -> some View {
+        let isSelected = viewModel.frequency == frequency, shape = RoundedRectangle(cornerRadius: DesignTokens.cornerRadiusButton, style: .continuous)
+        let look: (symbol: String, title: String)
+        switch frequency {
+        case .once: look = ("1.circle", "1回")
+        case .daily: look = ("sun.max", "毎日")
+        case .weekly: look = ("repeat", "毎週")
+        case .monthly: look = ("calendar", "毎月")
+        case .yearly: look = ("gift", "毎年")
+        }
+        return Button {
+            Haptics.impact(.light)
+            viewModel.frequency = frequency
+        } label: {
+            VStack(spacing: 4) {
+                Image(systemName: look.symbol).font(.system(size: 20)).frame(height: 24).accessibilityHidden(true)
+                Text(look.title).font(.appFont(.footnote)).lineLimit(1).minimumScaleFactor(0.7)
+            }
+            .foregroundStyle(isSelected ? Color.appButtonText : .appInk)
+            .frame(maxWidth: .infinity, minHeight: 60)
+            .background(isSelected ? Color.appButton : .appPaper, in: shape)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(frequency.label)
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
+    }
+
+    private var limitText: String {
+        guard viewModel.endsOnDate, let day = try? PrivateEventDay(viewModel.repeatUntil) else { return "期限を設定" }
+        return "\(day.parts[0])/\(day.parts[1])/\(day.parts[2])まで"
+    }
+
+    private var limitSheet: some View {
+        OptionSheet(title: "くり返しの期限", detents: [.large]) {
+            DatePicker("期限", selection: Binding(
+                get: { (try? PrivateEventDay(viewModel.repeatUntil).localDate) ?? Date() },
+                set: { if let day = try? PrivateEventDay(localDate: $0) { viewModel.repeatUntil = day.raw } }
+            ), displayedComponents: .date)
+            .datePickerStyle(.graphical).tint(Color.appLeaf).settingCard()
+            note("この日までに始まる回を作ります。何日も続く回は、この日を越えて終わることがあります。1回だけ直した回は、この日より後でも残ります。")
+        }
+    }
+
+    // MARK: - メモ
+
+    @ViewBuilder
+    private var memoCard: some View {
+        if isMemoOpen || !viewModel.memo.isEmpty || viewModel.validationErrors["memo"] != nil {
+            VStack(alignment: .leading, spacing: 8) {
+                TextField("メモ", text: $viewModel.memo, axis: .vertical)
+                    .lineLimit(3...6)
+                    .multilineInputText()
+                    .focused($isMemoFocused)
+                    .accessibilityIdentifier("private-memo")
+                fieldError("memo")
+            }
+            .settingCard()
+            .onAppear {
+                // 押して開いたときは、欄が出てから入力を始める。出る前に頼むと、iOS 16でキーボードが出ないことがある
+                if isMemoOpen { isMemoFocused = true }
+                // 書いてあるメモを全部消しても、入力中の欄は閉じない
+                isMemoOpen = true
+            }
+        } else {
+            Button { isMemoOpen = true } label: {
+                HStack(spacing: 8) { Image(systemName: "note.text").accessibilityHidden(true); Text("メモ") }
+                    .font(.appFont(.body)).foregroundStyle(Color.appLeafText)
+                    .frame(maxWidth: .infinity, minHeight: 48)
+                    .overlay {
+                        RoundedRectangle(cornerRadius: DesignTokens.cornerRadiusMedium, style: .continuous)
+                            .strokeBorder(Color.appOutline, style: StrokeStyle(lineWidth: 1.5, dash: [5, 4]))
+                    }
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityHint("押すと、メモを書けます")
+        }
     }
 
     private var deletePrompt: String {
         if viewModel.isWholeSeriesContext { return "このシリーズ全体を削除しますか？" }
         return "削除する範囲（元の回：\(viewModel.originalStartDate ?? viewModel.date)、実期間：\(viewModel.dateRangeText)）"
+    }
+
+    private func note(_ text: String) -> some View {
+        Text(text).font(.appFont(.footnote, weight: .regular)).foregroundStyle(Color.appInkMuted).fixedSize(horizontal: false, vertical: true)
     }
 
     @ViewBuilder private func fieldError(_ key: String) -> some View {

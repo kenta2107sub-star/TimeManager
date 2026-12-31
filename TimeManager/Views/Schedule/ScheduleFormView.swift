@@ -312,22 +312,7 @@ struct ScheduleFormView: View {
 
     private var holidaySwitch: some View {
         let isOn = viewModel.weekdayCondition == .businessDaysOnly
-        return Button {
-            Haptics.impact(.light)
-            viewModel.setWeekdayCondition(isOn ? .includeHolidays : .businessDaysOnly)
-        } label: {
-            HStack(spacing: 8) {
-                Image(systemName: isOn ? "checkmark" : "calendar").font(.system(size: 17, weight: .medium)).accessibilityHidden(true)
-                Text("祝日は休み").font(.appFont(.subheadline))
-            }
-            .foregroundStyle(isOn ? Color.appLeafText : Color.appInkMuted)
-            .frame(maxWidth: .infinity, minHeight: 44)
-            .background(isOn ? Color.appLeafFaint : Color.appPaper, in: RoundedRectangle(cornerRadius: DesignTokens.cornerRadiusMedium, style: .continuous))
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .accessibilityValue(isOn ? "オン" : "オフ")
-        .accessibilityHint(WeeklyDayCondition.businessDaysDescription)
+        return HolidayRestButton(isOn: isOn) { viewModel.setWeekdayCondition(isOn ? .includeHolidays : .businessDaysOnly) }
     }
 
     private func noticeText(_ text: String) -> some View {

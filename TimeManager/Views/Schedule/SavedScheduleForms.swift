@@ -42,6 +42,12 @@ struct SaveScheduleSheet: View {
                 Section {
                     if snapshot.rows.isEmpty {
                         Text("この日に開始する時間の予定がありません")
+                    } else {
+                        VStack(spacing: 4) {
+                            ScheduleBandBar(items: snapshot.rows.map { service.bandItem(for: $0) })
+                            DayAxis()
+                        }
+                        .padding(.vertical, 4)
                     }
                     ForEach(snapshot.rows.sorted(by: savedScheduleRowOrder)) { row in
                         SavedScheduleRowLabel(row: row)
@@ -115,35 +121,47 @@ struct ApplySavedScheduleSheet: View {
 
     @State private var discard: Discard?
     @State private var lastAddedRowID: SavedScheduleRow.ID?
+    /// 中身（行）を直す画面を出しているか
+    @State private var isEditingRows = false
 
-    private enum Discard: String, Identifiable {
-        case reselect, close
+    private enum Discard: Identifiable {
+        case reselect(SavedSchedule), close
 
-        var id: Self { self }
-        var title: String { self == .reselect ? "今回の編集を破棄して選び直しますか？" : "今回の編集を破棄しますか？" }
-        var action: String { self == .reselect ? "破棄して選び直す" : "破棄して閉じる" }
+        var id: String {
+            if case .reselect(let source) = self { return source.id }
+            return "close"
+        }
+        var title: String { id == "close" ? "今回の編集を破棄しますか？" : "今回の編集を破棄して選び直しますか？" }
+        var message: String { id == "close" ? "編集した予定と適用条件が破棄されます" : "編集した予定が破棄されます。入れる日と入れ方は残ります" }
+        var action: String { id == "close" ? "破棄して閉じる" : "破棄して選び直す" }
     }
 
     var body: some View {
         NavigationStack {
-            List {
+            Group {
                 if let confirmation = model.confirmation {
-                    Group { reviewSections(confirmation) }.listRowBackground(Color.appCard)
-                } else if let source = model.source {
-                    Group { draftSections(source) }.listRowBackground(Color.appCard)
+                    List { Group { reviewSections(confirmation) }.listRowBackground(Color.appCard) }.scrollContentBackground(.hidden)
                 } else {
-                    candidates
+                    ScrollView {
+                        VStack(spacing: 10) {
+                            candidates
+                            if model.source != nil { draftCards }
+                        }
+                        .padding(.horizontal, 16).padding(.vertical, 10)
+                    }
                 }
             }
-            .scrollContentBackground(.hidden)
-            .background(Color.appPaper)
+            .background(Color.appPaper.ignoresSafeArea())
             .safeAreaInset(edge: .bottom) { applyBar }
             .navigationTitle(screenTitle)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button(model.confirmation == nil ? "キャンセル" : "編集に戻る") {
-                        if model.confirmation != nil { model.cancelConfirmation() } else { leaveDraft(.close) }
+                    if model.confirmation != nil {
+                        Button("編集に戻る") { model.cancelConfirmation() }
+                    } else {
+                        Button { leaveDraft(.close) } label: { Image(systemName: "xmark") }
+                            .foregroundStyle(Color.appInkMuted).accessibilityLabel("やめる")
                     }
                 }
             }
@@ -158,10 +176,15 @@ struct ApplySavedScheduleSheet: View {
             .disabled(model.isBusy)
             .task(id: model.revision) { await model.loadPreview() }
         }
+        .tint(Color.appLeafText)
+        .onAppear(perform: chooseFirst)
+        .onChange(of: service.savedSchedules.map(\.id)) { _ in chooseFirst() }
+        .onChange(of: service.savedScheduleLoadState) { _ in chooseFirst() }
+        .sheet(isPresented: $isEditingRows, onDismiss: model.cancelRowEdit) { rowsSheet }
         .modifier(OperationAppearance())
         .interactiveDismissDisabled(model.isBusy || model.hasDraftChanges || model.editingRow != nil)
         .alert(item: $discard) { action in
-            Alert(title: Text(action.title), message: Text("編集した予定と適用条件が破棄されます"),
+            Alert(title: Text(action.title), message: Text(action.message),
                   primaryButton: .destructive(Text(action.action)) { discardDraft(action) },
                   secondaryButton: .cancel(Text("編集を続ける")))
         }
@@ -185,8 +208,13 @@ struct ApplySavedScheduleSheet: View {
     }
 
     private var screenTitle: String {
-        if model.confirmation != nil { return "適用内容の確認" }
-        return model.source == nil ? "いつもの日を選択" : "いつもの日を適用"
+        model.confirmation == nil ? "いつもの日" : "適用内容の確認"
+    }
+
+    /// 最初の1つを選んだ形から始める。選び直しは、一覧を押すだけでできる
+    private func chooseFirst() {
+        guard model.source == nil, service.savedScheduleLoadState == .loaded, let first = service.savedSchedules.first else { return }
+        model.choose(first)
     }
 
     @ViewBuilder
@@ -200,14 +228,13 @@ struct ApplySavedScheduleSheet: View {
                 isError: true,
                 retry: { service.retrySavedSchedules() }
             )
-            .listRowInsets(EdgeInsets())
-            .listRowBackground(Color.clear)
         case .loaded:
             if service.savedSchedules.isEmpty {
                 Text("いつもの日がありません。ホームやカレンダーから、この日の予定を保存できます")
-                    .listRowBackground(Color.appCard)
+                    .font(.appFont(.body, weight: .regular)).foregroundStyle(Color.appInk).frame(maxWidth: .infinity, alignment: .leading).settingCard()
             } else {
                 ForEach(service.savedSchedules, content: candidate)
+                DayAxis().padding(.horizontal, 12)
             }
         }
     }
@@ -245,71 +272,129 @@ struct ApplySavedScheduleSheet: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(Color.appCard, in: shape)
         .overlay { shape.strokeBorder(Color.appBorder) }
-        .listRowInsets(EdgeInsets(top: 4, leading: 0, bottom: 4, trailing: 0))
-        .listRowBackground(Color.clear)
-        .listRowSeparator(.hidden)
     }
 
+    /// 保存した1日を、色の帯で見せる。文字を読まなくても見分けられるように
     private func candidate(_ source: SavedSchedule) -> some View {
-        let shape = RoundedRectangle(cornerRadius: 12)
-        let name = Text(source.name).font(.appFont(.headline)).foregroundStyle(Color.appLeafText)
-        let count = Text("\(source.rows.count)件").font(.appFont(.caption, weight: .regular)).foregroundStyle(Color.appInkMuted)
-        return Button { model.choose(source) } label: {
-            VStack(alignment: .leading, spacing: 6) {
-                ViewThatFits(in: .horizontal) {
-                    HStack(alignment: .firstTextBaseline, spacing: 8) {
-                        name
-                        Spacer(minLength: 8)
-                        count
-                    }
-                    VStack(alignment: .leading, spacing: 4) {
-                        name
-                        count
-                    }
+        let isSelected = model.source?.id == source.id
+        return Button {
+            guard !isSelected else { return }
+            Haptics.impact(.light)
+            // 直した行があるときだけ、捨ててよいかを確かめる
+            if model.hasEditedRows { discard = .reselect(source) } else { model.replaceSource(source) }
+        } label: {
+            VStack(spacing: 8) {
+                HStack(spacing: 8) {
+                    Text(source.name).font(.appFont(.headline)).foregroundStyle(Color.appInk).multilineTextAlignment(.leading)
+                    Spacer(minLength: 8)
+                    Text("\(source.rows.count)件").font(.appFont(.subheadline).monospacedDigit()).foregroundStyle(Color.appInkMuted)
+                    if isSelected { Image(systemName: "checkmark").font(.system(size: 18, weight: .medium)).foregroundStyle(Color.appLeafText).accessibilityHidden(true) }
                 }
-                ForEach(source.rows.sorted(by: savedScheduleRowOrder).prefix(2)) { row in
-                    VStack(alignment: .leading, spacing: 6) {
-                        Divider()
-                            .overlay(Color.appBorder)
-                            .accessibilityHidden(true)
-                        SavedScheduleRowLabel(row: row)
-                    }
-                    .font(.appFont(.subheadline, weight: .regular))
-                }
-                if source.rows.count > 2 {
-                    Text("ほか\(source.rows.count - 2)件").font(.appFont(.caption, weight: .regular)).foregroundStyle(Color.appInkMuted)
+                ScheduleBandBar(items: source.rows.map { service.bandItem(for: $0) })
+            }
+            .settingCard()
+            .overlay {
+                if isSelected {
+                    RoundedRectangle(cornerRadius: DesignTokens.cornerRadiusMedium, style: .continuous).strokeBorder(Color.appLeaf, lineWidth: 3)
                 }
             }
-            .foregroundStyle(Color.appInk)
-            .padding(.horizontal, 12)
-            .padding(.top, 10)
-            .padding(.bottom, 8)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(Color.appCard, in: shape)
-            .overlay { shape.strokeBorder(Color.appBorder) }
-            .shadow(color: Color.appShadowTint.opacity(0.08), radius: 3, y: 2)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .accessibilityElement(children: .combine)
-        .listRowInsets(EdgeInsets(top: 4, leading: 0, bottom: 4, trailing: 0))
-        .listRowBackground(Color.clear)
-        .listRowSeparator(.hidden)
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
     }
 
     @ViewBuilder
-    private func draftSections(_ source: SavedSchedule) -> some View {
-        Section {
-            Text(source.name).font(.appFont(.headline))
-            Button("選び直す") { leaveDraft(.reselect) }.buttonStyle(TextButtonStyle())
-        }
-        targetSection
-        Section(titled: "適用方法") {
+    private var draftCards: some View {
+        targetCard.settingCard()
+        comparisonCard.settingCard()
+        VStack(alignment: .leading, spacing: 8) {
+            OptionHeading(systemName: "square.stack", title: "今ある予定は")
             modeOption(.keep, detail: "すべて同じ内容の予定は増やしません")
             modeOption(.overlap, detail: "一部でも重なれば、その予定全体が外れます")
             modeOption(.all, detail: "重ならない時間帯も対象です")
         }
-        Section(titled: "今回適用する予定") {
+        .settingCard()
+    }
+
+    // MARK: - 入れる前と後
+
+    private var comparisonCard: some View {
+        let before = model.schedulesBefore
+        return VStack(alignment: .leading, spacing: 8) {
+            Text(model.isRepeating ? "今（\(SavedScheduleApplyViewModel.dateLabel(model.sampleDate, includeWeekday: true))の例）" : "今")
+                .font(.appFont(.subheadline)).foregroundStyle(Color.appInkMuted)
+            ScheduleBandBar(items: before.map(service.bandItem))
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 8) { afterTitle; Spacer(minLength: 8); editRowsButton }
+                VStack(alignment: .leading, spacing: 0) { afterTitle; editRowsButton }
+            }
+            if let after = model.schedulesAfter {
+                ScheduleBandBar(items: after.map(service.bandItem))
+                DayAxis()
+            } else {
+                // 計算の途中も、計算できないときも同じ高さにして、下の欄が動かないようにする
+                Text("入れた後の1日は、まだ出せません").font(.appFont(.footnote, weight: .regular)).foregroundStyle(Color.appInkMuted)
+                    .frame(maxWidth: .infinity, minHeight: 30)
+                    .background(Color.appPaper, in: RoundedRectangle(cornerRadius: DesignTokens.cornerRadiusChip, style: .continuous))
+                DayAxis()
+            }
+            if model.hasNoWork { scheduleFormError("適用する予定を1件以上追加してください") }
+            if model.allRowsElapsed { scheduleFormError(elapsedIssue) }
+            if let plan = model.plan { impact(plan, hasPlans: !before.isEmpty) }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private var afterTitle: some View {
+        HStack(spacing: 8) {
+            Image(systemName: "arrow.down").font(.system(size: 18, weight: .medium)).foregroundStyle(Color.appLeafText).accessibilityHidden(true)
+            Text("入れた後").font(.appFont(.subheadline)).foregroundStyle(Color.appInk)
+        }
+    }
+
+    private var editRowsButton: some View {
+        Button { isEditingRows = true } label: {
+            HStack(spacing: 6) { Image(systemName: "pencil").accessibilityHidden(true); Text("中身を直す") }
+        }
+        .buttonStyle(TextButtonStyle())
+    }
+
+    /// 外れる予定の件数。1件ずつの内容は、確認の画面で見せる
+    @ViewBuilder
+    private func impact(_ plan: SavedScheduleApplyPlan, hasPlans: Bool) -> some View {
+        if plan.overwriteNeedsHolidayStatus {
+            scheduleFormError(WeeklyDayCondition.unavailableHolidayMessage + "。上書きを確定できません。適用方法か日付を変更してください")
+        } else if plan.result.removed > 0 {
+            scheduleFormError("今ある予定が\(plan.result.removed)件外れます")
+        } else if hasPlans {
+            caption("今ある予定は外れません")
+        }
+        if !plan.elapsedRows.isEmpty, !model.allRowsElapsed { caption("開始時刻を過ぎた\(plan.elapsedRows.count)件は、今日は追加しません") }
+    }
+
+    private func caption(_ text: String) -> some View {
+        Text(text).font(.appFont(.footnote, weight: .regular)).foregroundStyle(Color.appInkMuted).fixedSize(horizontal: false, vertical: true)
+    }
+
+    // MARK: - 中身を直す
+
+    private var rowsSheet: some View {
+        NavigationStack {
+            List { rowsSection.listRowBackground(Color.appCard) }
+                .scrollContentBackground(.hidden)
+                .background(Color.appPaper.ignoresSafeArea())
+                .navigationTitle(model.source?.name ?? "")
+                .navigationBarTitleDisplayMode(.inline)
+                .safeAreaInset(edge: .bottom) { SaveBar(title: "完了", isDisabled: model.editingRow != nil) { isEditingRows = false } }
+        }
+        .tint(Color.appLeafText)
+        .interactiveDismissDisabled(model.editingRow != nil)
+    }
+
+    private var rowsSection: some View {
+        Section {
             Text("ここでの編集は今回の適用分に反映します")
                 .font(.appFont(.footnote, weight: .regular)).foregroundStyle(Color.appInkMuted)
             ForEach(model.rows.sorted(by: savedScheduleRowOrder)) { row in
@@ -340,46 +425,33 @@ struct ApplySavedScheduleSheet: View {
             }
                 .disabled(model.editingRow != nil)
             if model.hasNoWork { scheduleFormError("適用する予定を1件以上追加してください") }
-            if model.allRowsElapsed { scheduleFormError(elapsedIssue) }
         }
-        if let plan = model.plan { impactSections(plan) }
     }
 
-    private var targetSection: some View {
-        Section(titled: "適用先") {
+    // MARK: - 入れる日
+
+    /// 曜日を押すと毎週、押さなければ、カレンダーで選んだ1日だけ
+    private var targetCard: some View {
+        VStack(alignment: .leading, spacing: 8) {
             if model.fixedDate != nil {
-                Text("\(model.targetLabel)に適用").font(.appFont(.headline))
+                Text("\(model.targetLabel)に適用").font(.appFont(.headline)).foregroundStyle(Color.appInk)
             } else {
-                Picker("適用先", selection: $model.isWeekly) {
-                    Text("指定日").tag(false)
-                    Text("毎週").tag(true)
-                }
-                .pickerStyle(.segmented)
+                WeekdaySelector(selectedDays: Binding(get: { model.weekdays }, set: { model.selectDays($0) }))
                 if model.isRepeating {
-                    weekdayFields
+                    if model.canRestOnHolidays {
+                        let isOn = model.condition == .businessDaysOnly
+                        HolidayRestButton(isOn: isOn) { model.setCondition(isOn ? .includeHolidays : .businessDaysOnly) }
+                    }
+                    Text("\(model.targetLabel)に入れます").font(.appFont(.subheadline)).foregroundStyle(Color.appLeafText)
                 } else {
-                    DatePicker("指定日", selection: $model.selectedDate, in: model.today..., displayedComponents: .date)
+                    DatePicker("入れる日", selection: $model.selectedDate, in: model.today..., displayedComponents: .date)
+                        .datePickerStyle(.graphical).tint(Color.appLeaf)
+                    caption("曜日を押すと、毎週その曜日に入れます")
                 }
             }
             if let error = model.dateError { scheduleFormError(error) }
         }
-    }
-
-    private var weekdayFields: some View {
-        Group {
-            Text("対象曜日").font(.appFont(.subheadline, weight: .regular))
-            WeekdaySelector(selectedDays: Binding(
-                get: { model.weekdays },
-                set: { days in Weekday.allCases.filter { days.contains($0) != model.weekdays.contains($0) }.forEach { model.toggleWeekday($0) } }
-            ), condition: model.condition)
-            WeeklyDayConditionPicker(selection: Binding(get: { model.condition }, set: { model.setCondition($0) }))
-            if model.condition == .businessDaysOnly {
-                Text("選んだ月曜〜金曜から、日本の祝日・休日（振替休日を含む）を除きます")
-                    .font(.appFont(.footnote, weight: .regular))
-            }
-            if let notice = model.weekendNotice { Text(notice).font(.appFont(.footnote, weight: .regular)) }
-            if let error = model.weekdayError { scheduleFormError(error) }
-        }
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     private func modeLabel(_ mode: SavedScheduleApplyMode) -> String {
@@ -580,22 +652,25 @@ struct ApplySavedScheduleSheet: View {
 
     private func discardDraft(_ action: Discard) {
         switch action {
-        case .reselect: model.choose(nil)
+        case .reselect(let source): model.replaceSource(source)
         case .close: dismiss()
         }
     }
 }
 
-struct WeeklyDayConditionPicker: View {
-    @Binding var selection: WeeklyDayCondition
+private extension FirestoreService {
+    /// 帯の色は、いまのカテゴリの色にする。消えたカテゴリは、時間軸と同じ灰色
+    func bandItem(id: String, title: String, start: String, end: String, categoryID: String) -> ScheduleBandBar.Item {
+        ScheduleBandBar.Item(id: id, title: title, start: start, end: end,
+                             colorHex: categories.first { $0.id == categoryID }?.colorHex ?? ScheduleTimelineView.fallbackHex)
+    }
 
-    var body: some View {
-        Picker("曜日条件", selection: $selection) {
-            ForEach(WeeklyDayCondition.allCases) { condition in
-                Text(condition.label).tag(condition)
-            }
-        }
-        .pickerStyle(.segmented)
+    func bandItem(for row: SavedScheduleRow) -> ScheduleBandBar.Item {
+        bandItem(id: row.id, title: row.title, start: row.startTime, end: row.endTime, categoryID: row.categoryId)
+    }
+
+    func bandItem(_ schedule: Schedule) -> ScheduleBandBar.Item {
+        bandItem(id: schedule.id, title: schedule.title, start: schedule.startTime, end: schedule.endTime, categoryID: schedule.categoryId)
     }
 }
 

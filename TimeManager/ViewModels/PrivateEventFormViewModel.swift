@@ -17,6 +17,9 @@ final class PrivateEventFormViewModel: ObservableObject {
     @Published var colorHex: String
     private var hasExplicitEndDate: Bool
     private var hasExplicitWeekdays = false
+    /// 土日を選んだために「祝日は休み」を外した
+    private var droppedHolidayRest = false
+    private var hasPickedDay = false
     @Published var memo: String
     @Published var frequency: PrivateEventRule.Frequency
     @Published var repeatWeekdays: [Int]
@@ -40,7 +43,7 @@ final class PrivateEventFormViewModel: ObservableObject {
     private var failedOperation: Operation?
     /// 今の入力。開いたときと比べて、変えたまま閉じようとしているかを調べる
     var input: [String] {
-        [title, date, endDate, colorHex, memo, "\(frequency)", repeatWeekdays.map(String.init).joined(separator: ","), "\(weekdayCondition)",
+        [title, date, endDate, colorHex, memo, "\(frequency)", repeatWeekdays.sorted().map(String.init).joined(separator: ","), "\(weekdayCondition)",
          "\(endsOnDate)", endsOnDate ? repeatUntil : ""]
     }
     var canRetryOperation: Bool { failedOperation != nil }
@@ -76,6 +79,50 @@ final class PrivateEventFormViewModel: ObservableObject {
     func setEndDate(_ value: String) {
         hasExplicitEndDate = true
         endDate = value
+    }
+
+    // MARK: - 絵を押す操作（基本設計12-1「プライベート」）
+
+    var range: DayRange? {
+        guard let start = try? PrivateEventDay(date), let end = try? PrivateEventDay(endDate) else { return nil }
+        return DayRange(start: start, end: max(start, end))
+    }
+
+    /// カレンダーの日を押す。1回押すと1日、続けて後の日を押すと、そこまで。
+    /// 開いたときに選ばれている日は本人が押したものではないので、最初の1回は必ずその日だけにする
+    func pick(_ day: PrivateEventDay) {
+        let picked = hasPickedDay ? range?.picking(day) ?? DayRange(start: day, end: day) : DayRange(start: day, end: day)
+        hasPickedDay = true
+        date = picked.start.raw
+        setEndDate(picked.end.raw)
+        validationErrors.removeValue(forKey: "date")
+        validationErrors.removeValue(forKey: "endDate")
+    }
+
+    var selectedWeekdays: Set<Weekday> { Set(repeatWeekdays.compactMap(Weekday.init(calendarWeekday:))) }
+
+    /// 曜日を押す。土日を選んでいる間は「祝日は休み」を使えないので外し、平日だけに戻したら入れ直す
+    func tapWeekday(_ day: Weekday) {
+        guard let number = (1...7).first(where: { Weekday(calendarWeekday: $0) == day }) else { return }
+        if weekdayCondition == .businessDaysOnly, !day.isBusinessWeekday {
+            setWeekdayCondition(.includeHolidays)
+            droppedHolidayRest = true
+        }
+        toggleWeekday(number)
+        if droppedHolidayRest, canRestOnHolidays {
+            setWeekdayCondition(.businessDaysOnly)
+            droppedHolidayRest = false
+        }
+    }
+
+    /// 「祝日は休み」を選べるか。平日だけを選んでいるとき
+    var canRestOnHolidays: Bool { frequency == .weekly && !repeatWeekdays.isEmpty && selectedWeekdays.allSatisfy(\.isBusinessWeekday) }
+
+    /// くり返しの期限を入れる。まだ先の日を選んでいなければ、開始日の30日後から始める。もう入っている期限は変えない
+    func turnOnRepeatLimit() {
+        guard !endsOnDate else { return }
+        endsOnDate = true
+        if repeatUntil <= date, let later = try? PrivateEventDay(date).adding(30) { repeatUntil = later.raw }
     }
 
     func setWeekdayCondition(_ value: WeeklyDayCondition) {

@@ -41,8 +41,13 @@ final class CategoryViewModel: ObservableObject {
         deletionReasons = reasons
     }
 
-    func validateName(_ name: String) -> String? {
-        if name.trimmingCharacters(in: .whitespaces).isEmpty {
+    /// - Parameter editing: 編集しているカテゴリ。名前を変えないなら、前から同じ名前があっても断らない
+    func validateName(_ name: String, editing: Category? = nil) -> String? {
+        let clean = name.trimmingCharacters(in: .whitespaces)
+        if clean != editing?.name, categories.contains(where: { $0.id != editing?.id && $0.name == clean }) {
+            return "同じ名前のカテゴリがあります"
+        }
+        if clean.isEmpty {
             return "カテゴリ名を入力してください"
         }
         // NF-03：カテゴリ名は1〜20文字（2026-07-30：上限チェック未実装だった箇所を追加）

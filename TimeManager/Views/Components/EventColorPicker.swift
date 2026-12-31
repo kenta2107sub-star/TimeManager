@@ -4,21 +4,27 @@ import UIKit
 struct EventColorPicker: View {
     @Binding var colorHex: String
     @State private var isChoosingCustomColor = false
-    static let presets = ["#FF6B6B", "#51CF66", "#4DABF7", "#9775FA", "#CED4DA", "#F4A261", "#FFD43B", "#20C997"]
-    private static let presetNames = ["赤", "緑", "青", "紫", "灰色", "オレンジ", "黄色", "青緑"]
+    /// 2026-12-31に、見本の8色へ替えた。前の色を選んである予定とカテゴリは、その色のまま残る
+    static let presets = ["#E8590C", "#F08C00", "#2F9E44", "#0C8599", "#1C7ED6", "#7048E8", "#D6336C", "#5C6B73"]
+    private static let presetNames = ["オレンジ", "黄色", "緑", "青緑", "青", "紫", "ピンク", "灰色"]
     private static func name(of hex: String) -> String {
-        presets.firstIndex(of: hex).map { presetNames[$0] } ?? "自由に選んだ色"
+        presets.firstIndex(of: hex.uppercased()).map { presetNames[$0] } ?? "この8色以外の色"
     }
     var body: some View {
         VStack(alignment: .leading) {
             LazyVGrid(columns: Array(repeating: GridItem(.flexible()), count: 4)) {
                 ForEach(Self.presets, id: \.self) { hex in
-                    Button { colorHex = hex } label: {
-                        Circle().fill(Color(hex: hex)).frame(width: 32, height: 32)
-                            .overlay { Circle().strokeBorder(Color.appOutline, lineWidth: 1) }
-                            .overlay { if hex == colorHex { Image(systemName: "checkmark").foregroundStyle(Color.readableTextColor(onHex: hex)) } }
-                            .frame(minWidth: 44, minHeight: 44)
-                    }.buttonStyle(.plain).accessibilityLabel(Self.name(of: hex)).accessibilityAddTraits(hex == colorHex ? .isSelected : [])
+                    let isSelected = hex == colorHex.uppercased()
+                    Button {
+                        Haptics.impact(.light)
+                        colorHex = hex
+                    } label: {
+                        Circle().fill(Color(hex: hex)).frame(width: 34, height: 34)
+                            .overlay { if isSelected { Image(systemName: "checkmark").foregroundStyle(Color.readableTextColor(onHex: hex)) } }
+                            .overlay { Circle().inset(by: -4).strokeBorder(isSelected ? Color.appLeafText : .clear, lineWidth: 2) }
+                            .frame(maxWidth: .infinity, minHeight: 48)
+                            .contentShape(Rectangle())
+                    }.buttonStyle(.plain).accessibilityLabel(Self.name(of: hex)).accessibilityAddTraits(isSelected ? .isSelected : [])
                 }
             }
             Button { isChoosingCustomColor = true } label: {

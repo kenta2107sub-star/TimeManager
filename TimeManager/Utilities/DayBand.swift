@@ -4,6 +4,61 @@ import Foundation
 struct DayBand: Equatable {
     let start: Int
     let end: Int
+
+    /// 開始と終了の時刻（HH:mm）から作る。日をまたぐ分は、同じ帯の左端に続ける。開始と終了が同じか、読めなければ空
+    static func wrapped(start: String, end: String) -> [DayBand] {
+        guard let from = ScheduleTiming.minutes(start), let to = ScheduleTiming.minutes(end), from != to else { return [] }
+        if from < to { return [DayBand(start: from, end: to)] }
+        return [DayBand(start: from, end: 1440)] + (to > 0 ? [DayBand(start: 0, end: to)] : [])
+    }
+}
+
+/// 日を選ぶカレンダーの1か月（月曜始まり）
+struct MonthGrid: Equatable {
+    let year: Int
+    let month: Int
+
+    init(year: Int, month: Int) {
+        self.year = year
+        self.month = month
+    }
+
+    init(containing day: PrivateEventDay) { self.init(year: day.parts[0], month: day.parts[1]) }
+
+    var title: String { "\(year)年 \(month)月" }
+    var days: [PrivateEventDay] {
+        (1...PrivateEventDay.days(year: year, month: month)).compactMap { try? PrivateEventDay(year: year, month: month, day: $0) }
+    }
+    /// 1日の前に空ける数
+    var leadingBlanks: Int { days.first.map { ($0.weekday + 5) % 7 } ?? 0 }
+
+    /// 扱える年（1〜9999）の外には動かさない
+    func moved(by months: Int) -> MonthGrid {
+        let total = year * 12 + month - 1 + months
+        guard (12..<120_000).contains(total) else { return self }
+        return MonthGrid(year: total / 12, month: total % 12 + 1)
+    }
+}
+
+/// カレンダーを押して選ぶ、1日か何日間か
+struct DayRange: Equatable {
+    let start: PrivateEventDay
+    let end: PrivateEventDay
+
+    var dayCount: Int { start.distance(to: end) + 1 }
+
+    /// 1日だけ選んであるときに後の日を押すと、そこまで。それ以外は、押した日だけにする
+    func picking(_ day: PrivateEventDay) -> DayRange {
+        start == end && day > start ? DayRange(start: start, end: day) : DayRange(start: day, end: day)
+    }
+
+    /// 「12月30日 〜 1月2日（4日間）」。今年でない日には年を付ける
+    func text(thisYear: Int) -> String {
+        func text(_ day: PrivateEventDay) -> String {
+            (day.parts[0] == thisYear ? "" : "\(day.parts[0])年") + "\(day.parts[1])月\(day.parts[2])日"
+        }
+        return start == end ? text(start) : "\(text(start)) 〜 \(text(end))（\(dayCount)日間）"
+    }
 }
 
 /// アプリ休みの時刻を、日付のある区間と1日の帯にする（基本設計12-1）

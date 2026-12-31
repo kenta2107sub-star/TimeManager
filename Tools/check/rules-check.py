@@ -89,6 +89,13 @@ def main():
         commit("新しい利用者と初期カテゴリを一緒に作る",
                [put(user, {"id": uid}), put(f"{user}/categories/study", {"id": "study", "name": "読書", "colorHex": "#FF6B6B", "isDefault": True}),
                 put(f"{user}/categories/work", {"id": "work", "name": "仕事", "colorHex": "#4DABF7", "isDefault": True})], me, 200)
+        commit("絵を付けたカテゴリを足す",
+               [put(f"{user}/categories/eng", {"id": "eng", "name": "英語", "colorHex": "#D6336C", "isDefault": False, "icon": "music"})], me, 200)
+        commit("今あるカテゴリに絵を足す",
+               [put(f"{user}/categories/study", {"id": "study", "name": "読書", "colorHex": "#E8590C", "isDefault": True, "icon": "book"},
+                    mask=["id", "name", "colorHex", "isDefault", "icon"], exists=True)], me, 200)
+        commit("ほかの利用者のカテゴリには書けない",
+               [put(f"{user}/categories/eng", {"icon": "heart"}, mask=["icon"], exists=True)], token(other), 403)
         base = {"id": "s1", "title": "朝活", "startTime": "07:00", "endTime": "07:30", "repeatType": "weekly", "repeatDays": ["mon", "tue"],
                 "categoryId": "study", "isProtectedTime": True, "preNotifyMinutesList": [], "followUpMinutesList": [15]}
         commit("予定を作る", [put(f"{user}/schedules/s1", base), cat("study"), bump(uid)], me, 200)

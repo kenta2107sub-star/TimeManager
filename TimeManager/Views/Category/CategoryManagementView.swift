@@ -1,13 +1,11 @@
 import SwiftUI
 
-/// SCR-07 カテゴリ管理画面（FR-11）。
-/// デザイン：「絵日記帳」。2026-08-01：カテゴリ色は「インクの壺」（`InkPotIcon`）から
-/// フラットな色ドットに変更した（SCR-03・SCR-04と表現を統一。ユーザー要望）。
+/// SCR-07 絵と色（FR-11。基本設計12-1）。カテゴリを絵で並べ、押すと編集、「追加」で新しく作る
 struct CategoryManagementView: View {
     @StateObject private var viewModel: CategoryViewModel
     @State private var showAddSheet = false
     @State private var editingCategory: Category?
-    @State private var pendingDeletion: Category?
+    @ScaledMetric(relativeTo: .subheadline) private var tileWidth: CGFloat = 92
 
     @MainActor
     init(viewModel: CategoryViewModel? = nil) {
@@ -15,164 +13,105 @@ struct CategoryManagementView: View {
     }
 
     var body: some View {
-        List {
-            ForEach(viewModel.categories) { category in
-                let reason = viewModel.deletionReasons[category.id]
-                Button {
-                    editingCategory = category
-                } label: {
-                    HStack(spacing: 10) {
-                        Circle()
-                            .fill(Color(hex: category.colorHex))
-                            .overlay { Circle().strokeBorder(Color.appOutline, lineWidth: 1) }
-                            .frame(width: 28, height: 28)
-                        VStack(alignment: .leading, spacing: 4) {
-                            Text(category.name)
-                                .font(.appFont(.body, weight: .regular))
-                                .foregroundStyle(Color.appInk)
-                            if !category.isDefault {
-                                Text("自作").font(.appFont(.caption, weight: .regular))
-                                    .foregroundStyle(Color.appInkMuted)
-                            }
-                        }
-                        Spacer(minLength: 0)
-                        Text("編集").font(.appFont(.subheadline, weight: .bold)).foregroundStyle(Color.appLeafText)
-                    }
-                    .frame(minHeight: 44)
-                    .contentShape(Rectangle())
+        ScrollView {
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: tileWidth), spacing: 8, alignment: .top)], spacing: 14) {
+                ForEach(viewModel.categories) { category in
+                    tile(category.name, action: { editingCategory = category }) { CategoryFace(category: category, isFilled: true, size: 54) }
+                        .accessibilityHint("押すと、名前・絵・色を変えられます")
                 }
-                .buttonStyle(.plain)
-                .listRowBackground(Color.appCard)
-                .swipeActions {
-                    if reason == nil && !viewModel.deletingIDs.contains(category.id) {
-                        Button("削除", role: .destructive) { pendingDeletion = category }
-                    }
+                tile("追加", action: { showAddSheet = true }) {
+                    Image(systemName: "plus").font(.system(size: 24, weight: .medium)).foregroundStyle(Color.appLeafText)
+                        .frame(width: 54, height: 54)
+                        .overlay {
+                            RoundedRectangle(cornerRadius: 14, style: .continuous)
+                                .strokeBorder(Color.appOutline, style: StrokeStyle(lineWidth: 1.5, dash: [5, 4]))
+                        }
+                        .padding(4)
                 }
             }
+            .settingCard()
+            .padding(.horizontal, 16).padding(.vertical, 10)
         }
-        .scrollContentBackground(.hidden)
         .background(Color.appPaper.ignoresSafeArea())
         .navigationTitle("絵と色")
-        .toolbar {
-            ToolbarItem(placement: .topBarTrailing) {
-                Button {
-                    showAddSheet = true
-                } label: {
-                    Label("追加", systemImage: "plus")
-                }
-                .tint(Color.appLeafText)
-            }
-        }
         .safeAreaInset(edge: .top) {
             if let message = viewModel.deleteErrorMessage {
                 OperationResultBanner(message: message, isError: true, dismiss: { viewModel.deleteErrorMessage = nil })
                     .padding(.horizontal)
             }
         }
-        .alert(item: $pendingDeletion) { category in
-            Alert(title: Text("「\(category.name)」を削除しますか？"),
-                  message: Text("カテゴリ一覧から削除します。"),
-                  primaryButton: .destructive(Text("削除")) { viewModel.deleteCategory(category) },
-                  secondaryButton: .cancel(Text("やめる")))
-        }
         .sheet(isPresented: $showAddSheet) {
-            CategoryFormSheet(mode: .add, validate: viewModel.validateName, onSave: viewModel.save)
+            CategoryFormSheet(editing: nil, viewModel: viewModel)
         }
-        .sheet(item: $editingCategory) { category in
-            CategoryFormSheet(mode: .edit(category), validate: viewModel.validateName, onSave: viewModel.save,
-                              deletionReason: viewModel.deletionReasons[category.id], onDelete: { viewModel.deleteCategory(category) })
+        .sheet(item: $editingCategory) { CategoryFormSheet(editing: $0, viewModel: viewModel) }
+    }
+
+    private func tile<Face: View>(_ title: String, action: @escaping () -> Void, @ViewBuilder face: () -> Face) -> some View {
+        let face = face()
+        return Button {
+            Haptics.impact(.light)
+            action()
+        } label: {
+            VStack(spacing: 4) {
+                face.accessibilityHidden(true)
+                Text(title).font(.appFont(.subheadline)).foregroundStyle(Color.appInk).lineLimit(4).multilineTextAlignment(.center)
+            }
+            .frame(maxWidth: .infinity)
+            .contentShape(Rectangle())
         }
+        .buttonStyle(.plain)
     }
 }
 
+/// カテゴリの名前・絵・色を選ぶ
 private struct CategoryFormSheet: View {
-    enum Mode {
-        case add
-        case edit(Category)
-    }
-
-    let mode: Mode
-    let validate: @MainActor (String) -> String?
-    let onSave: @MainActor (Category, Bool) async -> Bool
-    /// 使用中で削除できないときの理由
-    let deletionReason: String?
-    let onDelete: @MainActor () -> Void
+    let editing: Category?
+    @ObservedObject var viewModel: CategoryViewModel
 
     @Environment(\.dismiss) private var dismiss
-    @State private var name: String
-    @State private var colorHex: String
+    @State private var draft: Category
+    @State private var opened: Category
     @State private var errorMessage: String?
     @State private var saveFailed = false
     @State private var isSaving = false
-    @State private var newID = "cat_\(UUID().uuidString.prefix(8))"
     @State private var isConfirmingDiscard = false
     @State private var isConfirmingDeletion = false
-    private var hasChanges: Bool {
-        switch mode {
-        case .add: return !name.isEmpty || colorHex != Self.colorOptions[0]
-        case .edit(let category): return name != category.name || colorHex != category.colorHex
-        }
-    }
+    private var hasChanges: Bool { draft != opened }
 
-    private static let colorOptions = ["#FF6B6B", "#51CF66", "#4DABF7", "#9775FA", "#CED4DA", "#F4A261", "#FFD43B", "#20C997"]
-
-    init(mode: Mode, validate: @escaping @MainActor (String) -> String?, onSave: @escaping @MainActor (Category, Bool) async -> Bool,
-         deletionReason: String? = nil, onDelete: @escaping @MainActor () -> Void = {}) {
-        self.deletionReason = deletionReason
-        self.onDelete = onDelete
-        self.mode = mode
-        self.validate = validate
-        self.onSave = onSave
-        switch mode {
-        case .add:
-            _name = State(initialValue: "")
-            _colorHex = State(initialValue: Self.colorOptions[0])
-        case .edit(let category):
-            _name = State(initialValue: category.name)
-            _colorHex = State(initialValue: category.colorHex)
-        }
+    init(editing: Category?, viewModel: CategoryViewModel) {
+        self.editing = editing
+        self.viewModel = viewModel
+        var category = editing ?? Category(id: "cat_\(UUID().uuidString.prefix(8))", name: "", colorHex: EventColorPicker.presets[3],
+                                           isDefault: false, icon: CategoryIcon.heart.rawValue)
+        // 最初からあるカテゴリの絵を、名前を変えた後も残す（IDがばらばらの古いものは、名前で絵を決めているため）
+        if category.icon == nil { category.icon = category.shownIcon?.rawValue }
+        _draft = State(initialValue: category)
+        _opened = State(initialValue: category)
     }
 
     var body: some View {
         NavigationStack {
-            Form {
-                Section {
-                    TextField("カテゴリ名", text: $name)
-                        .font(.appFont(.body, weight: .regular))
-                    if let errorMessage {
-                        Text(errorMessage)
-                            .font(.appFont(.footnote, weight: .regular))
-                            .foregroundStyle(Color.appDuskText)
+            ScrollView {
+                VStack(spacing: 14) {
+                    VStack(spacing: 10) {
+                        CategoryFace(category: draft, isFilled: true, size: 72)
+                        TextField("名前", text: $draft.name)
+                            .font(.appFont(.headline)).foregroundStyle(Color.appInk).multilineTextAlignment(.center)
+                            .padding(.horizontal, 14).frame(minHeight: 48)
+                            .background(Color.appPaper, in: RoundedRectangle(cornerRadius: DesignTokens.cornerRadiusMedium, style: .continuous))
+                            .accessibilityLabel("カテゴリの名前")
+                            .onChange(of: draft.name) { _ in errorMessage = nil }
+                        if let errorMessage { FormErrorText(message: errorMessage) }
                     }
+                    .settingCard()
+                    icons.settingCard()
+                    EventColorPicker(colorHex: $draft.colorHex).settingCard()
+                    if let editing { deletion(editing) }
                 }
-                .listRowBackground(Color.appCard)
-
-                Section(titled: "色") {
-                    EventColorPicker(colorHex: $colorHex)
-                }
-                .listRowBackground(Color.appCard)
-
-                if isEditMode {
-                    Section {
-                        Button("このカテゴリを削除", role: .destructive) { isConfirmingDeletion = true }
-                            .buttonStyle(TextButtonStyle(color: .appDestructive, fillsWidth: true))
-                            .disabled(deletionReason != nil)
-                            .confirmationDialog("このカテゴリを削除しますか？", isPresented: $isConfirmingDeletion, titleVisibility: .visible) {
-                                Button("削除", role: .destructive) { onDelete(); dismiss() }
-                                Button("やめる", role: .cancel) {}
-                            }
-                    } footer: {
-                        if let deletionReason {
-                            Text(deletionReason).font(.appFont(.footnote, weight: .regular)).foregroundStyle(Color.appInkMuted)
-                        }
-                    }
-                    .listRowBackground(Color.appCard)
-                }
+                .padding(16)
             }
-            .scrollContentBackground(.hidden)
             .background(Color.appPaper.ignoresSafeArea())
-            .tint(Color.appLeafText)
-            .navigationTitle(isEditMode ? "カテゴリ編集" : "カテゴリ追加")
+            .navigationTitle(editing == nil ? "新規" : "編集")
             .navigationBarTitleDisplayMode(.inline)
             .safeAreaInset(edge: .top) {
                 if saveFailed {
@@ -182,39 +121,74 @@ private struct CategoryFormSheet: View {
             }
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("キャンセル") { if hasChanges { isConfirmingDiscard = true } else { dismiss() } }
-                        .foregroundStyle(Color.appInkMuted)
+                    Button { if hasChanges { isConfirmingDiscard = true } else { dismiss() } } label: { Image(systemName: "xmark") }
+                        .foregroundStyle(Color.appInkMuted).accessibilityLabel("やめる")
                 }
             }
             .safeAreaInset(edge: .bottom) { SaveBar(isBusy: isSaving) { save() } }
-        }.disabled(isSaving)
-            .modifier(DiscardConfirmation(isPresented: $isConfirmingDiscard, hasChanges: hasChanges, isSaving: isSaving) { dismiss() })
+        }
+        .tint(Color.appLeafText)
+        .disabled(isSaving)
+        .modifier(DiscardConfirmation(isPresented: $isConfirmingDiscard, hasChanges: hasChanges, isSaving: isSaving) { dismiss() })
+    }
+
+    private var icons: some View {
+        LazyVGrid(columns: [GridItem(.adaptive(minimum: 48), spacing: 8)], spacing: 8) {
+            ForEach(CategoryIcon.allCases, id: \.self) { icon in
+                let isSelected = draft.shownIcon == icon, shape = RoundedRectangle(cornerRadius: DesignTokens.cornerRadiusButton, style: .continuous)
+                Button {
+                    Haptics.impact(.light)
+                    draft.icon = icon.rawValue
+                } label: {
+                    Image(systemName: icon.symbolName).font(.system(size: 22)).foregroundStyle(isSelected ? Color.appLeafText : .appInk)
+                        .frame(maxWidth: .infinity, minHeight: 48)
+                        .background(isSelected ? Color.appLeafFaint : .appPaper, in: shape)
+                        .overlay { if isSelected { shape.strokeBorder(Color.appLeaf, lineWidth: 3) } }
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("絵、\(icon.label)")
+                .accessibilityAddTraits(isSelected ? .isSelected : [])
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func deletion(_ category: Category) -> some View {
+        if let reason = viewModel.deletionReasons[category.id] {
+            Text(reason.hasSuffix("使用中") ? "\(reason)のため、削除できません" : reason).font(.appFont(.footnote, weight: .regular)).foregroundStyle(Color.appInkMuted)
+                .multilineTextAlignment(.center)
+        } else {
+            Button("削除", role: .destructive) { isConfirmingDeletion = true }
+                .buttonStyle(TextButtonStyle(color: .appDestructive, fillsWidth: true))
+                .disabled(viewModel.deletingIDs.contains(category.id))
+                .confirmationDialog("「\(category.name)」を削除しますか？", isPresented: $isConfirmingDeletion, titleVisibility: .visible) {
+                    Button("削除", role: .destructive) {
+                        viewModel.deleteCategory(category)
+                        dismiss()
+                    }
+                    Button("やめる", role: .cancel) {}
+                }
+        }
     }
 
     @MainActor private func save() {
         guard !isSaving else { return }
-        errorMessage = validate(name)
-        guard errorMessage == nil else { return }
-        var category: Category
-        switch mode {
-        case .edit(let existing): category = existing
-        case .add: category = Category(id: newID, name: name, colorHex: colorHex, isDefault: false)
+        errorMessage = viewModel.validateName(draft.name, editing: editing)
+        if let errorMessage {
+            UIAccessibility.post(notification: .announcement, argument: errorMessage)
+            return
         }
-        category.name = name
-        category.colorHex = colorHex
+        var category = draft
+        category.name = draft.name.trimmingCharacters(in: .whitespaces)
         isSaving = true
         saveFailed = false
         Task { @MainActor [category] in
             defer { isSaving = false }
-            guard await onSave(category, !isEditMode) else { saveFailed = true; return }
+            guard await viewModel.save(category, isNew: editing == nil) else { saveFailed = true; return }
             Haptics.impact()
             dismiss()
         }
-    }
-
-    private var isEditMode: Bool {
-        if case .edit = mode { return true }
-        return false
     }
 }
 

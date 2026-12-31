@@ -1415,9 +1415,20 @@ final class FirestoreService: ObservableObject {
         }
     }
 
-    private func scheduleResolution(on date: Date, calendar: Calendar) -> (included: [Schedule], unresolved: [Schedule]) {
+    /// 「いつもの日」の計画どおりに適用したときの、その日の予定。書き込まずに、適用後の表示と同じ計算で求める
+    func schedules(on date: Date, applying plan: SavedScheduleApplyPlan, calendar: Calendar = .current) -> [Schedule] {
+        scheduleResolution(on: date, calendar: calendar, plan: plan).included
+    }
+
+    private func scheduleResolution(on date: Date, calendar: Calendar, plan: SavedScheduleApplyPlan? = nil) -> (included: [Schedule], unresolved: [Schedule]) {
         guard let day = try? PrivateEventDay(ScheduleTiming.dateKey(date, calendar: calendar)) else { return ([], []) }
-        let occurrences = ScheduleOccurrenceInputs(manual: schedules, applied: appliedScheduleRows,
+        var manual = schedules, applied = appliedScheduleRows
+        if let plan {
+            let manualIDs = Set(plan.manualChanges.map(\.id)), appliedIDs = Set(plan.changes.map(\.id))
+            manual = manual.filter { !manualIDs.contains($0.id) } + plan.manualChanges
+            applied = applied.filter { !appliedIDs.contains($0.id) } + plan.changes
+        }
+        let occurrences = ScheduleOccurrenceInputs(manual: manual, applied: applied,
                                                     exceptions: scheduleExceptions, records: records)
             .occurrences(on: day, calendar: calendar)
         return (occurrences.filter { !$0.unresolved }.map(\.schedule).sorted { $0.startTime < $1.startTime },

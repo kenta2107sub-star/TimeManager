@@ -178,7 +178,8 @@ struct ScheduleTimelineView: View {
         .offset(x: Self.timeColumnWidth + band.horizontalOffset, y: placement.top)
     }
 
-    fileprivate static let fallbackHex = "#CED4DA"
+    /// カテゴリが見つからない予定の色
+    static let fallbackHex = "#CED4DA"
 
     private func eventLabel(_ segment: ScheduleDaySegment) -> some View {
         let schedule = segment.occurrence.schedule

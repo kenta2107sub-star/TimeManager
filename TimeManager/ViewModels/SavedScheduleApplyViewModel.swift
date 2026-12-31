@@ -25,6 +25,8 @@ final class SavedScheduleApplyViewModel: ObservableObject, Identifiable {
     @Published private(set) var isBusy = false
     @Published private(set) var errorMessage: String?
 
+    /// 土日を選んだために「祝日は休み」を外した。平日だけに戻したら入れ直す
+    private var droppedHolidayRest = false
     private var addedRows: Set<String> = []
     private var lastAutoFill: String?
     private var reviewOperationID: String?
@@ -118,10 +120,63 @@ final class SavedScheduleApplyViewModel: ObservableObject, Identifiable {
         isWeekly = false
         weekdays = []
         condition = .includeHolidays
+        droppedHolidayRest = false
         weekendNotice = nil
         mode = .keep
         draftChanged()
     }
+
+    /// 今回の編集で、保存してある内容から変えた行があるか
+    var hasEditedRows: Bool { source.map { rows != $0.rows } ?? false }
+
+    /// 入れる日と入れ方はそのままで、別の「いつもの日」に替える
+    func replaceSource(_ source: SavedSchedule) {
+        self.source = source
+        rows = source.rows
+        result = nil
+        addedRows = []
+        cancelRowEdit()
+        draftChanged()
+    }
+
+    // MARK: - 絵を押す操作（基本設計12-1「いつもの日」）
+
+    /// 曜日を1つでも選んだら毎週、1つもなければ日を選んで1日だけにする。土日を選んでいる間は「祝日は休み」を使えない
+    func selectDays(_ days: Set<Weekday>) {
+        if condition == .businessDaysOnly, days.contains(where: { !$0.isBusinessWeekday }) {
+            setCondition(.includeHolidays)
+            droppedHolidayRest = true
+        }
+        weekdays = days
+        isWeekly = !days.isEmpty
+        if days.isEmpty {
+            // 曜日を1つずつ選び替える途中で0個になっても、次に平日を選んだら「祝日は休み」を戻す
+            if condition == .businessDaysOnly { droppedHolidayRest = true }
+            setCondition(.includeHolidays)
+        } else if droppedHolidayRest, canRestOnHolidays {
+            setCondition(.businessDaysOnly)
+            droppedHolidayRest = false
+        }
+    }
+
+    /// 「祝日は休み」を選べるか。平日だけを選んでいるとき
+    var canRestOnHolidays: Bool { isRepeating && !weekdays.isEmpty && weekdays.allSatisfy(\.isBusinessWeekday) }
+
+    /// 比べて見せる日。毎週なら、明日から後で最初に当たる日（今日は、始まった予定などの例外が混ざるため使わない）。
+    /// 「祝日は休み」では、予定が入らない祝日を飛ばす
+    var sampleDate: Date {
+        guard isRepeating else { return targetDate }
+        return (1...28).lazy.compactMap { self.calendar.date(byAdding: .day, value: $0, to: self.today) }.first {
+            self.weekdays.contains($0.weekday)
+                && (self.condition == .includeHolidays || JapaneseHolidayProvider.shared.status(on: self.dayKey($0)) != .holiday)
+        } ?? targetDate
+    }
+
+    /// 入れる前の予定
+    var schedulesBefore: [Schedule] { service.schedules(on: sampleDate, calendar: calendar) }
+
+    /// 入れた後の予定。適用の計画がまだないか、計算できなければ`nil`。残る予定だけを見せて、確定した結果と誤解させないため
+    var schedulesAfter: [Schedule]? { plan.map { service.schedules(on: sampleDate, applying: $0, calendar: calendar) } }
 
     func setCondition(_ newCondition: WeeklyDayCondition) {
         guard condition != newCondition else { return }
