@@ -101,7 +101,7 @@ struct MainTabView: View {
     private var nativeTabs: [NativeTabContent] {
         [NativeTabContent(id: .home, title: "ホーム", systemImage: "house", selectedSystemImage: "house.fill", content: hosted(
             NavigationStack(path: $tabRouter.homePath) {
-                HomeView(viewModel: homeViewModel, resetRequest: homeReset)
+                HomeView(viewModel: homeViewModel, resetRequest: homeReset, isCovered: excuseViewModel.isPresented || excuseViewModel.isCovered)
                     .safeAreaInset(edge: .bottom, spacing: 0) { runningRecordDock }
             })),
          NativeTabContent(id: .calendar, title: "カレンダー", systemImage: "calendar", selectedSystemImage: "calendar.circle.fill", content: hosted(

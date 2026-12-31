@@ -50,6 +50,9 @@ struct ScheduleOccurrence: Identifiable, Hashable {
         self.startDateKey = ScheduleTiming.dateKey(startDate, calendar: calendar)
         self.interval = interval
     }
+
+    /// 終わった予定か（FR-33）。計測中の間は、終わりの時刻を過ぎても終わりにしない
+    func isOver(at date: Date, status: RecordStatus) -> Bool { interval.end <= date && status != .inProgress }
 }
 
 struct ScheduleDaySegment: Identifiable, Hashable {

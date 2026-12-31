@@ -15,6 +15,8 @@ struct ScheduleTimelineView: View {
     var showsRecordControls = true
     /// 値が変わったら、開いたときの位置へ合わせ直す
     var focusRequest = 0
+    /// 重なる予定の一覧を開いた・閉じた
+    var onOverlapList: (Bool) -> Void = { _ in }
     @State private var overlapGroup: ScheduleTimelineLayout.OverlapGroup?
     @State private var didInitialScroll = false
     @State private var retainedContentHeight = 2160.0
@@ -56,7 +58,8 @@ struct ScheduleTimelineView: View {
                                 }
                             }
                             ForEach(bands) { band in
-                                eventBand(band, placements: placements, availableWidth: geometry.size.width)
+                                eventBand(band, placements: placements, availableWidth: geometry.size.width,
+                                          now: max(context.date, Date()))
                                     .zIndex(band.zIndex)
                                     .transition(reduceMotion ? .identity : .asymmetric(
                                         insertion: .opacity.combined(with: .offset(y: 8)), removal: .identity))
@@ -112,6 +115,7 @@ struct ScheduleTimelineView: View {
             }
             .frame(height: ScheduleTimelineLayout.viewportHeight)
         }
+        .onChange(of: overlapGroup != nil, perform: onOverlapList)
         .sheet(item: $overlapGroup) { group in
             OverlapListSheet(occurrences: group.placements(from: placements).map(\.segment.occurrence), category: category, status: status,
                              editDestination: editDestination, recordControls: recordControls) { overlapGroup = nil }
@@ -142,10 +146,12 @@ struct ScheduleTimelineView: View {
         }
     }
 
-    private func eventBand(_ band: ScheduleTimelineLayout.Band, placements: [ScheduleTimelineLayout.Placement], availableWidth: CGFloat) -> some View {
+    private func eventBand(_ band: ScheduleTimelineLayout.Band, placements: [ScheduleTimelineLayout.Placement], availableWidth: CGFloat, now: Date) -> some View {
         let placement = band.placement
         let occurrence = placement.segment.occurrence
         let schedule = occurrence.schedule
+        let hex = category(schedule)?.colorHex ?? Self.fallbackHex
+        let isOver = occurrence.isOver(at: now, status: status(occurrence))
         let shape = RoundedRectangle(cornerRadius: 10)
         return Group {
             if band.showsLabel {
@@ -172,9 +178,17 @@ struct ScheduleTimelineView: View {
             }
         }
         .frame(width: max(0, availableWidth - Self.timeColumnWidth - band.horizontalOffset), height: placement.height, alignment: .topLeading)
-        .background { CategoryBandBackground(hex: category(schedule)?.colorHex ?? Self.fallbackHex) }
+        .background {
+            // 終わった予定は、色の枠線だけにする。重なった予定が透けないように、カードの色を敷く
+            if isOver { Color.appCard } else { CategoryBandBackground(hex: hex) }
+        }
         .clipShape(shape)
-        .overlay { shape.stroke(Color.appInkFaint, lineWidth: 1).allowsHitTesting(false) }
+        .overlay {
+            Group {
+                if isOver { shape.strokeBorder(Color(hex: hex), lineWidth: 2) } else { shape.stroke(Color.appInkFaint, lineWidth: 1) }
+            }
+            .allowsHitTesting(false)
+        }
         .offset(x: Self.timeColumnWidth + band.horizontalOffset, y: placement.top)
     }
 

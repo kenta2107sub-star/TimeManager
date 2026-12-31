@@ -14,7 +14,7 @@ final class ExcuseViewModel: ObservableObject {
     /// 理由の画面を出すか
     @Published private(set) var isPresented: Bool
     /// 読み取りの画面（FR-30）が手前にある間は、開きも閉じもしない。同時に出すとどちらかが出ず、先に閉じると手前も一緒に閉じるため
-    var isCovered = false { didSet { updatePresentation() } }
+    @Published var isCovered = false { didSet { updatePresentation() } }
     @Published var selectedReason: ExcuseReason?
     @Published var reasonNote = ""
     @Published var validationErrorMessage: String?

@@ -29,6 +29,8 @@ final class HomeViewModel: ObservableObject {
     private let recordOwnerID: String?
     private var cancellables = Set<AnyCancellable>()
     private var wasAllProtectedDone = false
+    /// 日付ごとの、その前に約束を全部やった日の合計。予定か記録が変わったら捨てる
+    private var keptDays: [String: Int] = [:]
 
     init(firestoreService: FirestoreService = .shared, checkNotificationPermission: Bool = true, now: @escaping () -> Date = Date.init) {
         self.firestoreService = firestoreService
@@ -41,6 +43,7 @@ final class HomeViewModel: ObservableObject {
             .combineLatest(firestoreService.$records, firestoreService.$scheduleExceptions, firestoreService.$appliedScheduleRows)
             .receive(on: DispatchQueue.main)
             .sink { [weak self] schedules, records, _, _ in
+                self?.keptDays = [:]
                 self?.reload(schedules: schedules, records: records)
             }
             .store(in: &cancellables)
@@ -110,6 +113,34 @@ final class HomeViewModel: ObservableObject {
 
     func status(for schedule: Schedule) -> RecordStatus {
         todayStatuses[schedule.id] ?? .notStarted
+    }
+
+    // MARK: - ホームの絵（FR-33）
+
+    /// 表示している日の約束の様子
+    var picturePromises: [PicturePromise] {
+        let key = homeDate.dateKey
+        return HomePictureState.promises(todaySchedules, on: homeDate, record: { firestoreService.record(scheduleId: $0.id, date: key) },
+                                         icon: { category(for: $0)?.shownIcon })
+    }
+    /// 表示している日の約束のうち、計測中のものを最後に始めた時刻
+    var pictureStartedAt: Date? {
+        let key = homeDate.dateKey
+        return todaySchedules.filter(\.isProtectedTime).compactMap { firestoreService.record(scheduleId: $0.id, date: key) }
+            .filter { $0.status == .inProgress }.compactMap(\.actualStartAt).max()
+    }
+    /// 塔の階と、気球の旅の日数。表示している日の分の1を足す
+    var pictureDays: Int {
+        let key = homeDate.dateKey
+        if let days = keptDays[key] { return days + 1 }
+        let done = Set(firestoreService.records.filter { $0.status == .done }.map { $0.date + "_" + $0.scheduleId })
+        let schedules = firestoreService.scheduleLookup(calendar: .current)
+        let days = HomePictureState.keptDays(before: homeDate, doneDays: Set(done.map { String($0.prefix(10)) })) { date in
+            let promises = schedules(date).filter(\.isProtectedTime), key = date.dateKey
+            return !promises.isEmpty && promises.allSatisfy { done.contains(key + "_" + $0.id) }
+        }
+        keptDays[key] = days
+        return days + 1
     }
 
     /// 今日の「約束の時間」の達成率（%）。約束の時間が1件もない日は`nil`（見出しの円相リングで使用。

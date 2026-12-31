@@ -35,6 +35,7 @@ struct NativeTabContainer: UIViewControllerRepresentable {
     @Environment(\.locale) private var locale
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.scenePhase) private var scenePhase
 
     func makeCoordinator() -> Coordinator { Coordinator() }
 
@@ -63,6 +64,8 @@ struct NativeTabContainer: UIViewControllerRepresentable {
 
     private func root(_ tab: NativeTabContent) -> AnyView {
         AnyView(tab.content.appTextDefaults().environment(\.locale, locale).environment(\.dynamicTypeSize, dynamicTypeSize)
+            // 自分で作った`UIHostingController`の中には、届かないことがある
+            .environment(\.scenePhase, scenePhase)
             .environment(\.colorScheme, colorScheme).tint(Color(uiColor: tint))
             .environment(\.scheduleReturnContext, ScheduleReturnContext(
                 renderedRevision: router.programmaticSelectionRevision,

@@ -1,7 +1,7 @@
 import SwiftUI
 import UserNotifications
 
-/// SCR-11 設定（基本設計12-1）。一番上に、通知とアプリ休みが動いているかを出し、ほかは6つの絵から入る
+/// SCR-11 設定（基本設計12-1）。一番上に、通知とアプリ休みが動いているかを出す。次にホームの絵を選ぶ欄。ほかは6つの絵から入る
 struct SettingsView: View {
     @EnvironmentObject private var authViewModel: AuthViewModel
     @ObservedObject private var service: FirestoreService
@@ -28,6 +28,7 @@ struct SettingsView: View {
         ScrollView {
             VStack(spacing: 10) {
                 if !service.isMemoryOnly { SettingsStatusRow(openAppLock: openAppLock) }
+                HomePicturePicker()
                 entrances
             }
             .padding(.horizontal, 16).padding(.vertical, 10)

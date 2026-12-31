@@ -1,12 +1,15 @@
 import SwiftUI
 
 /// SCR-03 ホーム画面（FR-04一覧・FR-09実施記録・FR-14ストリーク表示）。タブバーの起点画面。
-/// デザイン：「絵日記帳」— 今の空の挿絵をマスキングテープで貼り、行は完了すると遅れ状況の
-/// バッジに切り替わる（2026-07-30：朱印「済」演出は廃止。ユーザー要望）。
+/// 一番上は、約束の進み具合で動く絵（`HomeSceneView`、FR-33）。
 struct HomeView: View {
     @StateObject private var viewModel: HomeViewModel
+    private static let margin: CGFloat = 20
     private let allowsScheduleEditing: Bool
     private let resetRequest: Int
+    /// 外から出した画面（理由の記録、バーコードの読み取り）に隠れているか
+    private let isCovered: Bool
+    @State private var isShowingOverlaps = false
     @StateObject private var interactionGate = ScheduleInteractionGate()
     @State private var retainedContentHeight: CGFloat = 0
     @State private var naturalContentHeight: CGFloat = 0
@@ -23,40 +26,15 @@ struct HomeView: View {
     @State private var savedScheduleSnapshot: SavedScheduleSnapshot?
     @State private var savedScheduleApply: SavedScheduleApplyViewModel?
     @Environment(\.scenePhase) private var scenePhase
-    @State private var underlineProgress: CGFloat = 0
     @State private var timelineFocus = 0
     @State private var leftAt: Date?
 
     @MainActor
-    init(viewModel: HomeViewModel? = nil, allowsScheduleEditing: Bool = true, resetRequest: Int = 0) {
+    init(viewModel: HomeViewModel? = nil, allowsScheduleEditing: Bool = true, resetRequest: Int = 0, isCovered: Bool = false) {
+        self.isCovered = isCovered
         self.allowsScheduleEditing = allowsScheduleEditing
         self.resetRequest = resetRequest
         _viewModel = StateObject(wrappedValue: viewModel ?? HomeViewModel())
-    }
-
-    /// 2026-07-30改訂：日付の見せ方を「日」を大きく・「月」「曜日」を添える形に分割した
-    /// （単調な1行表示から、日記の見出しらしい強弱のあるレイアウトへ変更。ユーザー要望）
-    private static let dayFormatter: DateFormatter = {
-        let formatter = DateFormatter()
-        formatter.locale = Locale(identifier: "ja_JP")
-        formatter.dateFormat = "d"
-        return formatter
-    }()
-    private static let monthFormatter: DateFormatter = {
-        let formatter = DateFormatter()
-        formatter.locale = Locale(identifier: "ja_JP")
-        formatter.dateFormat = "M月"
-        return formatter
-    }()
-    private static let weekdayFormatter: DateFormatter = {
-        let formatter = DateFormatter()
-        formatter.locale = Locale(identifier: "ja_JP")
-        formatter.dateFormat = "EEEE"
-        return formatter
-    }()
-
-    private var currentPhase: DayPhase {
-        DayPhase.from(hour: Calendar.current.component(.hour, from: Date()))
     }
 
     var body: some View {
@@ -114,7 +92,7 @@ struct HomeView: View {
         return ScrollView {
             VStack(alignment: .leading, spacing: 0) {
                 Color.clear.frame(height: 0).id("home-top")
-                AppLockAccessNotice()
+                AppLockAccessNotice().padding(.top, 12)
                 header
                     .padding(.bottom, 20)
                 if holidayUnresolved {
@@ -160,12 +138,12 @@ struct HomeView: View {
                         return AnyView(RecordStatusControl(status: status, delayText: viewModel.delayText(for: occurrence),
                                                            scheduleTitle: occurrence.schedule.title) { viewModel.startRecord(for: occurrence) }
                             .disabled(!viewModel.isDisplayingToday || viewModel.firestoreService.isMemoryOnly))
-                    }, showsRecordControls: viewModel.isDisplayingToday, focusRequest: timelineFocus)
+                    }, showsRecordControls: viewModel.isDisplayingToday, focusRequest: timelineFocus,
+                                         onOverlapList: { isShowingOverlaps = $0 })
                 }.padding(16).softCard().padding(.bottom, 16)
 
             }
-            .padding(.horizontal, 20)
-            .padding(.top, 12)
+            .padding(.horizontal, Self.margin)
             .padding(.bottom, 16)
             .fixedSize(horizontal: false, vertical: true)
             .background(GeometryReader { geometry in
@@ -203,9 +181,6 @@ struct HomeView: View {
             returnVisible = true
             returnScroll.onManualScroll = cancelHomeMotion
             driveHomeReturn()
-            withAnimation(.easeOut(duration: 0.7).delay(0.3)) {
-                underlineProgress = 1
-            }
         }
     }
 
@@ -283,36 +258,13 @@ struct HomeView: View {
 
     private var header: some View {
         VStack(alignment: .leading, spacing: 10) {
-            // 2026-08-01改訂：完了ごとに花が咲く演出（`IllustrationBloomOverlay`）を一旦廃止し、
-            // 独立していた日付欄（旧「巨大な数字＋縦アクセントバー」ブロック）を挿絵の中に統合した
-            // （ユーザー要望。花の演出は再検討まで保留のため`IllustrationBloomOverlay.swift`自体は
-            // 削除しない）
-            // 2026-08-01・4回目の追記：`dateOverlay`を`SkyScene`と同じZStack内（＝`TapedPicture`が
-            // 貼り絵演出のために掛けている`rotationEffect`の内側）に置いていたため、日付欄も挿絵ごと
-            // 斜めに傾いて見えていた（「斜めになっているので横並びにしてほしい」との指摘）。
-            // `TapedPicture`の外側に`overlay`として重ねる形に変更し、挿絵は傾いたまま日付欄だけ
-            // 水平を保つようにした
-            TapedPicture(tapeColor: currentPhase.shapeColor) {
-                SkyScene(phase: currentPhase)
-            }
-            .frame(height: 104)
-            .overlay { dateOverlay }
-            .overlay {
-                HStack {
-                    dayStepButton("chevron.left", label: "前日") { moveHomeDay(-1) }
-                    Spacer()
-                    dayStepButton("chevron.right", label: "翌日") { moveHomeDay(1) }
-                }
-                .padding(.horizontal, 4)
-            }
-            .padding(.top, 8)
-            .padding(.bottom, 6)
-
-            // 見出しの罫線は左から右へ筆が走るように引かれる
-            InkRule()
-                .trim(from: 0, to: underlineProgress)
-                .stroke(Color.appInkFaint, style: StrokeStyle(lineWidth: 1.2, lineCap: .round))
-                .frame(height: 4)
+            HomeSceneView(date: viewModel.homeDate, promises: viewModel.picturePromises, startedAt: viewModel.pictureStartedAt,
+                          days: { viewModel.pictureDays }, isTabSelected: returnVisible && returnContext.isSelected(.home),
+                          isCovered: isCovered || isShowingOverlaps || privateEditor != nil || showScheduleForm
+                            || savedScheduleSnapshot != nil || savedScheduleApply != nil,
+                          now: { viewModel.currentDate }, moveDay: moveHomeDay)
+                // 画面の端まで広げる
+                .padding(.horizontal, -Self.margin)
 
             if !viewModel.isDisplayingToday {
                 Button {
@@ -322,89 +274,6 @@ struct HomeView: View {
                 .buttonStyle(TextButtonStyle(fillsWidth: true))
                 .disabled(interactionGate.isSuppressed || returnScroll.isHomeDaySliding)
             }
-        }
-    }
-
-    /// 空の絵の色に関わらず読めるように、カードの色の丸に載せる
-    private func dayStepButton(_ symbol: String, label: String, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            Image(systemName: symbol).font(.body.weight(.bold)).foregroundStyle(Color.appLeafText)
-                .frame(width: 36, height: 36)
-                .background(Color.appCard, in: Circle())
-                .appShadow(.soft)
-                .frame(width: 44, height: 44)
-                .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .accessibilityLabel(label)
-    }
-
-    /// 今日の前後だけ、日付に言葉を添える
-    private var relativeDay: String? {
-        let calendar = Calendar.current
-        switch calendar.dateComponents([.day], from: calendar.startOfDay(for: viewModel.currentDate), to: calendar.startOfDay(for: viewModel.homeDate)).day {
-        case 0: return "今日"
-        case 1: return "明日"
-        case -1: return "昨日"
-        default: return nil
-        }
-    }
-
-    /// 挿絵（`SkyScene`）の中央に重ねる日付欄（2026-08-01新設。2026-08-01・4回目の追記：
-    /// ①`TapedPicture`の傾きの影響を受けないよう挿絵の外側に重ねる構成に変更（`header`参照）、
-    /// ②日付と月/曜日の間の仕切り線（`Capsule`）を復活、③土曜日は青系・日曜日は赤系に曜日の
-    /// 文字色を変える（それ以外の曜日は白のまま）。
-    /// - 台紙：うっすら透ける白（0.16opacity）の角丸（3回目で追加した実験的な構成のまま）
-    /// - 日付の数字：`currentPhase.shapeColor`（時間帯の差し色。3回目で「元の色」に戻したまま）
-    ///
-    /// 2026-08-04・5回目の追記：4回目の対策（挿絵の傾きの外側に配置）を実機で確認しても
-    /// まだ「斜めに見える」との指摘。真の原因は`rotationEffect`ではなく、`HStack`の
-    /// `.firstTextBaseline`揃えだったと判明：「4」（`.largeTitle`、約34pt）と「8月／火曜日」の
-    /// 2行スタック（`.footnote`＋`.caption2`、13pt前後）の文字サイズ差が大きく、両者の
-    /// ベースラインを揃えると「4」の上端だけが大きく突き出た非対称な台形状のシルエットになり、
-    /// これが背後の挿絵自体の傾きと重なって余計に「斜め」に見えていた（挿絵の傾きが直接
-    /// 台紙に伝わっていたわけではない）。`.firstTextBaseline`→`.center`に変更し、「4」と
-    /// 「月／曜日」ブロックの中心を横一直線に揃えることで解消した
-    private var dateOverlay: some View {
-        HStack(alignment: .center, spacing: 10) {
-            Text(Self.dayFormatter.string(from: viewModel.homeDate))
-                .font(.appFont(.largeTitle, weight: .black))
-                .tracking(-1.5)
-                .foregroundStyle(Color.appInk)
-
-            Capsule()
-                .fill(Color.appInkFaint)
-                .frame(width: 2.5, height: 26)
-
-            VStack(alignment: .leading, spacing: 2) {
-                Text(Self.monthFormatter.string(from: viewModel.homeDate) + (relativeDay.map { "・\($0)" } ?? ""))
-                    .font(.appFont(.footnote, weight: .bold))
-                    .foregroundStyle(Color.appInk)
-                Text(Self.weekdayFormatter.string(from: viewModel.homeDate))
-                    .font(.appFont(.footnote, weight: .bold))
-                    .foregroundStyle(weekdayAccentColor)
-            }
-        }
-        .padding(.horizontal, 18)
-        .padding(.vertical, 10)
-        .background(
-            RoundedRectangle(cornerRadius: 14, style: .continuous)
-                .fill(Color.appCard)
-        )
-        .shadow(color: .black.opacity(0.25), radius: 4, y: 1)
-        // 絵の高さは決まっているので、左右の矢印に重ならない大きさで止める
-        .dynamicTypeSize(...DynamicTypeSize.xxLarge)
-        .accessibilityElement(children: .combine)
-    }
-
-    /// 曜日文字の色（2026-08-01・4回目追加）。土曜＝青系（`appDayText`）、日曜＝赤系
-    /// （`appDuskText`。既存パレットに純粋な赤トークンがないため最も近いコーラル系を採用）、
-    /// それ以外は本文の色（2026-12-26：空の絵に白文字では読めないため、台紙を不透明にした）
-    private var weekdayAccentColor: Color {
-        switch Calendar.current.component(.weekday, from: viewModel.homeDate) {
-        case 1: return Color.appDuskText
-        case 7: return Color.appDayText
-        default: return .appInk
         }
     }
 

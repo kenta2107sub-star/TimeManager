@@ -31,10 +31,13 @@ groups['store'] = (
      'SavedScheduleOccurrenceTests', 'SavedScheduleRegressionTests', 'ScheduleFormOperationTests', 'ScheduleNotificationTests', 'GardenViewModelTests',
      'RecordTests', 'ScheduleTests', 'PromiseStoreTests', 'PromiseLockServiceTests'],
     files('Models', ('LiveActivityRecordIntents', 'ScheduledLockSettings', 'ScreenTimeSettings', 'TimeManagerActivityAttributes'))
-    + files('Utilities') + ['Extensions/Date+TimeManager', 'Resources/MockData', 'Views/Components/OperationResultBanner']
+    + files('Utilities') + files('Scenes', ('PicturePath',)) + ['Extensions/Date+TimeManager', 'Resources/MockData', 'Views/Components/OperationResultBanner']
     + files('Services', ('AppForegroundRefresh', 'DevicePromiseLockSystem', 'FirebaseAuthService', 'LiveActivityService', 'ScheduledLockService', 'ScreenTimeService'))
     + files('ViewModels', ('AppLockViewModel', 'AuthViewModel')),
     [], ['CommonStub', 'CombineStub', 'FirebaseStub', 'AppleStub'])
+
+# 線の読み取りは CGPath を作るので、Mac でだけ確かめる
+groups['guidance'] = ([t for t in groups['guidance'][0] if t != 'HomeSceneTests'], [s for s in groups['guidance'][1] if s != 'Scenes/PicturePath'], *groups['guidance'][2:])
 
 MISSING = r'^(?:@testable )?import (?:Combine|FirebaseFirestore|FirebaseAuth|CryptoKit|OSLog|UIKit|UserNotifications|WidgetKit|TimeManager|DeviceActivity|FamilyControls|ManagedSettings|CoreGraphics|SwiftUI)\n'
 def adapt(text):

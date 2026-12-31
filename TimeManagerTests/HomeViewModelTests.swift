@@ -91,6 +91,45 @@ final class HomeViewModelTests: XCTestCase {
         XCTAssertEqual(expectedComponents.day, todayComponents.day)
     }
 
+    // MARK: - ホームの絵（FR-33）
+
+    func testPictureCountsOnlyDaysWhenEveryPromiseWasDone() throws {
+        let today = try XCTUnwrap(Calendar.current.date(from: DateComponents(year: 2026, month: 12, day: 30, hour: 9)))
+        func daily(_ id: String, isPromise: Bool = true) -> Schedule {
+            Schedule(id: id, title: id, startTime: "07:00", endTime: "07:30", repeatType: .daily, repeatDays: [], categoryId: "run", isProtectedTime: isPromise,
+                     preNotifyMinutesList: [], followUpMinutesList: [])
+        }
+        func done(_ id: String, _ day: Int) -> Record { Record(scheduleId: id, date: "2026-12-\(day)", status: .done) }
+        let service = FirestoreService(
+            schedules: [daily("a"), daily("b"), daily("lunch", isPromise: false)],
+            categories: [Category(id: "run", name: "運動", colorHex: "#FF6B6B", isDefault: false, icon: "run")],
+            records: [done("a", 27), done("b", 27), done("a", 28), done("a", 29), done("b", 29), done("a", 30), done("b", 30)])
+        let viewModel = HomeViewModel(firestoreService: service, checkNotificationPermission: false, now: { today })
+        XCTAssertEqual(viewModel.pictureDays, 3, "27日と29日の2日に、今日の分の1を足す")
+        viewModel.showDay(try XCTUnwrap(Calendar.current.date(byAdding: .day, value: -2, to: today)))
+        XCTAssertEqual(viewModel.pictureDays, 2, "前の日を開くと、その日までで数える")
+        XCTAssertEqual(viewModel.picturePromises.map { $0.state(at: 1434) }.filter { $0 == .done }.count, 1)
+        XCTAssertEqual(viewModel.picturePromises.map(\.mimic), [.exercise, .exercise])
+        XCTAssertNil(viewModel.pictureStartedAt)
+    }
+
+    /// 数えた日数の控えは、予定か記録が変わったら捨てる
+    func testPictureDaysAreCountedAgainAfterAChange() async throws {
+        let today = try XCTUnwrap(Calendar.current.date(from: DateComponents(year: 2026, month: 12, day: 30, hour: 9)))
+        let promises = ["a", "b"].map { id in
+            Schedule(id: id, title: id, startTime: id == "a" ? "07:00" : "08:00", endTime: "08:30", repeatType: .daily, repeatDays: [], categoryId: "run",
+                     isProtectedTime: true, preNotifyMinutesList: [], followUpMinutesList: [])
+        }
+        let service = FirestoreService(schedules: promises, categories: [], records: [Record(scheduleId: "a", date: "2026-12-28", status: .done)],
+                                       savedScheduleUserID: "home-test")
+        let viewModel = HomeViewModel(firestoreService: service, checkNotificationPermission: false, now: { today })
+        try await Task.sleep(nanoseconds: 100_000_000)
+        XCTAssertEqual(viewModel.pictureDays, 1, "28日は、1つ残っている")
+        try await service.addScheduleException(ScheduleException(originalScheduleId: "b", date: "2026-12-28", overrideFields: ["isDeleted": "true"]), now: today)
+        try await Task.sleep(nanoseconds: 100_000_000)
+        XCTAssertEqual(viewModel.pictureDays, 2, "残っていた予定がその日だけ外れ、全部やった日になる")
+    }
+
     // MARK: - category(for:)（正常系・異常系）
 
     func test_category_returnsMatchingCategory() {
