@@ -101,6 +101,9 @@ targets:
       - path: TimeManager/Models/AppLockMonitoring.swift
       - path: TimeManager/Utilities/DelayPenalty.swift
       - path: TimeManager/Models/ScheduledLockSettings.swift
+      # FR-31：約束のアプリ休み。どの日にどのアプリを止めるかを、アプリ本体と共有する
+      - path: TimeManager/Models/PromiseLockPlan.swift
+      - path: TimeManager/Models/PromiseLockSettings.swift
       # 2026-08-08：AppLockFrame.activeWeekdaysがWeekday型を参照するため追加（Weekday.swift参照）
       - path: TimeManager/Models/Weekday.swift
     settings:

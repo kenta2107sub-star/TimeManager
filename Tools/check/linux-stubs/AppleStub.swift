@@ -79,6 +79,20 @@ final class UNUserNotificationCenter {
     func removeAllDeliveredNotifications() {}
 }
 
+/// 選んだアプリの代役。本物は中身の見えない印を持つ
+struct FamilyActivitySelection: Codable, Equatable {
+    var applicationTokens: Set<String> = [], categoryTokens: Set<String> = [], webDomainTokens: Set<String> = []
+    var hasTargets: Bool { !(applicationTokens.isEmpty && categoryTokens.isEmpty && webDomainTokens.isEmpty) }
+}
+struct DevicePromiseLockSystem: PromiseLockSystem {
+    var monitored: [String] { [] }
+    var reservedPlaces: Int { 0 }
+    func start(_ group: PromiseLockGroup) throws {}
+    func stop(_ names: [String]) {}
+    func shield(_ selection: FamilyActivitySelection, named name: String) {}
+    func unshield(_ name: String) {}
+}
+
 // 画面と端末の機能に触れる部品
 final class LiveActivityService {
     static let shared = LiveActivityService()

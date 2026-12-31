@@ -51,20 +51,20 @@ case "$NAME" in
     TESTS=(AppLockMonitoringTests)
     SOURCES=(Models/AppLockMonitoring) ;;
   guidance)
-    TESTS=(RecordGuidanceTests DelayPenaltyTests TimelineBandTests StartCheckTests)
-    SOURCES=("${COMMON[@]}" Models/WidgetScheduleEntry Models/StartRequest Utilities/StartCheck Utilities/RemainingTime Utilities/DelayPenalty) ;;
+    TESTS=(RecordGuidanceTests DelayPenaltyTests TimelineBandTests StartCheckTests PromiseLockPlanTests)
+    SOURCES=("${COMMON[@]}" Models/PromiseLockPlan Models/WidgetScheduleEntry Models/StartRequest Utilities/StartCheck Utilities/RemainingTime Utilities/DelayPenalty) ;;
   store)
     MODULE=TimeManager   # テストの中に TimeManager.型名 と書いた所がある
     OPT=-O               # 最適化なしだと、async の関数が待ち続けて止まることがある（Swift 5.9.2。linux-xctest.py と同じ）
     TESTS=(FirestoreServiceScheduleMatchingTests HomeViewModelTests PrivateEventRecurrenceTests PrivateEventTests RangeTimelineViewModelTests
            SavedScheduleOccurrenceTests SavedScheduleRegressionTests ScheduleFormOperationTests ScheduleNotificationTests GardenViewModelTests
-           RecordTests ScheduleTests PromiseStoreTests)
+           RecordTests ScheduleTests PromiseStoreTests PromiseLockServiceTests)
     SOURCES=(Extensions/Date+TimeManager Resources/MockData Views/Components/OperationResultBanner)
     for f in "$REPO"/TimeManager/{Models,Utilities,Services,ViewModels}/*.swift; do
       f="${f#$REPO/TimeManager/}"; f="${f%.swift}"
       case "${f##*/}" in   # 画面・Screen Time・ログインに触れるものは、代役か対象外
         LiveActivityRecordIntents|ScheduledLockSettings|ScreenTimeSettings|TimeManagerActivityAttributes) ;;
-        AppForegroundRefresh|FirebaseAuthService|LiveActivityService|ScheduledLockService|ScreenTimeService|AppLockViewModel|AuthViewModel) ;;
+        AppForegroundRefresh|DevicePromiseLockSystem|FirebaseAuthService|LiveActivityService|ScheduledLockService|ScreenTimeService|AppLockViewModel|AuthViewModel) ;;
         *) SOURCES+=("$f") ;;
       esac
     done ;;

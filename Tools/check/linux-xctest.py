@@ -29,10 +29,10 @@ def files(folder, skip=()):
 groups['store'] = (
     ['FirestoreServiceScheduleMatchingTests', 'HomeViewModelTests', 'PrivateEventRecurrenceTests', 'PrivateEventTests', 'RangeTimelineViewModelTests',
      'SavedScheduleOccurrenceTests', 'SavedScheduleRegressionTests', 'ScheduleFormOperationTests', 'ScheduleNotificationTests', 'GardenViewModelTests',
-     'RecordTests', 'ScheduleTests', 'PromiseStoreTests'],
+     'RecordTests', 'ScheduleTests', 'PromiseStoreTests', 'PromiseLockServiceTests'],
     files('Models', ('LiveActivityRecordIntents', 'ScheduledLockSettings', 'ScreenTimeSettings', 'TimeManagerActivityAttributes'))
     + files('Utilities') + ['Extensions/Date+TimeManager', 'Resources/MockData', 'Views/Components/OperationResultBanner']
-    + files('Services', ('AppForegroundRefresh', 'FirebaseAuthService', 'LiveActivityService', 'ScheduledLockService', 'ScreenTimeService'))
+    + files('Services', ('AppForegroundRefresh', 'DevicePromiseLockSystem', 'FirebaseAuthService', 'LiveActivityService', 'ScheduledLockService', 'ScreenTimeService'))
     + files('ViewModels', ('AppLockViewModel', 'AuthViewModel')),
     [], ['CommonStub', 'CombineStub', 'FirebaseStub', 'AppleStub'])
 

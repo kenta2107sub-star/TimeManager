@@ -451,6 +451,7 @@ final class FirestoreService: ObservableObject {
             } else {
                 NotificationService.shared.resetSchedules()
                 LiveActivityService.shared.dismissActivities(except: nil)
+                PromiseLockService.shared.signOut()
             }
         }
         appliedScheduleListener?.remove()

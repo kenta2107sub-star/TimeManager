@@ -348,6 +348,57 @@ final class PromiseChangeTests: XCTestCase {
         XCTAssertEqual(try occurrence(named, on: tomorrow)?.startTime, "23:00")
     }
 
+    // MARK: - アプリ休み（FR-31）
+
+    func testLockLengthEndsAtTheFirstClockTimeAfterTheStart() {
+        XCTAssertEqual(PromiseLock().minutes(start: "22:30", end: "23:30"), 60)
+        XCTAssertEqual(PromiseLock().minutes(start: "23:30", end: "00:30"), 60)
+        XCTAssertEqual(PromiseLock(until: "06:00").minutes(start: "22:30", end: "23:30"), 450)
+        XCTAssertEqual(PromiseLock(until: "06:00").minutes(start: "05:00", end: "05:30"), 60)
+        XCTAssertEqual(PromiseLock.clocks.first, "04:00")
+        XCTAssertEqual(PromiseLock.clocks.last, "11:00")
+        XCTAssertEqual(PromiseLock.clocks.count, 29)
+        var short = make()
+        short.support = PromiseSupport(nag: nil, lock: PromiseLock())
+        XCTAssertEqual(short.lockTimes?.end, "23:30")
+        short.endTime = "22:40"
+        XCTAssertNil(short.lockTimes, "15分より短いとiOSに登録できない")
+        short.isProtectedTime = false
+        XCTAssertNil(short.lockTimes)
+    }
+
+    func testAddingOrExtendingTheLockStartsTodayAndWeakeningStartsTomorrow() throws {
+        let toEnd = PromiseLock(), toMorning = PromiseLock(until: "06:00")
+        func locked(_ lock: PromiseLock?) -> (inout Schedule) -> Void { { $0.support = PromiseSupport(nag: .standard, lock: lock) } }
+        let added = try change(make(), locked(toEnd))
+        XCTAssertNil(added.pastVersions)
+        XCTAssertEqual(try occurrence(added, on: today)?.lockTimes?.end, "23:30")
+
+        let extended = try change(added, locked(toMorning))
+        XCTAssertNil(extended.pastVersions)
+        XCTAssertEqual(try occurrence(extended, on: today)?.lockTimes?.end, "06:00")
+
+        for (next, end) in [(toEnd, "23:30"), (nil, nil)] as [(PromiseLock?, String?)] {
+            let weakened = try change(extended, locked(next))
+            XCTAssertEqual(try occurrence(weakened, on: today)?.lockTimes?.end, "06:00")
+            XCTAssertEqual(try occurrence(weakened, on: tomorrow)?.lockTimes?.end, end)
+        }
+        // 約束をやめても、削除しても、今日の休みは残る
+        let stopped = try change(extended) { $0.isProtectedTime = false; $0.support = nil }
+        XCTAssertEqual(try occurrence(stopped, on: today)?.lockTimes?.end, "06:00")
+        XCTAssertNil(try occurrence(stopped, on: tomorrow)?.lockTimes)
+        XCTAssertTrue(stopped.mayLockApps)
+    }
+
+    func testMovingTheTimeMovesTheLockFromTomorrow() throws {
+        let locked = try change(make()) { $0.support = PromiseSupport(nag: .standard, lock: PromiseLock()) }
+        let moved = try change(locked) { $0.startTime = "21:00"; $0.endTime = "22:00" }
+        XCTAssertEqual(try occurrence(moved, on: today)?.lockTimes?.start, "22:30")
+        XCTAssertEqual(try occurrence(moved, on: today)?.lockTimes?.end, "23:30")
+        XCTAssertEqual(try occurrence(moved, on: tomorrow)?.lockTimes?.start, "21:00")
+        XCTAssertEqual(try occurrence(moved, on: tomorrow)?.lockTimes?.end, "22:00")
+    }
+
     func testSupportWithoutACodeKeepsTheOldShape() throws {
         let old = try JSONDecoder().decode(PromiseSupport.self, from: Data(#"{"nag":{"everyMinutes":5,"times":6}}"#.utf8))
         XCTAssertEqual(old, .standard)

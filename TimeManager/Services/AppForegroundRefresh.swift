@@ -25,6 +25,8 @@ extension ForegroundRefresh {
                 NotificationService.shared.refreshSchedules()
                 // FR-20：日付が変わっている可能性があるため、当日データを書き出し直す
                 store.updateWidgetData()
+                // FR-31：約束のアプリ休みを、60日先まで登録する
+                PromiseLockService.shared.refresh(from: store)
             },
             updateScreenTime: updateScreenTime
         ))
@@ -40,6 +42,7 @@ extension ForegroundRefresh {
             .sink { _ in
                 guard store.activeRecordOwnerID != nil, store.dataReadiness >= .local else { return }
                 Task { await LiveActivityService.shared.reconcile(occurrences: store.occurrences(overlapping: Date())) }
+                Task { @MainActor in PromiseLockService.shared.refresh(from: store) }
             }
         return refresh
     }()

@@ -75,7 +75,7 @@ enum ScheduledLockRegistrationError: Equatable, Identifiable {
     var message: String {
         switch self {
         case .maximumActivities:
-            return "監視の登録数が上限です。使える時間と時間帯ロックの合計を20件以下にしてください"
+            return "監視の登録数が上限です。使える時間・時間帯ロック・約束の休みの合計を20件以下にしてください"
         case .invalidInterval:
             return "指定した時間帯はScreen Timeの監視に登録できません。時刻を確認してください"
         case .authorizationRequired:

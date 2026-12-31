@@ -31,6 +31,8 @@ import ManagedSettings  // 2026-08-07：`ApplicationToken`/`ActivityCategoryToke
 struct AppLockView: View {
     @StateObject private var viewModel: AppLockViewModel
     @State private var reservationToCancel: ScheduledLockFrame?
+    /// 約束の枠から開いた予定
+    @State private var editingPromise: ScheduleOccurrence?
 
     @MainActor
     init(viewModel: AppLockViewModel? = nil) {
@@ -46,6 +48,9 @@ struct AppLockView: View {
             }
             .sheet(isPresented: $viewModel.isScheduledLockEditorPresented) {
                 ScheduledLockFrameEditSheet(viewModel: viewModel)
+            }
+            .sheet(item: $editingPromise) { occurrence in
+                NavigationStack { ScheduleEditDestination(occurrence: occurrence) }
             }
             .confirmationDialog(
                 "この予約を削除しますか？",
@@ -263,6 +268,13 @@ struct AppLockView: View {
             }
             .listRowBackground(Color.appCard)
 
+            if !isDated, !viewModel.promiseLocks.isEmpty {
+                Section(titled: "約束の休み") {
+                    ForEach(viewModel.promiseLocks) { entry in promiseLockCard(entry) }
+                }
+                .listRowBackground(Color.appCard)
+            }
+
             otherTabSection
 
             if !isDated, viewModel.canAddScheduledLockFrame {
@@ -275,11 +287,56 @@ struct AppLockView: View {
         .scrollContentBackground(.hidden)
     }
 
+    /// 約束から作った休み。時刻は予定に合わせて動くので、変えるときは予定の設定を開く（FR-31）
+    private func promiseLockCard(_ entry: PromiseLockService.Entry) -> some View {
+        TimelineView(.everyMinute) { context in promiseLockCard(entry, at: context.date) }
+    }
+
+    private func promiseLockCard(_ entry: PromiseLockService.Entry, at now: Date) -> some View {
+        // 休みの最中は、その次の回を出す。次の回がなければ、最中の回の予定を開けるようにする
+        let upcoming = entry.group.upcomingDay(after: now), running = entry.group.runningDay(at: now)
+        let day = (upcoming ?? running).flatMap(Date.mockDateFormatter.date(from:))
+        let next = upcoming.flatMap(Date.mockDateFormatter.date(from:))
+        let schedule = day.flatMap { day in FirestoreService.shared.schedules(on: day).first { $0.id == entry.group.scheduleID } }
+        return Button {
+            if let schedule, let day { editingPromise = ScheduleOccurrence(schedule: schedule, startDate: day) }
+        } label: {
+            VStack(alignment: .leading, spacing: 10) {
+                if let problem = entry.problem {
+                    FormErrorText(message: problem.message)
+                } else if running != nil, let text = entry.group.statusText(at: now) {
+                    Text(text).font(.appFont(.subheadline, weight: .bold)).foregroundStyle(Color.appDuskText)
+                }
+                HStack {
+                    Text(entry.group.timeText).font(.appFont(.title3, weight: .bold).monospacedDigit()).foregroundStyle(Color.appInk)
+                    Spacer()
+                    Text("約束").font(.appFont(.caption, weight: .bold)).foregroundStyle(Color.appLeafText)
+                        .padding(.horizontal, 8).padding(.vertical, 4)
+                        .background(Capsule().fill(Color.appLeafFaint))
+                }
+                Text([schedule.map { "「\($0.title)」" }, next.map { "次は" + $0.formatted(.dateTime.month().day().weekday().locale(Locale(identifier: "ja_JP"))) }]
+                    .compactMap { $0 }.joined(separator: " "))
+                    .font(.appFont(.subheadline, weight: .regular)).foregroundStyle(Color.appInkMuted)
+                HStack {
+                    SelectedAppsIconRow(selection: viewModel.promiseLockSelection(entry))
+                    if schedule != nil {
+                        Text("予定を編集").font(.appFont(.subheadline, weight: .bold)).foregroundStyle(Color.appLeafText)
+                    }
+                }
+            }
+            .padding(.vertical, 4)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .disabled(schedule == nil)
+    }
+
     /// もう一方のタブにあるロックを1行で知らせる。押すとそのタブへ移る（詳細設計16-5）
     @ViewBuilder
     private var otherTabSection: some View {
         let isUsageLimit = viewModel.selectedTab == .usageLimit
-        if isUsageLimit ? !viewModel.scheduledLockActiveFrames.isEmpty : !viewModel.activeFrames.isEmpty {
+        let hasScheduledLocks = !viewModel.scheduledLockActiveFrames.isEmpty || !viewModel.promiseLocks.isEmpty
+        if isUsageLimit ? hasScheduledLocks : !viewModel.activeFrames.isEmpty {
             Section {
                 // 行があるかどうかは時刻で変えない。時刻で消すと、毎分の更新も止まって出てこなくなる
                 TimelineView(.everyMinute) { context in

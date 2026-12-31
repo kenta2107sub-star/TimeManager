@@ -1,5 +1,6 @@
 import Foundation
 import Combine
+import FamilyControls
 
 enum EditScope {
     case thisOnly
@@ -11,6 +12,7 @@ enum ScheduleFormField: Hashable {
     case title
     case endTime
     case weekdays
+    case lock
 }
 
 /// FR-03登録・FR-04編集・FR-18誓いカード生成呼び出し・バリデーション。
@@ -43,6 +45,10 @@ final class ScheduleFormViewModel: ObservableObject {
     @Published var nag: PromiseNag? = .standard
     /// 始めるときに読む物（FR-30）。新しい約束では切っておく
     @Published var code: PromiseCode?
+    /// アプリ休み（FR-31）。新しい約束では切っておく
+    @Published var lock: PromiseLock? { didSet { validationErrors.removeValue(forKey: .lock) } }
+    /// 休みにするアプリ。予定とは別に、この端末の中だけに保存する
+    @Published var lockApps: FamilyActivitySelection { didSet { validationErrors.removeValue(forKey: .lock) } }
     @Published var motivationText = ""
 
     @Published var validationErrors: [ScheduleFormField: String] = [:]
@@ -57,6 +63,8 @@ final class ScheduleFormViewModel: ObservableObject {
 
     let editingSchedule: Schedule?
     let firestoreService: FirestoreService
+    private let lockService: PromiseLockService
+    private let openedLockApps: FamilyActivitySelection
     /// 「この回のみ」編集の対象日（ホーム画面からは今日、カレンダー画面からは選択日が渡される）
     private let targetDate: Date
     private let isPersonalizableAppliedSchedule: Bool
@@ -92,7 +100,11 @@ final class ScheduleFormViewModel: ObservableObject {
     }
 
     init(editing schedule: Schedule? = nil, firestoreService: FirestoreService = .shared, targetDate: Date = Date(),
-         allowsAppliedPersonalization: Bool = false) {
+         allowsAppliedPersonalization: Bool = false, lockService: PromiseLockService? = nil) {
+        let lockService = lockService ?? .shared
+        self.lockService = lockService
+        openedLockApps = schedule.flatMap { lockService.selection(for: $0.id) } ?? FamilyActivitySelection()
+        lockApps = openedLockApps
         editingSchedule = schedule
         self.firestoreService = firestoreService
         self.targetDate = targetDate
@@ -123,6 +135,7 @@ final class ScheduleFormViewModel: ObservableObject {
             if schedule.isProtectedTime {
                 nag = schedule.promiseSupport.nag
                 code = schedule.promiseSupport.code
+                lock = schedule.promiseSupport.lock
             }
             motivationText = schedule.motivationText ?? ""
         } else {
@@ -209,13 +222,57 @@ final class ScheduleFormViewModel: ObservableObject {
                 validationErrors[.weekdays] = "曜日を1つ以上選択してください"
             }
         }
+        if let lockError { validationErrors[.lock] = lockError }
         return validationErrors.isEmpty
+    }
+
+    private var lockError: String? {
+        guard isProtectedTime, lock != nil else { return nil }
+        // 1回だけなら短くできる（その回は休みにしない）。「今後すべて」を選んだ後に、もう一度確かめる
+        let canBeSingle = isEditMode && repeatsEnabled && editingSchedule?.repeatType != .once && !switchesAppliedScheduleToManual
+            && allowsSingleOccurrenceEdit
+        if !canBeSingle, isLockTooShort { return Self.shortLockMessage }
+        // 入れ直した後や別のiPhoneで、休みに関わらない変更まで止めない
+        let isNew = editingSchedule?.promiseSupport.lock == nil
+        if isNew || changesLockApps, !lockApps.hasTargets { return "休みにするアプリを選んでください" }
+        if isNew, !lockService.hasRoom(for: editingSchedule?.id ?? newScheduleID) {
+            return "アプリ休みは合計20件までです。ほかの休みを減らしてください"
+        }
+        return nil
+    }
+
+    static let shortLockMessage = "アプリ休みは15分以上にしてください。「決めた時刻まで」を選ぶと、長くできます"
+
+    /// 「今後すべて」で保存する内容の休みが、短すぎて登録できないか。1回だけ短くした回を開いて名前を直すときは当たらない
+    private var isLockTooShort: Bool {
+        let draft = buildSchedule(pledge: nil)
+        let saved = editingSchedule.map { futureEdit(of: $0, draft: draft).schedule } ?? draft
+        return saved.promiseSupport.lock != nil && saved.lockTimes == nil
+    }
+
+    /// 「この回だけ」で保存すると、短すぎてその日の休みが掛からなくなるか
+    var singleOccurrenceSkipsLock: Bool {
+        let draft = buildSchedule(pledge: nil)
+        return allowsSingleOccurrenceEdit && draft.promiseSupport.lock != nil && draft.lockTimes == nil
+    }
+
+    /// 休みにするアプリを選び直したか。予定の内容には表れない
+    var changesLockApps: Bool { isProtectedTime && lock != nil && lockApps != openedLockApps }
+
+    /// 今日の休みから減らせないアプリがあるか
+    private var keepsLockAppsToday: Bool {
+        editingSchedule.flatMap { firestoreService.fixedPromiseToday(id: $0.id) }?.promiseSupport.lock != nil
+    }
+
+    /// 開いたときに選んでいたアプリを外したか。今日の約束の休みでは、明日から外れる
+    private var removesLockAppsFromTomorrow: Bool {
+        changesLockApps && lockApps.adding(openedLockApps) != lockApps && keepsLockAppsToday
     }
 
     var allowsSingleOccurrenceEdit: Bool {
         // 周期・曜日・祝日の条件の変更は、1回だけの変更に含めない（FR-04）
         guard let openedDraft, repeatsEnabled else { return true }
-        guard restoredWeekdays.isEmpty else { return false }
+        guard restoredWeekdays.isEmpty, !changesLockApps else { return false }
         let draft = buildSchedule(pledge: nil)
         // 補助は1回だけの変更に含めない。今日の約束を1回だけ弱めることもできない（FR-32）
         guard !draft.isProtectedTime || draft.support == openedDraft.support, !(isToday && changesPromiseFromTomorrow) else { return false }
@@ -289,6 +346,11 @@ final class ScheduleFormViewModel: ObservableObject {
             pendingEditScopeSchedule = editingSchedule
             return false
         }
+        if scope != .thisOnly, isLockTooShort {
+            pendingEditScopeSchedule = nil
+            validationErrors[.lock] = Self.shortLockMessage
+            return false
+        }
 
         isSaving = true
         // 保存直後にアプリがバックグラウンドに回っても、Firestoreへの書き込みと通知の
@@ -296,6 +358,8 @@ final class ScheduleFormViewModel: ObservableObject {
         // HomeViewModel.toggleStatusと同種の不具合対策）
         let savedTitle = title
         let startsTomorrow = scope != .thisOnly && changesPromiseFromTomorrow
+        // 保存すると今日の回の見え方が変わることがあるので、先に調べておく
+        let savesLockApps = scope != .thisOnly && changesLockApps, keepsLockApps = keepsLockAppsToday
         let didSucceed = await BackgroundTaskRunner.withProtection(name: "ScheduleForm.save", enabled: !firestoreService.isMemoryOnly) {
             guard canWriteForOpenedOwner else { return false }
             let didWrite: Bool
@@ -310,6 +374,12 @@ final class ScheduleFormViewModel: ObservableObject {
                 didWrite = await write(schedule, scope: scope)
             }
             guard didWrite, canWriteForOpenedOwner else { return false }
+            if savesLockApps {
+                // 「いつもの日」から切り替えた予定は、新しいIDになる
+                let id = switchesToManual ? manualSwitch?.replacement.id : editingSchedule?.id ?? newScheduleID
+                if let id { lockService.setSelection(lockApps, for: id, keepsToday: keepsLockApps) }
+            }
+            lockService.refresh(from: firestoreService)
             if !firestoreService.isMemoryOnly { NotificationService.shared.refreshSchedules() }
             return true
         }
@@ -330,6 +400,7 @@ final class ScheduleFormViewModel: ObservableObject {
     /// 今の入力を「今後すべて」で保存したとき、今日の約束が変わらず、明日から変わるか
     var changesPromiseFromTomorrow: Bool {
         guard let editingSchedule else { return false }
+        if removesLockAppsFromTomorrow { return true }
         let edit = futureEdit(of: editingSchedule, draft: buildSchedule(pledge: nil))
         // 名前・カテゴリ・メモは今日から効く。明日からの変更が既に決まっていても、それを今回の変更とみなさない
         guard edit.changesRecurrence || !edit.changedKeys.isSubset(of: ["title", "categoryId", "motivationText"]) else { return false }
@@ -464,6 +535,7 @@ final class ScheduleFormViewModel: ObservableObject {
                     try await firestoreService.deleteSchedule(id: editingSchedule.id)
                 }
                 guard canWriteForOpenedOwner else { return false }
+                lockService.refresh(from: firestoreService)
                 if !firestoreService.isMemoryOnly { NotificationService.shared.refreshSchedules() }
                 return true
             } catch FirestoreServiceError.documentNotFound {
@@ -527,7 +599,7 @@ final class ScheduleFormViewModel: ObservableObject {
         schedule.recurrenceStartDay = schedule.repeatType == .once ? nil : editingSchedule?.recurrenceStartDay
         if isProtectedTime {
             // 変えていなければ、保存済みの形のままにする。開いただけの約束に、変更ありとしない
-            let opened = editingSchedule?.support, support = PromiseSupport(nag: nag, code: code)
+            let opened = editingSchedule?.support, support = PromiseSupport(nag: nag, code: code, lock: lock)
             schedule.support = support == opened ?? .standard ? opened : support
         }
         return schedule

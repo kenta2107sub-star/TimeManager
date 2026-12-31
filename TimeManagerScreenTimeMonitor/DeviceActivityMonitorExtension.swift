@@ -42,6 +42,10 @@ final class DeviceActivityMonitorExtension: DeviceActivityMonitor {
     /// 達した枠と、許容時間が0分の枠はロックを保つ（以前は、アプリを開くだけでロックが外れていた）
     override func intervalDidStart(for activity: DeviceActivityName) {
         super.intervalDidStart(for: activity)
+        if activity.rawValue.hasPrefix(PromiseLockGroup.namePrefix) {
+            handlePromiseLockStart(name: activity.rawValue)
+            return
+        }
         if let scheduledFrameID = ScheduledLockFrame.id(from: activity) {
             handleScheduledLockStart(frameID: scheduledFrameID)
             return
@@ -59,12 +63,27 @@ final class DeviceActivityMonitorExtension: DeviceActivityMonitor {
     /// FR-25：時間帯の終了時は、曜日にかかわらず発火元の名前付きStoreだけを解除する。
     override func intervalDidEnd(for activity: DeviceActivityName) {
         super.intervalDidEnd(for: activity)
+        if activity.rawValue.hasPrefix(PromiseLockGroup.namePrefix) {
+            removeShield(storeName: ManagedSettingsStore.Name(activity.rawValue))
+            return
+        }
         guard let frameID = ScheduledLockFrame.id(from: activity) else { return }
         removeShield(
             storeName: ManagedSettingsStore.Name(
                 ScheduledLockFrame.activityPrefix + frameID.uuidString
             )
         )
+    }
+
+    /// FR-31：監視は毎日くり返すので、始まった日が約束の日の一覧にあるときだけロックする
+    private func handlePromiseLockStart(name: String) {
+        let storeName = ManagedSettingsStore.Name(name)
+        // 開始時刻よりわずかに早く呼ばれても、その日の回とみなす
+        guard let selection = PromiseLockSettingsStore().load().shieldedSelection(named: name, at: Date().addingTimeInterval(PromiseLockPlan.startTolerance)) else {
+            removeShield(storeName: storeName)
+            return
+        }
+        applyShield(for: selection, storeName: storeName)
     }
 
     private func handleScheduledLockStart(frameID: UUID) {

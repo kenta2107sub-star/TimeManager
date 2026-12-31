@@ -108,6 +108,10 @@ def main():
         # 読む物（code）と、始め方（startMethod）も省略できる項目（FR-30）
         coded = {"support": dict(nag, code={"name": "歯磨き粉", "kind": "org.gs1.EAN-13", "value": "4900000000000"})}
         commit("約束に読む物を足す", [put(f"{user}/schedules/s2", coded, mask=list(coded), exists=True), bump(uid)], me, 200)
+        # アプリ休み（lock）も省略できる項目。終わりの時刻を省くと、約束の終了まで（FR-31）
+        for lock in ({}, {"until": "06:00"}):
+            locked = {"support": dict(coded["support"], lock=lock)}
+            commit(f"約束にアプリ休みを足す（{lock.get('until', '終了まで')}）", [put(f"{user}/schedules/s2", locked, mask=list(locked), exists=True), bump(uid)], me, 200)
         for method in ("code", "withoutCode"):
             begun = {"scheduleId": "s2", "date": "2026-12-31", "status": "inProgress", "startMethod": method}
             commit(f"始め方を残して開始する（{method}）", [cat("study"), put(f"{user}/records/s2_2026-12-31", begun, mask=list(begun)), bump(uid)], me, 200)

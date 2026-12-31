@@ -17,7 +17,7 @@ struct ScheduleFormView: View {
     @State private var isConfirmingDiscard = false
     /// 開いたときの入力。変えたまま閉じるときの確認に使う
     @State private var openedInput: Schedule?
-    private var hasChanges: Bool { openedInput.map { $0 != viewModel.input } ?? false }
+    private var hasChanges: Bool { viewModel.changesLockApps || openedInput.map { $0 != viewModel.input } ?? false }
 
     init(viewModel: ScheduleFormViewModel, onSaved: @escaping () -> Void) {
         self.viewModel = viewModel
@@ -109,9 +109,10 @@ struct ScheduleFormView: View {
             }
             Button("やめる", role: .cancel) {}
         } message: {
-            Text(viewModel.changesPromiseFromTomorrow
-                ? "今日の約束は変わりません。「今後すべて」は、明日からの回が変わります。過去の回と成績は残ります。"
-                : "「今後すべて」は、今日以降の回が変わります。過去の回と成績は残ります。今日の回が始まっていれば、明日からです。")
+            Text((viewModel.singleOccurrenceSkipsLock ? "15分より短いので、「この回だけ」にすると、その日はアプリ休みになりません。" : "")
+                + (viewModel.changesPromiseFromTomorrow
+                    ? "今日の約束は変わりません。「今後すべて」は、明日からの回が変わります。過去の回と成績は残ります。"
+                    : "「今後すべて」は、今日以降の回が変わります。過去の回と成績は残ります。今日の回が始まっていれば、明日からです。"))
         }
         .confirmationDialog(
             viewModel.editingSchedule?.repeatType == .once ? "この予定を削除しますか？" : "どの回を削除しますか？",
@@ -341,6 +342,7 @@ struct ScheduleFormView: View {
                     )
                     NagPicker(nag: $viewModel.nag)
                     StartCodePicker(code: $viewModel.code, service: viewModel.firestoreService)
+                    PromiseLockPicker(viewModel: viewModel)
                 }
                 .transition(.opacity)
             }

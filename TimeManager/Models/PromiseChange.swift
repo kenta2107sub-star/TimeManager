@@ -10,7 +10,8 @@ struct PromiseChange {
 
     init(from current: Schedule, to edited: Schedule) {
         let old = current.promiseSupport, new = edited.promiseSupport
-        let merged = PromiseSupport(nag: Self.stronger(old.nag, new.nag), code: Self.kept(old.code, new.code))
+        let merged = PromiseSupport(nag: Self.stronger(old.nag, new.nag), code: Self.kept(old.code, new.code),
+                                    lock: Self.longer(old.lock, new.lock, in: current))
         var today = current
         today.preNotifyMinutesList += edited.preNotifyMinutesList.filter { !current.preNotifyMinutesList.contains($0) }
         today.followUpMinutesList += edited.followUpMinutesList.filter { !current.followUpMinutesList.contains($0) }
@@ -26,6 +27,13 @@ struct PromiseChange {
     private static func kept(_ old: PromiseCode?, _ new: PromiseCode?) -> PromiseCode? {
         guard let old, let new else { return old ?? new }
         return old.isSameItem(as: new) ? new : old
+    }
+
+    /// 今日の回のアプリ休み。足すのと延ばすのは今日から、切るのと短くするのは明日から。長さは今日の時刻で比べる
+    private static func longer(_ old: PromiseLock?, _ new: PromiseLock?, in today: Schedule) -> PromiseLock? {
+        guard let old, let new else { return old ?? new }
+        func minutes(_ lock: PromiseLock) -> Int { lock.minutes(start: today.startTime, end: today.endTime) }
+        return minutes(new) >= minutes(old) ? new : old
     }
 
     private static func stronger(_ old: PromiseNag?, _ new: PromiseNag?) -> PromiseNag? {

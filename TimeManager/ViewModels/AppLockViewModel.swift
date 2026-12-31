@@ -34,13 +34,17 @@ final class AppLockViewModel: ObservableObject {
 
     private let screenTimeService: ScreenTimeService
     private let scheduledLockService: ScheduledLockService
+    private let promiseLockService: PromiseLockService
 
     init(
         screenTimeService: ScreenTimeService = .shared,
-        scheduledLockService: ScheduledLockService = .shared
+        scheduledLockService: ScheduledLockService = .shared,
+        promiseLockService: PromiseLockService = .shared
     ) {
         self.screenTimeService = screenTimeService
         self.scheduledLockService = scheduledLockService
+        self.promiseLockService = promiseLockService
+        promiseLockService.$entries.assign(to: &$promiseLocks)
         screenTimeService.$authorizationStatus.assign(to: &$authorizationStatus)
         screenTimeService.$settings.assign(to: &$settings)
         screenTimeService.$yesterdayDelayBreakdownByFrameId.assign(to: &$yesterdayDelayBreakdownByFrameId)
@@ -59,6 +63,8 @@ final class AppLockViewModel: ObservableObject {
     @Published var selectedTab: LockTab = .usageLimit
     @Published private(set) var scheduledLockRepeat: ScheduledLockRepeat = .weekdays
     @Published private(set) var scheduledLockSettings: ScheduledLockSettings = .default
+    /// 約束から作ったアプリ休み（FR-31）。時刻は予定に合わせて動くので、ここからは変えられない
+    @Published private(set) var promiseLocks: [PromiseLockService.Entry] = []
     @Published var scheduledLockEditingFrame: ScheduledLockFrame?
     @Published var isScheduledLockEditorPresented = false
     @Published var isScheduledLockPickerPresented = false
@@ -196,7 +202,17 @@ final class AppLockViewModel: ObservableObject {
             return NowLock(id: frame.id, selection: frame.restrictedSelection, text: text,
                            isLocked: shouldShield(frame: frame, now: date, calendar: calendar), tab: .scheduledLock, kind: kind)
         }
-        return Self.ordered(limits + schedules)
+        let promises = promiseLocks.compactMap { entry -> NowLock? in
+            guard let text = entry.group.statusText(at: date) else { return nil }
+            return NowLock(id: UUID(), selection: promiseLockSelection(entry), text: entry.problem?.message ?? text,
+                           isLocked: entry.problem == nil && entry.group.runningDay(at: date) != nil, tab: .scheduledLock, kind: .weekdays,
+                           isBroken: entry.problem != nil)
+        }
+        return Self.ordered(limits + schedules + promises)
+    }
+
+    func promiseLockSelection(_ entry: PromiseLockService.Entry) -> FamilyActivitySelection {
+        entry.group.days.first.flatMap { promiseLockService.selection(for: entry.group.scheduleID, on: $0) } ?? FamilyActivitySelection()
     }
 
     func todayAllowance(for frame: AppLockFrame) -> Int? {
