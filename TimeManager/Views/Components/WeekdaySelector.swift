@@ -1,17 +1,18 @@
 import SwiftUI
 
-/// 7つの丸トグルチップで曜日を複数選択するコンポーネント。もとはFR-03のスケジュール登録画面
+/// 7つの四角いボタンで曜日を複数選択するコンポーネント（2026-12-31に丸から変更。基本設計12-1）。もとはFR-03のスケジュール登録画面
 /// （`ScheduleFormView.swift`）専用の`private struct`だったが、FR-22（アプリロックの対象曜日設定）
 /// でも同じUIが必要になったため、`Views/Components/`へ共有コンポーネントとして切り出した
-/// （2026-08-07。見た目・挙動は変更なし）
+/// （2026-08-07）
 struct WeekdaySelector: View {
     @Binding var selectedDays: Set<Weekday>
     var condition: WeeklyDayCondition = .includeHolidays
-    /// 保存スケジュールの上書きで外れている曜日。選ばれていない間は点線の丸で示す
+    /// いつもの日の上書きで外れている曜日。選ばれていない間は点線の枠で示す
     var excludedDays: Set<Weekday> = []
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
+        let shape = RoundedRectangle(cornerRadius: DesignTokens.cornerRadiusChip, style: .continuous)
         HStack(spacing: 0) {
             ForEach(Weekday.allCases) { day in
                 let isSelected = selectedDays.contains(day)
@@ -22,20 +23,22 @@ struct WeekdaySelector: View {
                     else { selectedDays.insert(day) }
                 } label: {
                     Text(day.shortLabel)
-                        .font(.appFont(.subheadline, weight: .bold))
+                        .font(.appFont(.body))
                         .lineLimit(1).minimumScaleFactor(0.6)
-                        .frame(width: 38, height: 38)
-                        .background(isSelected ? Color.appButton : Color.appCard, in: Circle())
-                        .foregroundStyle(isSelected ? Color.appButtonText : Color.appInk)
+                        .frame(maxWidth: .infinity, minHeight: 44)
+                        .background(isSelected ? Color.appButton : Color.appPaper, in: shape)
+                        .foregroundStyle(isSelected ? Color.appButtonText : Color.appInkMuted)
                         .overlay {
                             if !isSelected && excludedDays.contains(day) {
-                                Circle().strokeBorder(Color.appInkMuted, style: StrokeStyle(lineWidth: 1.5, dash: [3, 2.5]))
-                            } else {
-                                Circle().strokeBorder(Color.appOutline, lineWidth: isSelected ? 0 : 1)
+                                shape.strokeBorder(Color.appInkMuted, style: StrokeStyle(lineWidth: 1.5, dash: [3, 2.5]))
+                            } else if !isSelected {
+                                // 暗い表示では、枠がないとボタンの形が見えにくい
+                                shape.strokeBorder(Color.appInkFaint)
                             }
                         }
                         .animation(reduceMotion ? nil : DesignTokens.completionAnimation, value: isSelected)
-                        .frame(maxWidth: .infinity, minHeight: 44)
+                        // すき間も押せるように、余白をボタンの内側に入れる
+                        .padding(.horizontal, 2)
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)

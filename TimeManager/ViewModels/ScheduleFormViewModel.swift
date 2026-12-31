@@ -55,6 +55,8 @@ final class ScheduleFormViewModel: ObservableObject {
     @Published var isSaving = false
     @Published private(set) var saveErrorMessage: String?
     @Published var pendingEditScopeSchedule: Schedule?
+    /// 「今日」と「明日から」を並べて見せる画面（SCR-13）を出しているか
+    @Published var isReviewingChange = false
     /// FR-04 Step4・ERR-11（2026-07-30追加）：編集対象のドキュメントが同時編集等で
     /// 既に削除されていた場合にtrueになる。Viewはこれをトリガーにアラートを表示し、
     /// 確認後に一覧へ戻す
@@ -77,7 +79,17 @@ final class ScheduleFormViewModel: ObservableObject {
     /// 「毎日」の予定で、戻すと選んだ曜日
     @Published private(set) var restoredDailyWeekdays: Set<Weekday> = []
     /// 長さを保つために覚えておく、直前の開始時刻
-    private var previousStart: String?
+    private var previousStart = ""
+    /// 切る前の補助。入れ直したら、同じ内容に戻す。予定の設定と約束の変更の両方で使う
+    private var silencedNotices: (nag: PromiseNag?, before: [Int], after: [Int])?
+    private var lastCode: PromiseCode?
+    private var lastLock: PromiseLock?
+    /// 開いたときに選ばれていた曜日
+    private var openedDays: Set<Weekday> = []
+    /// 土日を選んだために「祝日は休み」を外した。平日だけに戻したら入れ直す
+    private var droppedHolidayRest = false
+    /// 約束の変更の画面が手前にある間に、予定が消えていると分かった
+    private var isMissingBehindReview = false
     private lazy var newScheduleID = "sch_\(UUID().uuidString.prefix(8))"
 
     private enum Operation {
@@ -113,41 +125,174 @@ final class ScheduleFormViewModel: ObservableObject {
         excludedWeekdays = schedule.flatMap { opened in firestoreService.schedules.first { $0.id == opened.id } }?
             .indefinitelyExcludedWeekdays ?? []
         onceDate = targetDate
+        // 2026-08-01：先頭カテゴリの自動選択をやめ、未選択（空文字）から始める
+        // （ユーザー要望。保存時にvalidate()で未選択エラーとする）
+        categoryId = schedule?.categoryId ?? ""
+        previousStart = Self.hhmm(from: startTime)
         if let schedule {
-            title = schedule.title
-            startTime = Self.date(fromHHmm: schedule.startTime)
-            endTime = Self.date(fromHHmm: schedule.endTime)
-            previousStart = schedule.startTime
-            repeatsEnabled = schedule.repeatType != .once
-            repeatType = schedule.repeatType == .once ? .daily : schedule.repeatType
-            let condition = schedule.repeatType == .weekly ? (schedule.weekdayCondition ?? .includeHolidays) : .includeHolidays
-            weekdayCondition = condition
-            weekdayConditionNotice = condition.legacyDaysNotice(for: schedule.repeatDays)
-            repeatDays = Set(schedule.repeatDays.filter(condition.allowsSelection(of:))).subtracting(excludedWeekdays)
-            if let dateString = schedule.date, let parsedDate = Date.mockDateFormatter.date(from: dateString) {
-                onceDate = parsedDate
-            }
-            categoryId = schedule.categoryId
-            isProtectedTime = schedule.isProtectedTime
-            preNotifyMinutesList = schedule.preNotifyMinutesList
-            followUpMinutesList = schedule.followUpMinutesList
-            // 約束でない予定を約束に変えたときは、最初の値から始める
-            if schedule.isProtectedTime {
-                nag = schedule.promiseSupport.nag
-                code = schedule.promiseSupport.code
-                lock = schedule.promiseSupport.lock
-            }
-            motivationText = schedule.motivationText ?? ""
+            load(schedule)
         } else {
-            // 2026-08-01：先頭カテゴリの自動選択をやめ、未選択（空文字）から始める
-            // （ユーザー要望。保存時にvalidate()で未選択エラーとする）
-            categoryId = ""
-            onceDate = targetDate
+            // 新しい予定は、カテゴリを1つ選べば約束として保存できる形から始める（基本設計12-1）
+            isProtectedTime = true
+            preNotifyMinutesList = Self.defaultPreNotify
+            followUpMinutesList = Self.defaultFollowUp
         }
         openedDraft = schedule.map { buildSchedule(pledge: $0.pledge) }
+        openedDays = selectedDays
         firestoreService.$categories
             .receive(on: DispatchQueue.main)
             .assign(to: &$categories)
+    }
+
+    static let defaultPreNotify = [10]
+    static let defaultFollowUp = [5]
+
+    /// 保存済みの内容を入力欄に入れる
+    private func load(_ schedule: Schedule) {
+        title = schedule.title
+        startTime = Self.date(fromHHmm: schedule.startTime)
+        endTime = Self.date(fromHHmm: schedule.endTime)
+        previousStart = schedule.startTime
+        repeatsEnabled = schedule.repeatType != .once
+        repeatType = schedule.repeatType == .once ? .daily : schedule.repeatType
+        let condition = schedule.repeatType == .weekly ? (schedule.weekdayCondition ?? .includeHolidays) : .includeHolidays
+        weekdayCondition = condition
+        weekdayConditionNotice = condition.legacyDaysNotice(for: schedule.repeatDays)
+        repeatDays = Set(schedule.repeatDays.filter(condition.allowsSelection(of:))).subtracting(excludedWeekdays)
+        onceDate = schedule.date.flatMap(Date.mockDateFormatter.date(from:)) ?? targetDate
+        categoryId = schedule.categoryId
+        isProtectedTime = schedule.isProtectedTime
+        preNotifyMinutesList = schedule.preNotifyMinutesList
+        followUpMinutesList = schedule.followUpMinutesList
+        // 約束でない予定を約束に変えたときは、最初の値から始める
+        nag = schedule.isProtectedTime ? schedule.promiseSupport.nag : .standard
+        code = schedule.promiseSupport.code
+        lock = schedule.promiseSupport.lock
+        motivationText = schedule.motivationText ?? ""
+    }
+
+    // MARK: - 絵を押す操作（基本設計12-1「予定の設定」）
+
+    private var startMinutes: Int { ClockText.minutes(Self.hhmm(from: startTime)) }
+    /// 予定の長さ（分）
+    var lengthMinutes: Int { (ClockText.minutes(Self.hhmm(from: endTime)) - startMinutes + 1440) % 1440 }
+
+    /// 開始を動かす。長さは保つ
+    func moveStart(by minutes: Int) {
+        startTime = Self.date(fromHHmm: ClockText.hhmm(startMinutes + minutes))
+        startTimeDidChange()
+    }
+
+    func moveEnd(by minutes: Int) {
+        let length = lengthMinutes + minutes
+        guard length > 0, length < 1440 else { return }
+        setLength(length)
+    }
+
+    func setLength(_ minutes: Int) {
+        endTime = Self.date(fromHHmm: ClockText.hhmm(startMinutes + minutes))
+        validationErrors.removeValue(forKey: .endTime)
+    }
+
+    /// くり返す曜日。1つもなければ1回だけの予定、7つすべてなら毎日
+    var selectedDays: Set<Weekday> {
+        guard repeatsEnabled else { return [] }
+        return repeatType == .weekly ? repeatDays : Set(Weekday.allCases).subtracting(stillExcludedWeekdays)
+    }
+
+    func toggleDay(_ day: Weekday) {
+        let days = selectedDays.symmetricDifference([day])
+        weekdayConditionNotice = nil
+        validationErrors.removeValue(forKey: .weekdays)
+        // 土日を選んでいる間は「祝日は休み」を使えない
+        if days.contains(where: { !weekdayCondition.allowsSelection(of: $0) }) {
+            weekdayCondition = .includeHolidays
+            droppedHolidayRest = true
+        } else if droppedHolidayRest, !days.isEmpty, days.allSatisfy(\.isBusinessWeekday) {
+            weekdayCondition = .businessDaysOnly
+            droppedHolidayRest = false
+        }
+        repeatsEnabled = !days.isEmpty
+        repeatDays = days
+        if let openedDraft, days == openedDays, !days.isEmpty,
+           weekdayCondition == (openedDraft.weekdayCondition ?? .includeHolidays) {
+            // 開いたときと同じ曜日に戻したら、くり返しの形も元に戻す。戻さないと、変えていないのに変更ありになる。
+            // 「祝日は休み」を変えていたら戻さない。「毎日」に戻すと、その選択が黙って消える
+            repeatType = openedDraft.repeatType
+            restoredDailyWeekdays = []
+        } else if days.count == Weekday.allCases.count {
+            repeatType = .daily
+            restoredDailyWeekdays = excludedWeekdays
+        } else {
+            repeatType = days.isEmpty ? .daily : .weekly
+        }
+        // 今日の約束は残るので、くり返しを1回だけの予定に変えるなら明日以降の日にする
+        if days.isEmpty, let editingSchedule, editingSchedule.repeatType != .once, firestoreService.fixedPromiseToday(id: editingSchedule.id) != nil,
+           let tomorrow = Calendar.current.date(byAdding: .day, value: 1, to: Date()), onceDate < tomorrow { onceDate = tomorrow }
+    }
+
+    /// 「祝日は休み」を選べるか。平日だけを選んでいるとき
+    var canRestOnHolidays: Bool { repeatsEnabled && repeatType == .weekly && !repeatDays.isEmpty && repeatDays.allSatisfy(\.isBusinessWeekday) }
+
+    /// 知らせがどれか1つでも入っているか
+    var notifies: Bool { nag != nil || !preNotifyMinutesList.isEmpty || !followUpMinutesList.isEmpty }
+
+    /// 「知らせる」の入り切り。切る前の内容を覚えておき、入れ直したら戻す
+    func toggleNotifies() {
+        if notifies {
+            silencedNotices = (nag, preNotifyMinutesList, followUpMinutesList)
+            (nag, preNotifyMinutesList, followUpMinutesList) = (nil, [], [])
+        } else {
+            (nag, preNotifyMinutesList, followUpMinutesList) = silencedNotices ?? (.standard, Self.defaultPreNotify, Self.defaultFollowUp)
+        }
+    }
+
+    /// 「バーコード」の入り切り
+    /// - Parameter registered: 登録してある物。前に選んだ物がなければ、先頭を使う
+    func toggleCode(registered: [PromiseCode]) {
+        if let code { lastCode = code }
+        code = code == nil ? lastCode ?? editingSchedule?.promiseSupport.code ?? registered.first : nil
+    }
+
+    /// 「アプリ休み」の入り切り
+    func toggleLock() {
+        if let lock { lastLock = lock }
+        lock = lock == nil ? lastLock ?? editingSchedule?.promiseSupport.lock ?? PromiseLock() : nil
+    }
+
+    /// 開いたときの内容に戻す
+    func revert() {
+        guard let openedDraft else { return }
+        load(openedDraft)
+        droppedHolidayRest = false
+        lockApps = openedLockApps
+        restoredDailyWeekdays = []
+        validationErrors.removeAll()
+        clearOperationError()
+    }
+
+    /// 「今日」と「明日から」の違い。今日の回が約束でなければ`nil`
+    var changeSummary: PromiseChangeSummary? {
+        guard let editingSchedule, let today = firestoreService.fixedPromiseToday(id: editingSchedule.id) else { return nil }
+        let edited = futureEdit(of: editingSchedule, draft: buildSchedule(pledge: nil)).schedule
+        return PromiseChangeSummary(today: today, edited: edited, addsApps: changesLockApps && lockApps.adding(openedLockApps) != openedLockApps,
+                                    removesApps: removesLockAppsFromTomorrow,
+                                    addsToday: !(switchesAppliedScheduleToManual && changesPromiseFromTomorrow))
+    }
+
+    /// 約束の変更の画面で「この回だけ」を出すか。今日の回は、1回だけでも弱められない
+    var offersSingleOccurrenceInReview: Bool { !isToday && allowsSingleOccurrenceEdit }
+
+    /// 予定が消えていた（ERR-11）。約束の変更の画面が手前にある間は知らせを出せないので、閉じるまで待つ
+    private func reportMissingDocument() {
+        if isReviewingChange { isMissingBehindReview = true } else { showDocumentNotFoundAlert = true }
+    }
+
+    /// 約束の変更の画面が閉じ終わったときに呼ぶ
+    func reviewDidClose() {
+        guard isMissingBehindReview else { return }
+        isMissingBehindReview = false
+        showDocumentNotFoundAlert = true
     }
 
     /// カテゴリ選択欄からの選択を反映する。`title`が空、またはユーザーが未編集（直近の自動入力値のまま）
@@ -161,18 +306,14 @@ final class ScheduleFormViewModel: ObservableObject {
         }
     }
 
-    /// 開始時刻の変更に合わせて、終了時刻を動かす。Viewの`.onChange(of:)`から呼ぶ。
-    /// 登録済みの予定は長さを保ち、新規登録は「開始時刻の30分後」にする（2026-07-24追加。
-    /// 2026-12-26：以前は編集でも30分後にしていたため、60分の予定が30分になっていた）
+    /// 開始時刻を変えた後に呼び、長さを保つように終了時刻を動かす。
+    /// 長さは別のボタンで選ぶので、新しい予定でも30分に戻さない（2026-12-31）
     func startTimeDidChange() {
         let newStart = Self.hhmm(from: startTime)
-        defer { previousStart = newStart }
-        if isEditMode, let previousStart,
-           let end = ScheduleTiming.end(afterMovingStartFrom: previousStart, end: Self.hhmm(from: endTime), to: newStart) {
+        if let end = ScheduleTiming.end(afterMovingStartFrom: previousStart, end: Self.hhmm(from: endTime), to: newStart) {
             endTime = Self.date(fromHHmm: end)
-        } else if !isEditMode {
-            endTime = Calendar.current.date(byAdding: .minute, value: 30, to: startTime) ?? endTime
         }
+        previousStart = newStart
     }
 
     func setWeekdayCondition(_ value: WeeklyDayCondition) {
@@ -249,6 +390,8 @@ final class ScheduleFormViewModel: ObservableObject {
         let saved = editingSchedule.map { futureEdit(of: $0, draft: draft).schedule } ?? draft
         return saved.promiseSupport.lock != nil && saved.lockTimes == nil
     }
+
+    static let skipsLockMessage = "15分より短いので、「この回だけ」にすると、その日はアプリ休みになりません。"
 
     /// 「この回だけ」で保存すると、短すぎてその日の休みが掛からなくなるか
     var singleOccurrenceSkipsLock: Bool {
@@ -342,6 +485,11 @@ final class ScheduleFormViewModel: ObservableObject {
         guard validate() else { return false }
 
         let switchesToManual = switchesAppliedScheduleToManual
+        // 今日の約束は変わらないことを、保存する前に見せる。1回だけの約束は明日の分がないので、断る文を出す
+        if isEditMode, scope == nil, editingSchedule?.repeatType != .once, changesPromiseFromTomorrow {
+            isReviewingChange = true
+            return false
+        }
         if isEditMode, !switchesToManual, scope == nil, repeatsEnabled, editingSchedule?.repeatType != .once {
             pendingEditScopeSchedule = editingSchedule
             return false
@@ -358,6 +506,8 @@ final class ScheduleFormViewModel: ObservableObject {
         // HomeViewModel.toggleStatusと同種の不具合対策）
         let savedTitle = title
         let startsTomorrow = scope != .thisOnly && changesPromiseFromTomorrow
+        // 弱める変更と一緒に足した補助は、今日から効く
+        let startsTodayToo = startsTomorrow ? changeSummary.flatMap { $0.addedToday.isEmpty ? nil : $0.message } : nil
         // 保存すると今日の回の見え方が変わることがあるので、先に調べておく
         let savesLockApps = scope != .thisOnly && changesLockApps, keepsLockApps = keepsLockAppsToday
         let didSucceed = await BackgroundTaskRunner.withProtection(name: "ScheduleForm.save", enabled: !firestoreService.isMemoryOnly) {
@@ -388,8 +538,8 @@ final class ScheduleFormViewModel: ObservableObject {
         pendingEditScopeSchedule = nil
         // 画面を見れば分かる保存では知らせない。今日の回が変わらないことは画面では分からないので、そのときだけ出す（詳細設計16-4）
         if didSucceed {
-            if startsTomorrow { OperationBanner.success("「\(savedTitle)」：今日の約束はそのままで、明日から変わります") }
-        } else if !showDocumentNotFoundAlert {
+            if startsTomorrow { OperationBanner.success("「\(savedTitle)」：" + (startsTodayToo ?? "今日の約束はそのままで、明日から変わります")) }
+        } else if !showDocumentNotFoundAlert, !isMissingBehindReview {
             // 入力を直せば保存できる場合は、同じ内容の再試行を出さない
             if rejectedMessage == nil { failedOperation = .save(scope) }
             saveErrorMessage = rejectedMessage ?? "保存に失敗しました。入力は残っています。もう一度お試しください。"
@@ -465,7 +615,7 @@ final class ScheduleFormViewModel: ObservableObject {
             rejectedMessage = Self.endsTomorrowMessage
             return false
         } catch FirestoreServiceError.documentNotFound where editingSchedule != nil && scope != .thisOnly {
-            showDocumentNotFoundAlert = true
+            reportMissingDocument()
             return false
         } catch {
             return false
@@ -503,7 +653,7 @@ final class ScheduleFormViewModel: ObservableObject {
             rejectedMessage = Self.endsTomorrowMessage
             return false
         } catch FirestoreServiceError.documentNotFound {
-            showDocumentNotFoundAlert = true
+            reportMissingDocument()
             return false
         } catch {
             return false
@@ -520,6 +670,8 @@ final class ScheduleFormViewModel: ObservableObject {
         var isRetry = false
         if case .delete = failedOperation { isRetry = true }
         clearOperationError()
+        // 前の保存で出た入力の誤りは、削除には関係ない。残すと、約束の変更の画面が閉じない
+        validationErrors.removeAll()
         isSaving = true
         defer { isSaving = false }
         let endsTomorrow = scope == .all && deletesPromiseFromTomorrow
@@ -539,7 +691,7 @@ final class ScheduleFormViewModel: ObservableObject {
                 if !firestoreService.isMemoryOnly { NotificationService.shared.refreshSchedules() }
                 return true
             } catch FirestoreServiceError.documentNotFound {
-                showDocumentNotFoundAlert = true
+                reportMissingDocument()
                 return false
             } catch FirestoreServiceError.promiseTodayIsFixed {
                 rejectedMessage = "今日の約束は、今日は削除できません"
@@ -556,7 +708,7 @@ final class ScheduleFormViewModel: ObservableObject {
             if endsTomorrow { OperationBanner.success("「\(editingSchedule.title)」：今日の約束は残り、明日からなくなります") }
         } else if let rejectedMessage {
             saveErrorMessage = rejectedMessage
-        } else if !showDocumentNotFoundAlert {
+        } else if !showDocumentNotFoundAlert, !isMissingBehindReview {
             failedOperation = .delete(scope)
             saveErrorMessage = "削除に失敗しました。もう一度お試しください。"
         }

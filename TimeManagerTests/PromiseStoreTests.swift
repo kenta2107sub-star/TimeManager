@@ -113,7 +113,11 @@ final class PromiseStoreTests: XCTestCase {
         let form = ScheduleFormViewModel(editing: try XCTUnwrap(occurrence(store, 0)), firestoreService: store, targetDate: Date())
         XCTAssertEqual(form.nag, .standard)
         form.nag = nil
-        let saved = await form.save()
+        let asked = await form.save()
+        XCTAssertFalse(asked)
+        XCTAssertTrue(form.isReviewingChange, "「いつもの日」から入れた約束でも、今日と明日からを見せる")
+        XCTAssertEqual(form.changeSummary?.tomorrow.notifies, false)
+        let saved = await form.save(scope: .all)
         XCTAssertTrue(saved)
         XCTAssertEqual(try occurrence(store, 0)?.id, row.id, "今日の回は元のまま")
         XCTAssertEqual(try occurrence(store, 0)?.promiseSupport.nag, .standard)
@@ -132,12 +136,12 @@ final class PromiseStoreTests: XCTestCase {
         }
         let first = try form()
         first.nag = nil
-        let switched = await first.save()
+        let switched = await first.save(scope: .all)
         XCTAssertTrue(switched)
 
         let second = try form()
         second.nag = PromiseNag(everyMinutes: 10, times: 3)
-        let again = await second.save()
+        let again = await second.save(scope: .all)
         XCTAssertFalse(again)
         XCTAssertEqual(second.saveErrorMessage, endsTomorrow)
 
@@ -343,13 +347,158 @@ final class PromiseStoreTests: XCTestCase {
         let form = ScheduleFormViewModel(firestoreService: store)
         form.title = "読書"
         form.categoryId = "study"
-        XCTAssertNil(form.input.support)
-        form.isProtectedTime = true
+        // カテゴリを1つ選べば、約束として保存できる形から始める（基本設計12-1）
+        XCTAssertTrue(form.isProtectedTime)
+        XCTAssertEqual(form.input.preNotifyMinutesList, [10])
+        XCTAssertEqual(form.input.followUpMinutesList, [5])
+        XCTAssertNil(form.input.promiseSupport.code)
+        XCTAssertNil(form.input.promiseSupport.lock)
         XCTAssertEqual(form.input.promiseSupport.nag, .standard)
         form.nag = PromiseNag(everyMinutes: 10, times: 3)
         XCTAssertEqual(form.input.promiseSupport.nag, PromiseNag(everyMinutes: 10, times: 3))
         form.isProtectedTime = false
         XCTAssertNil(form.input.support)
+        XCTAssertTrue(form.input.preNotifyMinutesList.isEmpty && form.input.followUpMinutesList.isEmpty)
+    }
+
+    // MARK: - 約束の変更の画面（SCR-13）
+
+    func testWeakeningAPromiseShowsTodayAndTomorrowBeforeSaving() async throws {
+        let store = store([try promise()])
+        let form = ScheduleFormViewModel(editing: try XCTUnwrap(occurrence(store, 0)), firestoreService: store, targetDate: try now())
+        form.moveStart(by: 30)
+        let asked = await form.save()
+        XCTAssertFalse(asked)
+        XCTAssertTrue(form.isReviewingChange)
+        XCTAssertNil(form.pendingEditScopeSchedule, "範囲を聞く画面と一緒には出さない")
+        XCTAssertNil(form.saveErrorMessage)
+        let summary = try XCTUnwrap(form.changeSummary)
+        XCTAssertEqual(summary.today.start, "22:30")
+        XCTAssertEqual(summary.tomorrow.start, "23:00")
+        XCTAssertEqual(summary.tomorrow.end, "0:00")
+
+        form.revert()
+        XCTAssertFalse(form.changesPromiseFromTomorrow)
+        XCTAssertEqual(form.changeSummary?.tomorrow, form.changeSummary?.today)
+        form.moveStart(by: 30)
+        let saved = await form.save(scope: .all)
+        XCTAssertTrue(saved)
+        XCTAssertEqual(try occurrence(store, 0)?.startTime, "22:30")
+        XCTAssertEqual(try occurrence(store, 1)?.startTime, "23:00")
+    }
+
+    /// 切った補助を約束の変更の画面で入れ直しても、元と同じ物・同じ終わりに戻る
+    func testHelpTurnedBackOnIsTheSameAsBefore() throws {
+        var coded = try promise()
+        let soap = PromiseCode(name: "洗顔料", kind: "ean13", value: "222")
+        coded.support = PromiseSupport(nag: .standard, code: soap, lock: PromiseLock(until: "06:00"))
+        let store = store([coded])
+        let form = ScheduleFormViewModel(editing: coded, firestoreService: store, targetDate: try now())
+        let opened = form.input
+        form.toggleCode(registered: [paste, soap])
+        form.toggleLock()
+        XCTAssertNil(form.code)
+        XCTAssertNil(form.lock)
+        form.toggleCode(registered: [paste, soap])
+        form.toggleLock()
+        XCTAssertEqual(form.input, opened, "一覧の先頭の物や、約束の終了までに変えない")
+        // 開いた後に入力がなくなっていても、予定が持つ物に戻す
+        form.code = nil
+        form.toggleCode(registered: [paste])
+        XCTAssertEqual(form.code, soap)
+    }
+
+    /// 比較の画面に出した内容と、保存した後の今日・明日の回が合う
+    func testReviewMatchesWhatIsSaved() async throws {
+        let edits: [(String, (ScheduleFormViewModel) -> Void)] = [
+            ("時刻", { $0.moveStart(by: -60) }),
+            ("曜日", { form in Weekday.allCases.dropFirst(2).forEach(form.toggleDay) }),
+            ("補助を切る", { $0.toggleNotifies() }),
+            ("足すのと弱めるのを同時", { $0.moveStart(by: -60); $0.code = PromiseCode(name: "歯磨き粉", kind: "ean13", value: "111") }),
+            ("約束をやめる", { $0.isProtectedTime = false })
+        ]
+        // 「いつもの日」から入れた約束は、弱めると明日から普通の予定に切り替わり、今日の回には何も足せない
+        let kinds = try edits.map { ("普通の予定、" + $0.0, store([try promise()]), $0.1) }
+            + edits.filter { $0.0 != "曜日" }.map { ("いつもの日、" + $0.0, store([], applied: [try appliedRow()]), $0.1) }
+        for (name, store, edit) in kinds {
+            let form = ScheduleFormViewModel(editing: try XCTUnwrap(occurrence(store, 0)), firestoreService: store, targetDate: Date())
+            edit(form)
+            XCTAssertTrue(form.changesPromiseFromTomorrow, name)
+            let summary = try XCTUnwrap(form.changeSummary, name)
+            XCTAssertEqual(summary.addedToday.isEmpty, name != "普通の予定、足すのと弱めるのを同時", name)
+            let saved = await form.save(scope: .all)
+            XCTAssertTrue(saved, name)
+            let today = PromiseChangeSummary.Side(try XCTUnwrap(occurrence(store, 0), name))
+            XCTAssertEqual(today.start, summary.today.start, name)
+            XCTAssertEqual([today.notifies, today.needsCode, today.locksApps, today.isPromise],
+                           [summary.today.notifies, summary.today.needsCode, summary.today.locksApps, summary.today.isPromise], name)
+            let later = try (1...7).compactMap { try occurrence(store, $0) }.first
+            let next = PromiseChangeSummary.Side(try XCTUnwrap(later, name))
+            XCTAssertEqual(next, summary.tomorrow, name)
+        }
+    }
+
+    func testMissingScheduleIsReportedAfterTheReviewCloses() async throws {
+        let store = store([try promise()])
+        let form = ScheduleFormViewModel(editing: try XCTUnwrap(occurrence(store, 0)), firestoreService: store, targetDate: try now())
+        form.moveStart(by: 30)
+        _ = await form.save()
+        XCTAssertTrue(form.isReviewingChange)
+        try await store.deleteSchedule(id: "s", now: try now(-40))   // 別の端末で、予定ごと消えた
+        guard store.schedules.isEmpty else { return XCTFail("用意の誤り：予定が残っている") }
+        let saved = await form.save(scope: .all)
+        XCTAssertFalse(saved)
+        XCTAssertFalse(form.showDocumentNotFoundAlert, "手前の画面が閉じるまでは出さない")
+        form.isReviewingChange = false
+        form.reviewDidClose()
+        XCTAssertTrue(form.showDocumentNotFoundAlert)
+        XCTAssertNil(form.saveErrorMessage)
+    }
+
+    /// 入力の誤りが残ったまま削除に失敗しても、理由が見えるように誤りを消す
+    func testFailedDeletionDoesNotKeepOldInputErrors() async throws {
+        let once = try promise(.once), store = store([once])
+        let form = ScheduleFormViewModel(editing: once, firestoreService: store, targetDate: try now())
+        form.title = ""
+        XCTAssertFalse(form.validate())
+        let deleted = await form.delete(scope: .all)
+        XCTAssertFalse(deleted)
+        XCTAssertTrue(form.validationErrors.isEmpty)
+        XCTAssertNotNil(form.saveErrorMessage)
+    }
+
+    func testTappingADayAndBackKeepsTheDateOfASinglePromise() throws {
+        let once = try promise(.once), store = store([once])
+        let form = ScheduleFormViewModel(editing: once, firestoreService: store, targetDate: try now())
+        let opened = form.input
+        form.toggleDay(.mon)
+        form.toggleDay(.mon)
+        XCTAssertEqual(form.input, opened)
+        // くり返しの約束を1回だけに変えるときは、明日を初めの値にする
+        let daily = ScheduleFormViewModel(editing: try promise(), firestoreService: self.store([try promise()]), targetDate: try now())
+        Weekday.allCases.forEach(daily.toggleDay)
+        XCTAssertEqual(daily.input.date, try now(1).dateKey)
+    }
+
+    func testSingleOccurrenceIsNotOfferedForTodayInTheReview() throws {
+        let store = store([try promise()])
+        func form(_ offset: Int) throws -> ScheduleFormViewModel {
+            ScheduleFormViewModel(editing: try XCTUnwrap(occurrence(store, offset)), firestoreService: store, targetDate: try now(offset))
+        }
+        XCTAssertFalse(try form(0).offersSingleOccurrenceInReview, "「元に戻す」の後でも出さない")
+        let later = try form(2)
+        later.moveStart(by: 30)
+        XCTAssertTrue(later.offersSingleOccurrenceInReview)
+    }
+
+    func testAddingHelpAsksTheUsualScopeAndHasNoReview() async throws {
+        let store = store([try promise()])
+        let form = ScheduleFormViewModel(editing: try XCTUnwrap(occurrence(store, 0)), firestoreService: store, targetDate: try now())
+        form.code = paste
+        let asked = await form.save()
+        XCTAssertFalse(asked)
+        XCTAssertFalse(form.isReviewingChange, "足すだけなら今日から効く")
+        XCTAssertNotNil(form.pendingEditScopeSchedule)
     }
 
     // MARK: - バーコード（FR-30）

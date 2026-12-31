@@ -118,7 +118,7 @@ struct BarcodeItemsView: View {
                 }
                 .buttonStyle(TextButtonStyle())
             } footer: {
-                Text("登録した物は、予定の設定の「バーコードで開始」で選べます。この一覧は、このiPhoneの中だけに保存します。")
+                Text("登録した物は、予定の設定の「バーコード」で選べます。この一覧は、このiPhoneの中だけに保存します。")
                     .font(.appFont(.footnote, weight: .regular)).foregroundStyle(Color.appInkMuted)
             }
             .listRowBackground(Color.appCard)
@@ -156,14 +156,13 @@ struct BarcodeItemsView: View {
     }
 }
 
-/// 予定の設定の「バーコードで開始」。入れると、始めるときに選んだ物を読む
-struct StartCodePicker: View {
+/// 予定の設定の「バーコード」で、始めるときに読む物を選ぶ
+struct StartCodeOptions: View {
     @Binding var code: PromiseCode?
     @ObservedObject var service: FirestoreService
     @ObservedObject private var store = BarcodeStore.shared
     @State private var isRegistering = false
-    /// 切ったときに選んでいた物。入れ直したら戻す
-    @State private var last: PromiseCode?
+    @ScaledMetric(relativeTo: .subheadline) private var minimumWidth: CGFloat = 100
 
     init(code: Binding<PromiseCode?>, service: FirestoreService) {
         _code = code
@@ -175,48 +174,16 @@ struct StartCodePicker: View {
         // 保存していない選択も、一覧に出し続ける
         let saved = store.items(ownerID: ownerID, schedules: service.schedules)
         let items = saved + [code].compactMap { $0 }.filter { current in !saved.contains(where: current.isSameItem) }
-        VStack(alignment: .leading, spacing: 10) {
-            Toggle(isOn: Binding(get: { code != nil }, set: { isOn in
-                if isOn {
-                    code = last ?? items.first
-                    if code == nil { isRegistering = true }
-                } else {
-                    last = code
-                    code = nil
-                }
-            })) {
-                HStack(spacing: 6) {
-                    Image(systemName: "barcode.viewfinder").font(.system(size: 13)).foregroundStyle(Color.appLeafText).accessibilityHidden(true)
-                    Text("バーコードで開始").font(.appFont(.footnote)).foregroundStyle(Color.appInkMuted)
-                }
-            }
-            .tint(Color.appLeaf)
-            .frame(minHeight: 44)
-            if code != nil {
+        VStack(alignment: .leading, spacing: 12) {
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: minimumWidth), spacing: 8)], spacing: 8) {
                 ForEach(items, id: \.self) { item in
-                    let isSelected = code?.isSameItem(as: item) == true
-                    Button {
-                        Haptics.impact(.light)
-                        code = item
-                    } label: {
-                        HStack(spacing: 8) {
-                            Image(systemName: isSelected ? "checkmark.circle.fill" : "circle").foregroundStyle(Color.appLeafText).accessibilityHidden(true)
-                            Text(item.name).font(.appFont(.subheadline, weight: isSelected ? .bold : .regular)).foregroundStyle(Color.appInk)
-                            Spacer(minLength: 0)
-                        }
-                        .frame(minHeight: 44)
-                        .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityAddTraits(isSelected ? .isSelected : [])
+                    ChoiceCard(systemName: "barcode", title: item.name, isSelected: code?.isSameItem(as: item) == true) { code = item }
                 }
-                Button { isRegistering = true } label: {
-                    HStack(spacing: 6) { Image(systemName: "plus").accessibilityHidden(true); Text("物を登録") }
-                }
-                .buttonStyle(TextButtonStyle())
-                Text("始めるときに、選んだ物のバーコードを読みます。読めないときは、60秒待つと始められます。")
-                    .font(.appFont(.footnote, weight: .regular)).foregroundStyle(Color.appInkMuted).fixedSize(horizontal: false, vertical: true)
+                ChoiceCard(systemName: "plus", title: "追加", isSelected: false) { isRegistering = true }
+                    .accessibilityLabel("物を登録")
             }
+            Text("始めるときに、選んだ物のバーコードを読みます。読めないときは、60秒待つと始められます。")
+                .font(.appFont(.footnote, weight: .regular)).foregroundStyle(Color.appInkMuted).fixedSize(horizontal: false, vertical: true)
         }
         .sheet(isPresented: $isRegistering) {
             BarcodeRegisterView(items: items) { item in

@@ -23,8 +23,8 @@ final class ScheduleFormOperationTests: XCTestCase {
         try XCTUnwrap(Calendar.current.date(byAdding: .day, value: offset, to: Date()))
     }
 
-    /// 編集では長さを保つ。新規登録は従来どおり30分後にする（詳細設計14-1）
-    func testMovingTheStartKeepsTheLengthOnlyWhenEditing() {
+    /// 開始を動かしても、長さを保つ（詳細設計14-1）
+    func testMovingTheStartKeepsTheLength() {
         let schedule = Schedule(id: "gym", title: "ジム", startTime: "19:00", endTime: "20:00", repeatType: .weekly, repeatDays: [.tue],
                                 categoryId: "exercise", isProtectedTime: true, preNotifyMinutesList: [], followUpMinutesList: [])
         let store = FirestoreService(schedules: [schedule], categories: [], records: [])
@@ -49,6 +49,131 @@ final class ScheduleFormOperationTests: XCTestCase {
         new.startTime = ScheduleFormViewModel.date(fromHHmm: "19:30")
         new.startTimeDidChange()
         XCTAssertEqual(ScheduleFormViewModel.hhmm(from: new.endTime), "20:00")
+        new.setLength(90)
+        new.moveStart(by: 15)
+        XCTAssertEqual(ScheduleFormViewModel.hhmm(from: new.startTime), "19:45")
+        XCTAssertEqual(new.lengthMinutes, 90, "選んだ長さを30分に戻さない")
+        new.moveStart(by: 240)
+        XCTAssertEqual(ScheduleFormViewModel.hhmm(from: new.startTime), "23:45")
+        XCTAssertEqual(ScheduleFormViewModel.hhmm(from: new.endTime), "01:15", "日をまたいでも長さは同じ")
+        new.setLength(5)
+        new.moveEnd(by: -5)
+        XCTAssertEqual(new.lengthMinutes, 5, "長さを0にしない")
+    }
+
+    // MARK: - 曜日を押す操作（基本設計12-1）
+
+    func testTappedDaysDecideTheRepeat() {
+        let form = ScheduleFormViewModel(firestoreService: FirestoreService(schedules: [], categories: [], records: []))
+        XCTAssertTrue(form.selectedDays.isEmpty)
+        XCTAssertEqual(form.input.repeatType, .once)
+        form.toggleDay(.mon)
+        XCTAssertEqual(form.input.repeatType, .weekly)
+        XCTAssertEqual(form.input.repeatDays, [.mon])
+        XCTAssertTrue(form.canRestOnHolidays)
+        form.setWeekdayCondition(.businessDaysOnly)
+        form.toggleDay(.sat)
+        XCTAssertEqual(form.input.repeatDays, [.mon, .sat], "土曜を選べるように、「祝日は休み」を外す")
+        XCTAssertEqual(form.weekdayCondition, .includeHolidays)
+        XCTAssertFalse(form.canRestOnHolidays)
+        for day in [Weekday.tue, .wed, .thu, .fri, .sun] { form.toggleDay(day) }
+        XCTAssertEqual(form.input.repeatType, .daily)
+        XCTAssertEqual(form.selectedDays.count, 7)
+        form.toggleDay(.wed)
+        XCTAssertEqual(form.input.repeatType, .weekly)
+        XCTAssertFalse(form.input.repeatDays.contains(.wed))
+        for day in form.selectedDays { form.toggleDay(day) }
+        XCTAssertEqual(form.input.repeatType, .once, "1つも選ばなければ1回だけ")
+        XCTAssertNotNil(form.input.date)
+    }
+
+    func testTappingAnExcludedDayOfADailyScheduleBringsItBack() async throws {
+        var schedule = try dailySchedule()
+        let excluded = try day(2)
+        schedule.occurrenceExclusions = [
+            ScheduleOccurrenceExclusion(from: try day(-7).dateKey, until: nil, weekday: excluded.weekday, holidayScope: .any)
+        ]
+        let store = FirestoreService(schedules: [schedule], categories: [], records: [], savedScheduleUserID: owner)
+        let form = ScheduleFormViewModel(editing: schedule, firestoreService: store, targetDate: try day(1))
+        XCTAssertEqual(form.selectedDays.count, 6)
+        form.toggleDay(excluded.weekday)
+        XCTAssertEqual(form.input.repeatType, .daily)
+        XCTAssertTrue(form.stillExcludedWeekdays.isEmpty)
+        let saved = await form.save(scope: .all)
+        XCTAssertTrue(saved)
+        XCTAssertNotNil(store.schedules(on: excluded).first)
+    }
+
+    /// 開いただけ、または押して元に戻しただけでは、変更ありにしない
+    func testOpeningAndTappingBackLeavesEveryKindOfScheduleUnchanged() throws {
+        let base = try dailySchedule()
+        func make(_ edit: (inout Schedule) -> Void) -> Schedule { var value = base; edit(&value); return value }
+        let excluded = ScheduleOccurrenceExclusion(from: try day(-7).dateKey, until: nil, weekday: .sun, holidayScope: .any)
+        let kinds: [(String, Schedule)] = [
+            ("毎日", base),
+            ("外れた曜日がある毎日", make { $0.occurrenceExclusions = [excluded] }),
+            ("曜日", make { $0.repeatType = .weekly; $0.repeatDays = [.mon, .wed] }),
+            ("7日すべての毎週", make { $0.repeatType = .weekly; $0.repeatDays = Weekday.allCases }),
+            ("祝日は休み", make { $0.repeatType = .weekly; $0.repeatDays = [.mon, .tue]; $0.weekdayCondition = .businessDaysOnly }),
+            ("日をまたぐ", make { $0.startTime = "23:30"; $0.endTime = "00:30" }),
+            ("約束でない", make { $0.isProtectedTime = false }),
+            ("重なった通知", make { $0.preNotifyMinutesList = [10, 10]; $0.followUpMinutesList = [5] }),
+            ("催促なし", make { $0.support = PromiseSupport(nag: nil) })
+        ]
+        for (name, schedule) in kinds {
+            let store = FirestoreService(schedules: [schedule], categories: [], records: [], savedScheduleUserID: owner)
+            let form = ScheduleFormViewModel(editing: schedule, firestoreService: store, targetDate: try day(1))
+            let opened = form.input
+            XCTAssertEqual(opened.startTime, schedule.startTime, name)
+            XCTAssertEqual(opened.preNotifyMinutesList, schedule.preNotifyMinutesList, name)
+            XCTAssertEqual(opened.support, schedule.support, name)
+            XCTAssertTrue(form.allowsSingleOccurrenceEdit, name)
+            for day in [Weekday.sat, .mon] {
+                form.toggleDay(day)
+                form.toggleDay(day)
+                XCTAssertEqual(form.input, opened, "\(name)：\(day.shortLabel)曜を押して戻した")
+            }
+            form.toggleNotifies()
+            form.toggleNotifies()
+            form.moveStart(by: 15)
+            form.moveStart(by: -15)
+            XCTAssertEqual(form.input, opened, name)
+            form.toggleDay(.fri)
+            form.title = "別の名前"
+            form.lock = PromiseLock()
+            form.revert()
+            XCTAssertEqual(form.input, opened, "\(name)：元に戻す")
+        }
+    }
+
+    /// 土日が外れている「毎日」で「祝日は休み」を選んだら、曜日を押し直しても黙って消えない
+    func testHolidayRestIsNotDroppedSilently() throws {
+        var schedule = try dailySchedule()
+        schedule.occurrenceExclusions = try [Weekday.sat, .sun].map {
+            ScheduleOccurrenceExclusion(from: try day(-7).dateKey, until: nil, weekday: $0, holidayScope: .any)
+        }
+        let store = FirestoreService(schedules: [schedule], categories: [], records: [], savedScheduleUserID: owner)
+        let form = ScheduleFormViewModel(editing: schedule, firestoreService: store, targetDate: try day(1))
+        form.toggleDay(.mon)
+        form.setWeekdayCondition(.businessDaysOnly)
+        form.toggleDay(.mon)
+        XCTAssertEqual(form.input.repeatType, .weekly)
+        XCTAssertEqual(form.input.weekdayCondition, .businessDaysOnly)
+        XCTAssertEqual(form.input.repeatDays.count, 5)
+    }
+
+    func testNoticesComeBackAsTheyWere() {
+        let form = ScheduleFormViewModel(firestoreService: FirestoreService(schedules: [], categories: [], records: []))
+        form.nag = PromiseNag(everyMinutes: 3, times: 3)
+        form.preNotifyMinutesList = [30]
+        XCTAssertTrue(form.notifies)
+        form.toggleNotifies()
+        XCTAssertFalse(form.notifies)
+        XCTAssertTrue(form.input.preNotifyMinutesList.isEmpty && form.input.followUpMinutesList.isEmpty)
+        form.toggleNotifies()
+        XCTAssertEqual(form.nag, PromiseNag(everyMinutes: 3, times: 3))
+        XCTAssertEqual(form.preNotifyMinutesList, [30])
+        XCTAssertEqual(form.followUpMinutesList, [5])
     }
 
     func testFutureEditFromAnIndividuallyMovedDayChangesOnlyTheEditedField() async throws {
@@ -96,12 +221,12 @@ final class ScheduleFormOperationTests: XCTestCase {
         form.repeatsEnabled = false
         form.startTime = ScheduleFormViewModel.date(fromHHmm: "20:00")
         form.endTime = ScheduleFormViewModel.date(fromHHmm: "20:30")
-        let saved = await form.save()
+        let saved = await form.save(scope: .all)
         XCTAssertFalse(saved)
         XCTAssertTrue(form.saveErrorMessage?.contains("以降の日付を選んでください") == true)
         XCTAssertEqual(store.schedules, [schedule], "断った変更で予定を消さない")
         form.onceDate = try day(1)
-        let retried = await form.save()
+        let retried = await form.save(scope: .all)
         XCTAssertTrue(retried)
         XCTAssertEqual(store.schedules(on: try day(1)).first?.startTime, "20:00")
     }
