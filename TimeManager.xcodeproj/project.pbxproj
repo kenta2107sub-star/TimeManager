@@ -112,6 +112,7 @@
 		77DA7142ACDC090FE091A98B /* SavedSchedulePlan.swift in Sources */ = {isa = PBXBuildFile; fileRef = 66B1AE367652775DE61A5539 /* SavedSchedulePlan.swift */; };
 		78A93C28E60622C399E93EC2 /* Color+Hex.swift in Sources */ = {isa = PBXBuildFile; fileRef = B733505922C68D493A5D04A4 /* Color+Hex.swift */; };
 		7C5679CE1C75EC350604B7EF /* AppLockMonitoringTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = DBA175A9A71443BE89A0A220 /* AppLockMonitoringTests.swift */; };
+		7CD3E6F848EE1BE9AE21FD18 /* DayRangeCalendar.swift in Sources */ = {isa = PBXBuildFile; fileRef = C80D6DF7651FF7907F82A97C /* DayRangeCalendar.swift */; };
 		7FDC5C9D604CEC65C64FF78E /* AIFeedbackService.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1D1AD03B560DC3972EC79B62 /* AIFeedbackService.swift */; };
 		81120C41496E93E633169104 /* OnboardingView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 412EA62759558199002CEB16 /* OnboardingView.swift */; };
 		819435BFAEC028F5FA87830C /* ScheduleReturnMotion.swift in Sources */ = {isa = PBXBuildFile; fileRef = 83FA4A115EDD950DACE735E1 /* ScheduleReturnMotion.swift */; };
@@ -430,6 +431,7 @@
 		C38C853056CBB56D373B0DDA /* AppTypefaceTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppTypefaceTests.swift; sourceTree = "<group>"; };
 		C46E3306DFFA3E88676FCEE3 /* ScreenTimeService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScreenTimeService.swift; sourceTree = "<group>"; };
 		C5A4C6B68F7D0456CF8636EF /* WeekdaySelector.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WeekdaySelector.swift; sourceTree = "<group>"; };
+		C80D6DF7651FF7907F82A97C /* DayRangeCalendar.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DayRangeCalendar.swift; sourceTree = "<group>"; };
 		CF685D501E8662E7254A31AC /* EmptyScheduleIllustration.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EmptyScheduleIllustration.swift; sourceTree = "<group>"; };
 		CFB09199F858B2BA457BF505 /* IBMPlexSansJP-Medium.otf */ = {isa = PBXFileReference; lastKnownFileType = file; path = "IBMPlexSansJP-Medium.otf"; sourceTree = "<group>"; };
 		D0817CF6DA666700935A1522 /* PrivacyInfo.xcprivacy */ = {isa = PBXFileReference; path = PrivacyInfo.xcprivacy; sourceTree = "<group>"; };
@@ -873,6 +875,7 @@
 			isa = PBXGroup;
 			children = (
 				26954E86438F3BB224B49459 /* DayBandBar.swift */,
+				C80D6DF7651FF7907F82A97C /* DayRangeCalendar.swift */,
 				F806293041E5D5FDF6DB84C9 /* DiscardConfirmation.swift */,
 				CF685D501E8662E7254A31AC /* EmptyScheduleIllustration.swift */,
 				6E5EB41A3637ECDE7F29ADDB /* EventColorPicker.swift */,
@@ -1125,6 +1128,7 @@
 				014F7C17BF871C294DE759CE /* Date+TimeManager.swift in Sources */,
 				CCF5624D65771DB55C639F0F /* DayBand.swift in Sources */,
 				27D9B7B8E562B15838D35B7C /* DayBandBar.swift in Sources */,
+				7CD3E6F848EE1BE9AE21FD18 /* DayRangeCalendar.swift in Sources */,
 				545E9DEA4A5126129766E528 /* DelayPenalty.swift in Sources */,
 				CE0F383B7845E97A8AB38BAD /* DesignTokens.swift in Sources */,
 				4228FC29A56E28F88ED09FE3 /* DevicePromiseLockSystem.swift in Sources */,
