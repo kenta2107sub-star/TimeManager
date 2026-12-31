@@ -83,13 +83,15 @@ final class PromiseStoreTests: XCTestCase {
 
     // MARK: - いつもの日から入れた約束
 
-    private func appliedRow() throws -> AppliedScheduleRow {
+    /// - Parameters:
+    ///   - offset: 何日後の曜日の行か
+    ///   - start: 何日後から入っているか
+    private func appliedRow(on offset: Int = 0, from start: Int = -30) throws -> AppliedScheduleRow {
         let id = UUID().uuidString
         let content = SavedScheduleRow(rowID: id, title: "寝る準備", startTime: "22:30", endTime: "23:30", categoryId: "sleep",
                                        isProtectedTime: true, preNotifyMinutesList: [], followUpMinutesList: [])
-        let weekday = try XCTUnwrap(Weekday(calendarWeekday: calendar.component(.weekday, from: Date())))
-        return AppliedScheduleRow(sourceID: UUID().uuidString, rowID: id, weekday: weekday,
-                                  versions: [AppliedScheduleVersion(validFrom: try now(-30).dateKey, weekdayCondition: .includeHolidays, content: content)])
+        return AppliedScheduleRow(sourceID: UUID().uuidString, rowID: id, weekday: try now(offset).weekday,
+                                  versions: [AppliedScheduleVersion(validFrom: try now(start).dateKey, weekdayCondition: .includeHolidays, content: content)])
     }
 
     func testAppliedPromiseFollowsTheSameRule() async throws {
@@ -362,6 +364,49 @@ final class PromiseStoreTests: XCTestCase {
     }
 
     // MARK: - 約束の変更の画面（SCR-13）
+
+    /// くり返しの約束は、どの種類のどの日を開いて変えても、何も聞かずに保存しない（2027-01-01に実機で見つかった）
+    func testChangingARepeatingPromiseNeverSavesWithoutAsking() async throws {
+        var weekly = try promise(.weekly), today = try promise()
+        weekly.repeatDays = [try now().weekday]
+        today.createdAt = Date()
+        let kinds: [(name: String, day: Int, store: FirestoreService)] = [
+            ("毎日", 0, store([try promise()])), ("毎週", 0, store([weekly])), ("今日作った毎日", 0, store([today])),
+            ("いつもの日", 0, store([], applied: [try appliedRow()])), ("今日入れたいつもの日", 0, store([], applied: [try appliedRow(from: 0)])),
+            ("今日と違う曜日のいつもの日", 1, store([], applied: [try appliedRow(on: 1)]))
+        ]
+        let changes: [(name: String, apply: (ScheduleFormViewModel) -> Void)] = [
+            ("知らせるを切る", { $0.toggleNotifies() }), ("30分遅らせる", { $0.moveStart(by: 30) }), ("約束をやめる", { $0.isProtectedTime = false }),
+            ("曜日を足す", { $0.toggleDay($0.selectedDays.contains(.mon) ? .tue : .mon) })
+        ]
+        for kind in kinds {
+            for day in [kind.day, kind.day + 7] {
+                for change in changes {
+                    let form = ScheduleFormViewModel(editing: try XCTUnwrap(occurrence(kind.store, day)), firestoreService: kind.store,
+                                                     targetDate: try now(day), allowsAppliedPersonalization: true)
+                    change.apply(form)
+                    let saved = await form.save(), label = "\(kind.name)・\(day)日後・\(change.name)"
+                    XCTAssertFalse(saved, "\(label)：聞かずに保存した")
+                    XCTAssertTrue(form.isReviewingChange || form.pendingEditScopeSchedule != nil, "\(label)：何も出ない。\(form.validationErrors)")
+                }
+            }
+        }
+    }
+
+    func testAskedChangeOfAnAppliedPromiseIsSavedForAllFollowingDays() async throws {
+        let row = try appliedRow(on: 1), store = store([], applied: [row])
+        let form = ScheduleFormViewModel(editing: try XCTUnwrap(occurrence(store, 1)), firestoreService: store, targetDate: try now(1),
+                                         allowsAppliedPersonalization: true)
+        form.toggleNotifies()
+        _ = await form.save()
+        XCTAssertFalse(form.allowsSingleOccurrenceEdit, "補助は、1回だけの変更に使えない")
+        let saved = await form.save(scope: .all)
+        XCTAssertTrue(saved, form.saveErrorMessage ?? "")
+        for day in [1, 8] {
+            XCTAssertEqual(store.schedules(on: try now(day)).count, 1)
+            XCTAssertNil(try occurrence(store, day)?.promiseSupport.nag)
+        }
+    }
 
     func testWeakeningAPromiseShowsTodayAndTomorrowBeforeSaving() async throws {
         let store = store([try promise()])

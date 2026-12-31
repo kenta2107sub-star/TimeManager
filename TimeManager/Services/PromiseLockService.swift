@@ -171,6 +171,27 @@ final class PromiseLockService: ObservableObject {
         entries = groups.map { Entry(group: $0, problem: problems[$0.id]) }
     }
 
+    /// 計測中のパネルに出す、その回のアプリ休み
+    struct Notice {
+        let text: String
+        /// 登録できていないか、許可がオフで効かない
+        let isStopped: Bool
+        let selection: FamilyActivitySelection
+    }
+
+    /// - Parameters:
+    ///   - day: 回が始まる日。休みがないか、終わっていれば`nil`
+    ///   - isDenied: 許可がオフか。許可済みでも起動直後は「未決定」と返ることがあるので、それは止まっている扱いにしない
+    func notice(for scheduleID: String, on day: String, at now: Date, isDenied: Bool) -> Notice? {
+        for entry in entries where entry.group.scheduleID == scheduleID {
+            guard let text = entry.group.panelText(on: day, at: now, timeZone: timeZone()) else { continue }
+            let isStopped = entry.problem != nil || isDenied
+            return Notice(text: isStopped ? "まだロックされません" : text, isStopped: isStopped,
+                          selection: selection(for: scheduleID, on: day) ?? FamilyActivitySelection())
+        }
+        return nil
+    }
+
     // MARK: - 選んだアプリ
 
     /// 明日からの内容。選んでいなければ`nil`

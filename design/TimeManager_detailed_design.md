@@ -4412,7 +4412,7 @@ safearea黒帯とCalendarマスからの縦scroll不具合は別debuggerのsourc
 | `categories` | `icon` | 12の絵の名前。省略は頭文字 |
 
 - `support`がない約束は、催促だけが5分おき・6回で入っているものとして扱う。「設定」の「初期値」は、新しく作る予定だけに使う。
-- 今の`firestore.rules`は、この4か所に項目を足すことを妨げない。`savedSchedules`と`appliedScheduleRows`の行は、項目の追加を拒む。このため「いつもの日」から入れた約束で補助を変えたときは、既存の`switchAppliedScheduleToManual`で普通の予定に切り替えてから保存する。
+- 今の`firestore.rules`は、この4か所に項目を足すことを妨げない。`savedSchedules`と`appliedScheduleRows`の行は、項目の追加を拒む。このため「いつもの日」から入れた約束で補助を変えたときは、既存の`switchAppliedScheduleToManual`で普通の予定に切り替えてから保存する。切り替わるときも、ほかのくり返しの予定と同じく「どの回を変えますか？」を出す（選べるのは「今後すべて」だけ）。2027-01-01まで、この道だけ何も聞かずに保存していた。
 - 「この回だけ」の変更（`overrideFields`）には、補助を含めない。
 - 休みにするアプリ（`FamilyActivitySelection`）は、App Groupに予定のIDごとに持つ（`PromiseLockSettings`）。前の内容は「いつまでの回に使うか」の日付を付けて残し（`DatedValue`）、回が始まった日で選ぶ。日付が変わったときに入れ替える形だと、0時をまたいで続く休みが途中で緩むため。
 - 登録した物の一覧は端末の`UserDefaults`に置く。入れ直した後は、予定が持つ`code`から作り直す。
@@ -4602,6 +4602,7 @@ safearea黒帯とCalendarマスからの縦scroll不具合は別debuggerのsourc
 - 残りの文は`RemainingTime`のまま。超過は「N分すぎた」、終了から30秒までは「終わりの時刻です」とし、文が消える間を作らない。
 - 文字の大きさが`isAccessibilitySize`のときは縦1列にし、残りの文は折り返す。
 - パネルの下の余白は、背景の色で埋める（後ろの予定が透けて見えるため）。
+- アプリ休みのある約束では、終了時刻の下に1行足す。始まる前は「22:30からロック」、最中は「翌06:00までロック中」、登録できていないか許可がオフなら「まだロックされません」。文は`PromiseLockGroup.panelText`、効いているかは`PromiseLockService.notice`で決める。入りきらなければ、文とアイコンを2行に分ける。ロック画面には出さない。
 
 ### 16-4. 結果の知らせ
 

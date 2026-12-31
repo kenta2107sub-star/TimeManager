@@ -494,7 +494,8 @@ final class ScheduleFormViewModel: ObservableObject {
             isReviewingChange = true
             return false
         }
-        if isEditMode, !switchesToManual, scope == nil, repeatsEnabled, editingSchedule?.repeatType != .once {
+        // 「いつもの日」から入れた予定を普通の予定に切り替えるときも、黙って今後すべてを変えない
+        if isEditMode, scope == nil, repeatsEnabled, editingSchedule?.repeatType != .once {
             pendingEditScopeSchedule = editingSchedule
             return false
         }
@@ -518,6 +519,8 @@ final class ScheduleFormViewModel: ObservableObject {
             guard canWriteForOpenedOwner else { return false }
             let didWrite: Bool
             if switchesToManual, let editingSchedule {
+                // 切り替えると、この先の回がすべて変わる
+                guard scope != .thisOnly else { return false }
                 didWrite = await saveManualReplacement(for: editingSchedule)
             } else {
                 let generatedPledge = firestoreService.isMemoryOnly ? editingSchedule?.pledge : await PledgeService.shared.generatePledge(

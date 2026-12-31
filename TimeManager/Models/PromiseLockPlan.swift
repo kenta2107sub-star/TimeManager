@@ -59,6 +59,15 @@ struct PromiseLockGroup: Codable, Hashable, Identifiable {
               calendar.isDate(next.start, inSameDayAs: now) else { return nil }
         return "\(timeText)にロックします"
     }
+
+    /// 計測中のパネルに出す文。開始を早めに押すと、予定の開始時刻まではロックされない。その日の休みが終わっていれば`nil`
+    func panelText(on day: String, at now: Date, timeZone: TimeZone = .current) -> String? {
+        guard days.contains(day), let interval = interval(on: day, timeZone: timeZone), now < interval.end else { return nil }
+        guard interval.start <= now else { return "\(startTime)からロック" }
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = timeZone
+        return (calendar.isDate(interval.end, inSameDayAs: now) ? "" : "翌") + "\(endTime)までロック中"
+    }
 }
 
 enum PromiseLockPlan {

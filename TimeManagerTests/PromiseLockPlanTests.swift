@@ -51,6 +51,18 @@ final class PromiseLockPlanTests: XCTestCase {
         XCTAssertNil(group.statusText(at: date(27, 12), timeZone: zone), "明日の分は、今日の知らせにしない")
     }
 
+    /// 早めに始めたとき、いつからロックされるかをパネルで伝える
+    func testPanelTextTellsWhenTheLockStartsAndEnds() throws {
+        let night = try XCTUnwrap(groups([("sleep", 28, "22:30", "06:00")], now: date(28, 12)).first), day = "2026-12-28"
+        XCTAssertEqual(night.panelText(on: day, at: date(28, 22, 29), timeZone: zone), "22:30からロック")
+        XCTAssertEqual(night.panelText(on: day, at: date(28, 22, 30), timeZone: zone), "翌06:00までロック中")
+        XCTAssertEqual(night.panelText(on: day, at: date(29, 1), timeZone: zone), "06:00までロック中", "0時を過ぎたら「翌」を付けない")
+        XCTAssertNil(night.panelText(on: day, at: date(29, 6), timeZone: zone))
+        XCTAssertNil(night.panelText(on: "2026-12-29", at: date(29, 22, 40), timeZone: zone), "休みのない回")
+        let noon = try XCTUnwrap(groups([("read", 28, "13:00", "13:15")], now: date(28, 12)).first)
+        XCTAssertEqual(noon.panelText(on: day, at: date(28, 13, 5), timeZone: zone), "13:15までロック中")
+    }
+
     // MARK: - 選んだアプリ
 
     private let today = "2026-12-30", tomorrow = "2026-12-31"

@@ -74,6 +74,23 @@ final class PromiseLockServiceTests: XCTestCase {
 
     private let sleepLock = "promiseLock_s_2230_0600"
 
+    /// 計測中のパネルに、ロックするアプリと、効いていないことを出す
+    func testPanelNoticeShowsTheAppsOfThatDay() throws {
+        clock = try at(0, 22)
+        let service = makeService(), today = clock.dateKey, chosen = try apps("video")
+        XCTAssertNil(service.notice(for: "s", on: today, at: clock, isDenied: false), "休みのない約束")
+        update(service, [try promise()])
+        XCTAssertEqual(service.notice(for: "s", on: today, at: clock, isDenied: false)?.isStopped, true, "アプリを選んでいない")
+        service.setSelection(chosen, for: "s", keepsToday: false)
+        update(service, [try promise()])
+        let before = try XCTUnwrap(service.notice(for: "s", on: today, at: clock, isDenied: false))
+        XCTAssertEqual([before.text, "\(before.isStopped)"], ["22:30からロック", "false"])
+        XCTAssertEqual(before.selection, chosen)
+        XCTAssertEqual(service.notice(for: "s", on: today, at: try at(0, 23), isDenied: false)?.text, "翌06:00までロック中")
+        XCTAssertEqual(service.notice(for: "s", on: today, at: clock, isDenied: true)?.text, "まだロックされません")
+        XCTAssertNil(service.notice(for: "other", on: today, at: clock, isDenied: false))
+    }
+
     // MARK: - 0時をまたぐ休み（本物の予定の計算を通す）
 
     private func realStore(_ schedule: Schedule) -> FirestoreService {

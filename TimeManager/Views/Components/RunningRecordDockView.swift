@@ -11,6 +11,8 @@ struct RunningRecordDockView: View {
     let onCancel: (ScheduleOccurrence) -> Void
     var allowsRecording = true
     var colorHex: (ScheduleOccurrence) -> String = { _ in "#CED4DA" }
+    /// その回のアプリ休み。なければ何も出さない（FR-31）
+    var lock: (ScheduleOccurrence) -> PromiseLockService.Notice? = { _ in nil }
     /// 取り消してよいかを確認している回
     @State private var cancelTarget: ScheduleOccurrence?
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
@@ -22,7 +24,7 @@ struct RunningRecordDockView: View {
             // A page TabView has no intrinsic height; measure the same cards without input or accessibility.
             ZStack {
                 ForEach(Array(occurrences.enumerated()), id: \.element.id) { index, item in
-                    card(item, index: index)
+                    card(item, index: index, isMeasuring: true)
                         .disabled(true).allowsHitTesting(false).accessibilityHidden(true)
                 }
             }
@@ -31,6 +33,8 @@ struct RunningRecordDockView: View {
                 TabView(selection: Binding(get: { occurrence.id }, set: onSelect)) {
                     ForEach(Array(occurrences.enumerated()), id: \.element.id) { index, item in
                         card(item, index: index)
+                            // 高さは一番高いカードに合わせてある。低いカードも上にそろえる
+                            .frame(maxHeight: .infinity, alignment: .top)
                             .tag(item.id)
                             .allowsHitTesting(item.id == occurrence.id)
                             .accessibilityHidden(item.id != occurrence.id)
@@ -69,7 +73,8 @@ struct RunningRecordDockView: View {
         }
     }
 
-    private func card(_ occurrence: ScheduleOccurrence, index: Int) -> some View {
+    /// - Parameter isMeasuring: 高さを測るための、見えない写し。アプリのアイコンは描かず、場所だけ取る
+    private func card(_ occurrence: ScheduleOccurrence, index: Int, isMeasuring: Bool = false) -> some View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 8) {
                 Circle().fill(Color(hex: colorHex(occurrence))).frame(width: 12, height: 12)
@@ -97,6 +102,7 @@ struct RunningRecordDockView: View {
                     }
                 }
             }
+            if let notice = lock(occurrence) { lockRow(notice, isMeasuring: isMeasuring).padding(.top, 10) }
         }
         .padding(.leading, 18).padding(.trailing, 14).padding(.top, 4).padding(.bottom, 14)
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -107,6 +113,52 @@ struct RunningRecordDockView: View {
         // 画面の下に置くので、最大の文字でも予定の一覧が見える大きさで止める
         .dynamicTypeSize(...DynamicTypeSize.accessibility2)
     }
+
+    /// いつからいつまで、どのアプリがロックされるか。入りきらなければ、文とアイコンを2行に分ける
+    @ViewBuilder
+    private func lockRow(_ notice: PromiseLockService.Notice, isMeasuring: Bool) -> some View {
+        let apps = lockedApps(notice, isMeasuring: isMeasuring)
+        if dynamicTypeSize.isAccessibilitySize {
+            VStack(alignment: .leading, spacing: 6) { lockText(notice); apps }
+        } else {
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 10) { lockText(notice).fixedSize(); apps; Spacer(minLength: 0) }
+                VStack(alignment: .leading, spacing: 6) { lockText(notice); apps }
+            }
+        }
+    }
+
+    private func lockText(_ notice: PromiseLockService.Notice) -> some View {
+        HStack(spacing: 6) {
+            Image(systemName: notice.isStopped ? "exclamationmark.circle.fill" : "lock").accessibilityHidden(true)
+            Text(notice.text).monospacedDigit()
+        }
+        .font(.appFont(.subheadline, weight: .regular))
+        .foregroundStyle(notice.isStopped ? Color.appDuskText : Color.appInkMuted)
+        .accessibilityElement(children: .combine)
+    }
+
+    @ViewBuilder
+    private func lockedApps(_ notice: PromiseLockService.Notice, isMeasuring: Bool) -> some View {
+        let count = notice.selection.targetCount
+        if count > 0 {
+            HStack(spacing: 8) {
+                if isMeasuring {
+                    ForEach(0..<min(count, Self.shownApps), id: \.self) { _ in Color.clear.frame(width: 34, height: 34) }
+                } else {
+                    SelectedAppsIconRow(selection: notice.selection, limit: Self.shownApps)
+                }
+                if count > Self.shownApps {
+                    Text("ほか\(count - Self.shownApps)個").font(.appFont(.footnote, weight: .regular))
+                        .foregroundStyle(Color.appInkMuted).fixedSize()
+                }
+            }
+            .accessibilityElement(children: .contain)
+            .accessibilityLabel("ロックするアプリ、\(count)個")
+        }
+    }
+
+    private static let shownApps = 4
 
     private func timeRow(_ occurrence: ScheduleOccurrence, font: Font.TextStyle) -> some View {
         HStack(spacing: 12) {

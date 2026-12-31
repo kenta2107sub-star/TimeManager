@@ -129,7 +129,9 @@ struct MainTabView: View {
                         selectedID: homeViewModel.selectedRunningID, onSelect: homeViewModel.selectRunningRecord,
                         onStop: homeViewModel.stopRecord, onCancel: homeViewModel.cancelRecord,
                         allowsRecording: !homeViewModel.firestoreService.isMemoryOnly,
-                        colorHex: { homeViewModel.category(for: $0.schedule)?.colorHex ?? "#CED4DA" })
+                        colorHex: { homeViewModel.category(for: $0.schedule)?.colorHex ?? "#CED4DA" },
+                        lock: { PromiseLockService.shared.notice(for: $0.schedule.id, on: $0.startDateKey, at: context.date,
+                                                                 isDenied: ScreenTimeService.shared.authorizationStatus == .denied) })
                 }
                 .appShadow(.raised)
                 .padding(.horizontal, 12).padding(.vertical, 8)
