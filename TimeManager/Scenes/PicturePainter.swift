@@ -53,6 +53,8 @@ struct PictureInput: Equatable {
     var seconds = 0.0
     /// 動かさないとき
     var isStill = false
+    /// 前の日の絵か。もう始められないので、待たせた分数の札を出さない
+    var isPast = false
     /// 絵を押してからの秒数
     var tapAge = 99.0
     /// 水そうにえさを入れた場所と、入れてからの秒数
@@ -98,7 +100,7 @@ struct PicturePainter {
             Station(index: index, x: count > 1 ? 58 + 226 * Double(index) / Double(count - 1) : 170, promise: promise, state: promise.state(at: input.t))
         }
         let keys: [(t: Double, top: PictureColor, low: PictureColor, night: Double)] = [
-            (360, "#f7a8a0", "#ffe3b0", 0.12), (425, "#fbcfae", "#fff0c9", 0.03), (470, "#8fd0f0", "#e9f7ef", 0), (1000, "#79c3ee", "#e2f4f6", 0),
+            (285, "#0f1636", "#2b3873", 1), (330, "#5b3f86", "#ee8a6b", 0.55), (360, "#f7a8a0", "#ffe3b0", 0.12), (425, "#fbcfae", "#fff0c9", 0.03), (470, "#8fd0f0", "#e9f7ef", 0), (1000, "#79c3ee", "#e2f4f6", 0),
             (1040, "#f3b184", "#ffe3ae", 0.05), (1080, "#e9744f", "#ffc685", 0.2), (1125, "#5b3f86", "#ee8a6b", 0.55), (1200, "#19224f", "#4b4f92", 0.85),
             (1435, "#0f1636", "#2b3873", 1)
         ]
@@ -124,16 +126,21 @@ struct PicturePainter {
 
     // MARK: - 約束の様子
 
-    /// 最後の約束を終えたか。約束がない日は23:30に休む
-    var isResting: Bool { stations.last.map { $0.state == .done } ?? (t >= 1410) }
+    /// 飛ばした約束がなく、全部終えたか。休むのもお祝いも、このときだけ
+    var isAllDone: Bool { !stations.isEmpty && stations.allSatisfy { $0.state == .done } }
+    /// 休んでいるか。約束がない日は23:30に休む
+    var isResting: Bool { stations.isEmpty ? t >= 1410 : isAllDone }
     /// 時刻を過ぎたのに、始めていない約束
     var waiting: Station? { stations.first { $0.state == .waiting } }
     func minutesWaited(_ station: Station) -> Int { Int((t - station.start).rounded(.down)) }
     /// 待たせた長さの3段階
     func level(_ station: Station) -> Int { minutesWaited(station) < 5 ? 0 : minutesWaited(station) < 15 ? 1 : 2 }
-    var minutesSinceDone: Double { stations.last.map { t - $0.ended } ?? 99 }
+    /// 全部のうち、最後に終えてからの分数。全部終えたときだけ使う
+    var minutesSinceDone: Double { stations.map(\.ended).max().map { t - $0 } ?? 99 }
     /// 全部を、遅れなしで終えた
-    var isPerfect: Bool { !stations.isEmpty && isResting && stations.allSatisfy { $0.late == 0 } }
+    var isPerfect: Bool { isAllDone && stations.allSatisfy { $0.late == 0 } }
+    /// 札に出す、待たせている約束
+    var waitingToTell: Station? { input.isPast ? nil : waiting }
     /// 押した直後に1から0へ減る
     func poke(_ length: Double) -> Double { input.tapAge < length ? 1 - input.tapAge / length : 0 }
 
@@ -162,7 +169,7 @@ struct PicturePainter {
     /// 守れた直後だけのごほうび
     func party(_ o: inout PictureLayer, _ x: Double, _ y: Double) {
         let k = minutesSinceDone / 9
-        guard isResting, k >= 0, k < 1 else { return }
+        guard isAllDone, k >= 0, k < 1 else { return }
         let colors: [PictureColor] = ["#ffd23f", "#ff7a6b", "#59d98c", "#6fb6e8", "#fff"]
         for i in 0..<26 {
             let a = Double(i) * 2.4, r = (18 + Double(i % 5) * 9) * min(1, k * 2.4)
@@ -182,7 +189,8 @@ struct PicturePainter {
     }
 
     func heaven(_ o: inout PictureLayer) {
-        let d = (t - 360) / 780, m = (t - 1080) / 355
+        // 月は、0時を過ぎても明け方まで残る
+        let d = (t - 360) / 780, m = ((t < 330 ? t + 1440 : t) - 1080) / 355
         o.rec(0, 0, 350, 130, paint: .vertical(skyTop, skyLow))
         if night > 0.35 {
             for i in 0..<34 {
@@ -190,7 +198,7 @@ struct PicturePainter {
                 o.cir(x, y, r, "#fff8dc", op: (night - 0.35) * 1.6 * (0.6 + 0.4 * wave(1.5, i)))
             }
         }
-        if d < 1.03 {
+        if d > -0.06, d < 1.03 {
             let x = 24 + d * 302, y = 88 - sin(max(0, d) * .pi) * 62
             o.glow(x, y, 46, 0.75)
             o.cir(x, y, 12.5, d > 0.88 || d < 0.06 ? "#ff9f5a" : "#ffd84f")

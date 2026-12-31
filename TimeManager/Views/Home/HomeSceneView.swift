@@ -81,6 +81,7 @@ struct HomeSceneView: View {
         let input = PictureInput(
             t: HomePictureState.hurried(t, startedAt: started, promises: promises, isStill: isStill), wallTime: t, promises: promises, days: days,
             season: HomePictureState.season(of: date), isFound: isFound, seconds: motion.seconds(at: moment), isStill: isStill,
+            isPast: !isToday && date < clock,
             tapAge: tapAge ?? 99, food: food.flatMap { food in tapAge.map { .init(x: food.x, y: food.y, age: $0) } })
         return PictureCanvas(nodes: PicturePainter(input).draw(picture))
     }

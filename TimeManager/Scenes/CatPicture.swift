@@ -4,13 +4,14 @@ extension PicturePainter {
     /// 火：窓辺の猫。いまの約束と同じことを、先に始めて待っている。壁の時計は本物の時刻
     func cat() -> PictureLayer {
         let current = stations.first { $0.state == .waiting || $0.state == .doing }, w = waiting, lv = w.map(level) ?? 0
-        let isAsleep = isResting || (t < 415 && stations.first?.isIn != true), pet = poke(2.2)
-        let dark = isResting ? 1 : night * 0.32, hasLamp = night > 0.35 && !isResting
+        // 早朝は眠っている。待たせている約束があれば起きる
+        let isAsleep = isResting || (t < 415 && w == nil && !stations.contains(where: \.isIn)), pet = poke(2.2)
+        let dark = isResting ? 1 : isAsleep ? night : night * 0.32, hasLamp = night > 0.35 && !isAsleep
         func q(_ color: PictureColor, _ k: Double = 1) -> PictureColor {
             color.lit(by: PictureColor(stringLiteral: "#ffffff").mixed(with: "#5a5fa8", min(1, dark * k)))
         }
         var o = PictureLayer()
-        room(&o, q: { q($0) }, hasLamp: hasLamp)
+        room(&o, q: { q($0) }, hasLamp: hasLamp, isAsleep: isAsleep)
         let C = q("#ee9a46", 0.75), D = q("#c26c2b", 0.75), W = q("#fff4e2", 0.75), breath = wave(1.6) * 0.9
 
         if isAsleep {
@@ -54,14 +55,14 @@ extension PicturePainter {
             }
         }
         if pet != 0 { for i in 0..<3 { o.heart(240 + Double(i) * 16, 34 - (1 - pet) * 14 + Double(i % 2) * 6, 1.5, op: pet) } }
-        if let w {
+        if let w = waitingToTell {
             let minutes = minutesWaited(w)
             o.label(182, 77, minutes < 1 ? "いっしょにやろう" : lv == 2 ? "ねむい… \(minutes)分" : "待ってるよ \(minutes)分")
         }
         return o
     }
 
-    private func room(_ o: inout PictureLayer, q: (PictureColor) -> PictureColor, hasLamp: Bool) {
+    private func room(_ o: inout PictureLayer, q: (PictureColor) -> PictureColor, hasLamp: Bool, isAsleep: Bool) {
         o.rec(0, 0, 350, 130, paint: .vertical(q("#fbe9cd"), q("#f1d3ab")))
         for i in 0..<12 { o.rec(Double(i) * 32 + 8, 0, 2, 100, q("#f6dcb6")) }
         let frame = q("#8a5d3b")
@@ -78,7 +79,7 @@ extension PicturePainter {
         o.add(PictureNode(shape: .window(x: 21, y: 12, width: 96, height: 76, viewX: night > 0.4 ? 205 : 60, viewWidth: 164, viewHeight: 130, view.nodes)))
         o.rec(67.4, 12, 3.2, 76, frame)
         o.rec(21, 47, 96, 3.2, frame)
-        if night > 0.6 { o.pa("M21 88L117 88L176 130H52Z", "#cfd8ff", op: isResting ? 0.16 : 0.06) }
+        if night > 0.6 { o.pa("M21 88L117 88L176 130H52Z", "#cfd8ff", op: isAsleep ? 0.16 : 0.06) }
 
         let sway = wave(0.8)
         o.pa("M8 2H38Q\(f1(30 + sway * 2)) 54 22 96H8Z", q("#d8574a"))

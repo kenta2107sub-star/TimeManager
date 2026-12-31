@@ -5,7 +5,7 @@ import Foundation
 struct Case: Decodable {
     struct Promise: Decodable { let s: Double, l: Double, a: Double?, e: Double?, mimic: String }
     struct Food: Decodable { let x: Double, y: Double, age: Double }
-    let picture: Int, t: Double, ps: [Promise], days: Int, season: Int, found: Bool, seconds: Double, still: Bool, tapAge: Double, food: Food?
+    let picture: Int, t: Double, ps: [Promise], days: Int, season: Int, found: Bool, seconds: Double, still: Bool, past: Bool, tapAge: Double, food: Food?
 }
 
 func paint(_ value: PicturePaint?) -> String {
@@ -65,7 +65,7 @@ enum Dump {
             let input = PictureInput(
                 t: item.t,
                 promises: item.ps.map { PicturePromise(start: $0.s, length: $0.l, mimic: .init(rawValue: $0.mimic) ?? .none, begun: $0.a ?? .infinity, ended: $0.e ?? .infinity) },
-                days: item.days, season: item.season, isFound: item.found, seconds: item.seconds, isStill: item.still, tapAge: item.tapAge,
+                days: item.days, season: item.season, isFound: item.found, seconds: item.seconds, isStill: item.still, isPast: item.past, tapAge: item.tapAge,
                 food: item.food.map { .init(x: $0.x, y: $0.y, age: $0.age) })
             var lines: [String] = []
             dump(PicturePainter(input).draw(HomePicture(rawValue: item.picture)!), into: &lines)

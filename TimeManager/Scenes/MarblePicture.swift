@@ -88,7 +88,7 @@ extension PicturePainter {
             }
             $0.ell(-2.6, -5, 2.6, 1.4, "#fff", op: 0.7)
         }
-        if let w {
+        if let w = waitingToTell {
             let minutes = minutesWaited(w)
             o.label(ball.x - 40, ball.y - 44, minutes < 1 ? "いつでもどうぞ" : "\(["そわそわ", "うずうず", "もう待てない"][lv]) \(minutes)分")
         }

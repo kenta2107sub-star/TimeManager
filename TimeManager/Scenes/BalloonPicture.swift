@@ -48,7 +48,7 @@ extension PicturePainter {
         }
         o.ell(x, 117, 13 - (93 - y) * 0.12, 2.6, "#000", op: 0.2 - (93 - y) * 0.003)
         o.group([.move(f1(x), f1(y)), .rotate(f1(wave(0.6) * 2.4), 0, 0), .scale(1.02, 1.02)]) { envelope(&$0, flame: flame, hot: hot) }
-        if let w {
+        if let w = waitingToTell {
             let minutes = minutesWaited(w)
             o.label(x > 200 ? x - 78 : x + 78, 60, minutes < 1 ? "出発の時刻です" : "\(["ふわふわ", "下がってきた", "着いちゃう"][lv]) \(minutes)分")
         }

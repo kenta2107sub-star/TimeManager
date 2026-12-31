@@ -36,7 +36,7 @@ extension PicturePainter {
         let goals = [(7, "街を見下ろす"), (20, "雲の上"), (40, "星に届く")]
         let sign = goals.first { $0.0 > days }.map { "\(days)階　\($0.1)まで あと\($0.0 - days)階" } ?? "\(days)階　星に届きました"
         o.label(0, 108, sign, "#206045")
-        if let w {
+        if let w = waitingToTell {
             let minutes = minutesWaited(w)
             o.label(194, 70, minutes < 1 ? "合図をどうぞ" : "\(["合図まち", "お茶で一服", "うとうと"][lv]) \(minutes)分")
         }

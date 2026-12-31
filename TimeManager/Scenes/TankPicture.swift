@@ -55,7 +55,7 @@ extension PicturePainter {
                 for leg in [-7, -2.5, 2.5, 7] { o.ln("M\(a + leg) \(f1(y + 1))q\(f1(wave(1.4, leg) * 4)) 8 0 15", "#e4f6ff", 1.3, op: 0.7) }
             }
         }
-        if let w {
+        if let w = waitingToTell {
             let minutes = minutesWaited(w)
             o.label(118, 40, minutes < 1 ? "そろそろかな" : "\(["ぷく", "ぷくー", "ぷっくー！"][level(w)]) \(minutes)分")
         }

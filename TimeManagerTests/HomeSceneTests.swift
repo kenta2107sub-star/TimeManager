@@ -87,6 +87,59 @@ final class HomeSceneTests: XCTestCase {
         }
     }
 
+    /// 見本を描いた後に、本人が決めた3つ（2026-12-31）
+    func testCelebrationLabelsAndNightFollowTheChosenRules() {
+        let done = PicturePromise(start: 1200, length: 30, begun: 1200, ended: 1230), skipped = PicturePromise(start: 420, length: 30)
+        func painter(_ t: Double, _ promises: [PicturePromise], isPast: Bool = false) -> PicturePainter {
+            PicturePainter(PictureInput(t: t, promises: promises, isStill: true, isPast: isPast))
+        }
+        func pieces(_ painter: PicturePainter) -> Int {
+            var o = PictureLayer()
+            painter.party(&o, 100, 60)
+            return o.nodes.count
+        }
+        XCTAssertEqual(pieces(painter(1232, [done])), 26)
+        XCTAssertEqual(pieces(painter(1232, [skipped, done])), 0, "飛ばした約束があれば、紙吹雪を出さない")
+        let caughtUp = PicturePromise(start: 420, length: 30, begun: 1300, ended: 1330)
+        XCTAssertEqual(pieces(painter(1332, [caughtUp, done])), 26, "飛ばした約束を後で終えたら、そのときに出す")
+        XCTAssertFalse(painter(1232, [skipped, done]).isPerfect)
+
+        let kept = PicturePromise(start: 420, length: 30, begun: 425, ended: 455)
+        XCTAssertFalse(painter(1434, [skipped, done], isPast: true).isResting)
+        // 塔だけは、待ちくたびれた人が「うとうと」して「z」を出す
+        for picture in HomePicture.allCases where picture != .tower {
+            XCTAssertFalse(texts(painter(1434, [skipped, done], isPast: true).draw(picture)).contains("z"), "\(picture.name)：飛ばした約束があれば、休まずに待つ")
+        }
+        for picture in HomePicture.allCases where picture != .tank {
+            XCTAssertTrue(texts(painter(1434, [kept, done], isPast: true).draw(picture)).contains("z"), "\(picture.name)：全部終えた夜は休む")
+        }
+        let long = PicturePromise(start: 1200, length: 150, begun: 1200, ended: 1350), inside = PicturePromise(start: 1260, length: 30, begun: 1260, ended: 1290)
+        XCTAssertFalse(painter(1300, [long, inside]).isResting, "重なる約束を計測中の間は休まない")
+        XCTAssertEqual(painter(1355, [long, inside]).minutesSinceDone, 5, "最後に終えた時刻から数える")
+
+        for picture in HomePicture.allCases where picture != .season {
+            XCTAssertTrue(texts(painter(1434, [skipped]).draw(picture)).contains { $0.contains("1014分") }, picture.name)
+            XCTAssertFalse(texts(painter(1434, [skipped], isPast: true).draw(picture)).contains { $0.contains("分") }, "\(picture.name)：前の日は札を出さない")
+        }
+
+        XCTAssertEqual(painter(10, []).night, 1, "0時を過ぎても夜空のまま")
+        XCTAssertEqual(painter(10, []).skyTop, painter(1439, []).skyTop)
+        XCTAssertEqual(painter(360, []).night, 0.12, accuracy: 0.001)
+        let early = PicturePromise(start: 360, length: 30, mimic: .exercise)
+        XCTAssertTrue(texts(painter(350, [early]).cat().nodes).contains("z"))
+        XCTAssertEqual(texts(painter(370, [early]).cat().nodes), ["待ってるよ 10分"], "早朝の約束を待たせたら、猫が起きる")
+    }
+
+    private func texts(_ nodes: [PictureNode]) -> [String] {
+        nodes.flatMap { node -> [String] in
+            switch node.shape {
+            case .text(let text, _, _, _, _): return [text]
+            case .group(let inner), .window(_, _, _, _, _, _, _, let inner): return texts(inner)
+            default: return []
+            }
+        }
+    }
+
     private func firstUndrawable(_ nodes: [PictureNode]) -> String? {
         for node in nodes {
             var values = [node.opacity, node.lineWidth]

@@ -306,7 +306,7 @@ const still=matchMedia("(prefers-reduced-motion:reduce)").matches;let painted=0,
 function paint(force){const svg=$("pic");if(!svg||(still&&!force))return;const now=performance.now(),w=S.wd+S.day,d=S.day;let t=d<0?1434:d>0?400:S.at;
  const key=JSON.stringify(S.begun)+S.at+S.day+S.wd;if(paint.key!==key){paint.key=key;moved=now}
  if(!d&&Object.values(S.begun).includes(S.at))t+=still?14:Math.min(14,(now-moved)/1000*5);
- svg.innerHTML=Scenes.draw(pic(w),{t,ps:scenePs(w,d),days:S.kept,season:S.season,found:S.found,clockw:now,still})}
+ svg.innerHTML=Scenes.draw(pic(w),{t,ps:scenePs(w,d),days:S.kept,season:S.season,found:S.found,clockw:now,still,past:d<0})}
 (function loop(n){if(n-painted>=40){painted=n;paint()}requestAnimationFrame(loop)})(0);
 const sky=(d,w)=>div("sky",div("plate",el("b",{},d),el("span",{},"12月",el("br"),w)));
 /* ホームのタブ。画面の途中なら一番上へ、一番上で別の日なら今日へ（ここまでは今と同じ）。改善後は、今日なら時間の予定も赤い線の位置へ動かす */

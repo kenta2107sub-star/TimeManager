@@ -57,7 +57,7 @@ extension PicturePainter {
             }
             if hot != 0 { o.label(x + 16, 42, "ポッポー", "#206045") }
         }
-        if let w { o.label(w.x - 6, 38, minutesWaited(w) < 1 ? "発車の時刻です" : "出発待ち \(minutesWaited(w))分", "#a6402f", tail: 3) }
+        if let w = waitingToTell { o.label(w.x - 6, 38, minutesWaited(w) < 1 ? "発車の時刻です" : "出発待ち \(minutesWaited(w))分", "#a6402f", tail: 3) }
         for i in 0..<24 {
             let sway = wave(1.2, i)
             o.ln("M\(i * 15 + 3) 130q\(f1(1 + sway)) -6 \(f1(3 + sway)) -8", nt("#4f8f56"), 1.8)

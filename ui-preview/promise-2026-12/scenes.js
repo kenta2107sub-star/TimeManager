@@ -3,16 +3,18 @@
 // 約束は { s: 予定の開始, l: 長さ, n: 名前, a: 始めた時刻, e: 終えた時刻 }（分）。始めていなければ a と e は Infinity
 // 決まり：文字は11以上。日付の札が載る x110〜240・y36まで に大事なものを置かない。待たせた長さで3段階に変える
 const Scenes = (() => {
-let t = 0, days = 1, season = 0, found = false, clockw = 0, PS = [], still = false, tap = null, food = null, ID = "s", N = 0;
+let t = 0, days = 1, season = 0, found = false, clockw = 0, PS = [], still = false, past = false, tap = null, food = null, ID = "s", N = 0;
 
 // ---- 状態 ----
 const state = p => t >= p.a ? (t < p.e ? "doing" : "done") : t < p.s ? "yet" : "wait";
 const isIn = p => ["doing", "done"].includes(state(p));
-const rest = () => PS.length ? state(PS.at(-1)) === "done" : t >= 1410; // 約束がない日は23:30に休む
+/* 休むのもお祝いも、飛ばした約束がなく、全部終えたとき（2026-12-31に本人が選択）。約束がない日は23:30に休む */
+const allDone = () => PS.length > 0 && PS.every(p => state(p) === "done");
+const rest = () => PS.length ? allDone() : t >= 1410;
 const waiting = () => PS.find(p => state(p) === "wait");
 const mins = p => Math.floor(t - p.s), level = p => mins(p) < 5 ? 0 : mins(p) < 15 ? 1 : 2;
-const doneAge = () => PS.length ? t - PS.at(-1).e : 99;
-const perfect = () => PS.length > 0 && rest() && PS.every(p => p.late === 0);
+const doneAge = () => PS.length ? t - Math.max(...PS.map(p => p.e)) : 99;
+const perfect = () => allDone() && PS.every(p => p.late === 0);
 const tapAge = () => tap ? clockw / 1000 - tap.w : 99;
 const poke = len => tapAge() < len ? 1 - tapAge() / len : 0;
 
@@ -22,7 +24,7 @@ const css = a => "#" + a.map(v => Math.max(0, Math.min(255, Math.round(v))).toSt
 const mix = (a, b, k) => { const p = hx(a), q = hx(b); return css(p.map((v, i) => v * (1 - k) + q[i] * k)); };
 /* 夜は青い光を掛け合わせる。灰色を混ぜるより色が残る */
 const nt = (c, k = 1) => { const p = hx(c), q = hx(mix("#ffffff", "#6473c4", Math.min(1, N * k))); return css(p.map((v, i) => v * q[i] / 255)); };
-const KEY = [[360, "#f7a8a0", "#ffe3b0", .12], [425, "#fbcfae", "#fff0c9", .03], [470, "#8fd0f0", "#e9f7ef", 0], [1000, "#79c3ee", "#e2f4f6", 0], [1040, "#f3b184", "#ffe3ae", .05], [1080, "#e9744f", "#ffc685", .2], [1125, "#5b3f86", "#ee8a6b", .55], [1200, "#19224f", "#4b4f92", .85], [1435, "#0f1636", "#2b3873", 1]];
+const KEY = [[285, "#0f1636", "#2b3873", 1], [330, "#5b3f86", "#ee8a6b", .55], [360,"#f7a8a0", "#ffe3b0", .12], [425, "#fbcfae", "#fff0c9", .03], [470, "#8fd0f0", "#e9f7ef", 0], [1000, "#79c3ee", "#e2f4f6", 0], [1040, "#f3b184", "#ffe3ae", .05], [1080, "#e9744f", "#ffc685", .2], [1125, "#5b3f86", "#ee8a6b", .55], [1200, "#19224f", "#4b4f92", .85], [1435, "#0f1636", "#2b3873", 1]];
 function sky() { let i = 0; while (i < KEY.length - 2 && t > KEY[i + 1][0]) i++; const a = KEY[i], b = KEY[i + 1], k = Math.min(1, Math.max(0, (t - a[0]) / (b[0] - a[0]))); return { top: mix(a[1], b[1], k), low: mix(a[2], b[2], k), n: a[3] + (b[3] - a[3]) * k }; }
 
 // ---- 図形 ----
@@ -47,15 +49,15 @@ function label(x, y, s, c = "#a6402f", tail = 0) { const w = [...s].reduce((a, c
 const zzz = (x, y) => [0, 1, 2].map(i => txt(x + i * 8, y - i * 10 + wave(1.5, i) * 1.5, "z", "#fff", op(.95 - i * .22), 11 + i * 1.5)).join("");
 const heart = (x, y, k, o) => g(`translate(${f1(x)} ${f1(y)}) scale(${k})`, pa("M0 3C-6 -2 -4 -7 0 -4C4 -7 6 -2 0 3Z", "#ff6f91", op(o)));
 /* 守れた直後だけのごほうび。約束どおりなら星も流れる */
-function party(x, y) { const k = doneAge() / 9; let o = ""; if (rest() && k >= 0 && k < 1) for (let i = 0; i < 26; i++) { const a = i * 2.4, r = (18 + i % 5 * 9) * Math.min(1, k * 2.4); o += rec(x + Math.cos(a) * r - 1.5, y + Math.sin(a) * r * .75 + k * k * 34, 3, 4.6, ["#ffd23f", "#ff7a6b", "#59d98c", "#6fb6e8", "#fff"][i % 5], 1, `transform="rotate(${i * 40 + k * 300} ${f1(x + Math.cos(a) * r)} ${f1(y + Math.sin(a) * r * .75 + k * k * 34)})" ${op(1 - k)}`); } return o; }
+function party(x, y) { const k = doneAge() / 9; let o = ""; if (allDone() && k >= 0 && k < 1) for (let i = 0; i < 26; i++) { const a = i * 2.4, r = (18 + i % 5 * 9) * Math.min(1, k * 2.4); o += rec(x + Math.cos(a) * r - 1.5, y + Math.sin(a) * r * .75 + k * k * 34, 3, 4.6, ["#ffd23f", "#ff7a6b", "#59d98c", "#6fb6e8", "#fff"][i % 5], 1, `transform="rotate(${i * 40 + k * 300} ${f1(x + Math.cos(a) * r)} ${f1(y + Math.sin(a) * r * .75 + k * k * 34)})" ${op(1 - k)}`); } return o; }
 function shooting() { if (!perfect() || still) return ""; const k = (sec() * .22) % 1; if (k > .3) return ""; const q = k / .3, x = 330 - q * 90, y = 8 + q * 34; return ln(`M${f1(x)} ${f1(y)}l22 -8.5`, "#fff6d0", 1.8, op(1 - q)) + star5(x, y, 3.4, "#fff6d0", op(1 - q * .5)); }
 
 // ---- 空 ----
 const STAR = [...Array(34)].map((_, i) => [(i * 61 + 17) % 346, (i * 37 + 9) % 66 + 3, .5 + (i % 4) * .32]);
 function heaven() {
-  const s = sky(), d = (t - 360) / 780, m = (t - 1080) / 355; let o = `<defs>${grad("k", s.top, s.low)}</defs>` + rec(0, 0, 350, 130, url("k"));
+  const s = sky(), d = (t - 360) / 780, m = ((t < 330 ? t + 1440 : t) - 1080) / 355; let o = `<defs>${grad("k", s.top, s.low)}</defs>` + rec(0, 0, 350, 130, url("k"));
   if (N > .35) o += STAR.map(([x, y, r], i) => cir(x, y, r, "#fff8dc", op((N - .35) * 1.6 * (.6 + .4 * wave(1.5, i))))).join("");
-  if (d < 1.03) { const x = 24 + d * 302, y = 88 - Math.sin(Math.max(0, d) * Math.PI) * 62; o += glow(x, y, 46, .75) + cir(x, y, 12.5, d > .88 || d < .06 ? "#ff9f5a" : "#ffd84f"); }
+  if (d > -.06 && d < 1.03) { const x = 24 + d * 302, y = 88 - Math.sin(Math.max(0, d) * Math.PI) * 62; o += glow(x, y, 46, .75) + cir(x, y, 12.5, d > .88 || d < .06 ? "#ff9f5a" : "#ffd84f"); }
   if (m > .05) { const x = 258 + m * 34, y = 58 - m * 22; o += glow(x, y, 32, .4) + cir(x, y, 11.5, "#fbf0c4") + cir(x - 3, y - 2, 2, "#eadba0") + cir(x + 4, y + 3, 1.5, "#eadba0") + cir(x + 2, y - 5, 1.1, "#eadba0"); }
   return o;
 }
@@ -98,7 +100,7 @@ function rail() {
     for (let i = 0; i < puffs; i++) { const q = (sec() * (run ? .55 : .28 + lv * .12) + i / puffs) % 1; o += cir(x + 15 - q * (run ? 44 : 6) + wave(1, i) * 2, 79 - q * 26, 2.4 + q * 7, nt("#fff", .55), op((1 - q) * .75)); }
     if (hot) o += label(x + 16, 42, "ポッポー", "#206045");
   }
-  if (w) o += label(w.x - 6, 38, mins(w) < 1 ? "発車の時刻です" : `出発待ち ${mins(w)}分`, "#a6402f", 3);
+  if (w && !past) o += label(w.x - 6, 38, mins(w) < 1 ? "発車の時刻です" : `出発待ち ${mins(w)}分`, "#a6402f", 3);
   o += [...Array(24)].map((_, i) => ln(`M${i * 15 + 3} 130q${f1(1 + wave(1.2, i))} -6 ${f1(3 + wave(1.2, i))} -8`, nt("#4f8f56"), 1.8)).join("");
   return o + (home ? zzz(328, 58) : "") + party(318, 60);
 }
@@ -106,11 +108,11 @@ function rail() {
 // ==== 火：窓辺の猫 ====
 /* いまの約束と同じことを、先に始めて待っている。壁の時計は本物の時刻 */
 function cat() {
-  const cur = PS.find(p => ["wait", "doing"].includes(state(p))), w = waiting(), lv = w ? level(w) : 0, asleep = rest() || (t < 415 && !(PS[0] && isIn(PS[0]))), night = N, pet = poke(2.2);
-  const dark = rest() ? 1 : night * .32, q = (c, k = 1) => { const p = hx(c), z = hx(mix("#ffffff", "#5a5fa8", Math.min(1, dark * k))); return css(p.map((v, i) => v * z[i] / 255)); }, lamp = night > .35 && !rest();
+  const cur = PS.find(p => ["wait", "doing"].includes(state(p))), w = waiting(), lv = w ? level(w) : 0, asleep = rest() || (t < 415 && !w && !PS.some(isIn)), night = N, pet = poke(2.2);
+  const dark = rest() ? 1 : asleep ? night : night * .32, q = (c, k = 1) => { const p = hx(c), z = hx(mix("#ffffff", "#5a5fa8", Math.min(1, dark * k))); return css(p.map((v, i) => v * z[i] / 255)); }, lamp = night > .35 && !asleep;
   let o = `<defs>${grad("w", q("#fbe9cd"), q("#f1d3ab"))}</defs>` + rec(0, 0, 350, 130, url("w")) + [...Array(12)].map((_, i) => rec(i * 32 + 8, 0, 2, 100, q("#f6dcb6"))).join("");
   o += rec(17, 8, 104, 84, q("#8a5d3b"), 2) + `<svg x="21" y="12" width="96" height="76" viewBox="${night > .4 ? 205 : 60} 0 164 130" preserveAspectRatio="xMidYMid slice">${heaven() + clouds() + shooting() + pa("M0 104Q90 74 180 100T350 94V130H0Z", nt("#6da26b")) + [80, 120, 170, 240, 290, 330].map(a => rec(a, 92, 12, 14, nt("#c9d3dc")) + (N > .3 ? rec(a + 3, 95, 4, 4, "#ffe08a") : "")).join("")}</svg>` + rec(67.4, 12, 3.2, 76, q("#8a5d3b")) + rec(21, 47, 96, 3.2, q("#8a5d3b"));
-  if (night > .6) o += pa("M21 88L117 88L176 130H52Z", "#cfd8ff", op(rest() ? .16 : .06));
+  if (night > .6) o += pa("M21 88L117 88L176 130H52Z", "#cfd8ff", op(asleep ? .16 : .06));
   o += pa(`M8 2H38Q${f1(30 + wave(.8) * 2)} 54 22 96H8Z`, q("#d8574a")) + pa(`M130 2H100Q${f1(108 - wave(.8) * 2)} 54 116 96H130Z`, q("#d8574a")) + ln(`M18 4Q${f1(16 + wave(.8))} 50 14 94M27 4Q${f1(24 + wave(.8))} 50 18 94M120 4Q122 50 124 94M111 4Q115 50 120 94`, q("#b23f35"), 1.4) + rec(4, 0, 130, 4, q("#6b4a35"), 2);
   const hr = (t / 60 % 12) * 30, mn = t % 60 * 6; o += cir(160, 60, 15.5, q("#8a5d3b")) + cir(160, 60, 13, q("#fffaf0")) + [0, 90, 180, 270].map(a => rec(159.3, 49, 1.4, 3, q("#8a5d3b"), 0, `transform="rotate(${a} 160 60)"`)).join("") + ln("M160 60V52.5", q("#33383d"), 2.2, `transform="rotate(${f1(hr)} 160 60)"`) + ln("M160 60V49.5", q("#33383d"), 1.5, `transform="rotate(${f1(mn)} 160 60)"`) + cir(160, 60, 1.6, "#d8574a");
   o += rec(0, 96, 350, 7, q("#a9764a")) + rec(0, 103, 350, 27, q("#d9b081")) + [0, 1, 2, 3, 4].map(i => ln(`M${i * 84 - 20} 130L${i * 84 + 4} 103`, q("#c79a69"), 1.2)).join("") + rec(186, 80, 5, 16, q("#d8574a"), 1) + rec(191.5, 77, 6, 19, q("#3f86c4"), 1) + rec(198, 82, 4, 14, q("#e0a63a"), 1) + rec(138, 87, 11, 9, q("#c96a3f"), 1.5) + [[-6, 9], [-1, 14], [5, 10]].map(([a, b]) => ln(`M143.5 87q${a / 2} ${-b / 2} ${a + wave(1, a)} ${-b}`, q("#4f9a5e"), 3)).join("");
@@ -132,7 +134,7 @@ function cat() {
   o += g(`translate(258 ${f1(98 + hop)})`, k);
   if (pose === "朝の運動") o += g(`translate(214 ${f1(91 - Math.abs(wave(5, 1)) * 11)})`, cir(0, 0, 7.5, q("#e0533f")), ln("M-7 -1.5Q0 3 7 -1.5M0 -7.5Q3 0 0 7.5", "#fff", 1.2));
   if (pet) o += [0, 1, 2].map(i => heart(240 + i * 16, 34 - (1 - pet) * 14 + i % 2 * 6, 1.5, pet)).join("");
-  if (w) o += label(182, 77, mins(w) < 1 ? "いっしょにやろう" : lv === 2 ? `ねむい… ${mins(w)}分` : `待ってるよ ${mins(w)}分`);
+  if (w && !past) o += label(182, 77, mins(w) < 1 ? "いっしょにやろう" : lv === 2 ? `ねむい… ${mins(w)}分` : `待ってるよ ${mins(w)}分`);
   return o;
 }
 
@@ -171,7 +173,7 @@ function tank() {
   u += cir(-R * .82, R * .16, 1.6 + big * 2, "#ff9f8a", op(.75)) + cir(R * .3, R * .16, 1.6 + big * 2, "#ff9f8a", op(.75)) + ell(-R * .28, R * .26, 1.8 + big * 1.6, 1.4 + big * 2, "#b9444f");
   o += `<g transform="translate(${f1(fx)} ${f1(fy)}) scale(${f1((1 + py * .12) * 10) / 10} ${f1((1 - py * .1) * 10) / 10})">${u}</g>`;
   if (off) o += [[60, 50], [112, 66], [168, 54], [226, 74]].map(([a, b], i) => { const y = b + wave(.7, i) * 7; return cir(a, y, 24, url("j"), op(.8)) + pa(`M${a - 11} ${f1(y)}Q${a - 11} ${f1(y - 14)} ${a} ${f1(y - 14)}Q${a + 11} ${f1(y - 14)} ${a + 11} ${f1(y)}Q${a + 5} ${f1(y + 3)} ${a} ${f1(y)}Q${a - 5} ${f1(y + 3)} ${a - 11} ${f1(y)}Z`, "#e4f6ff", op(.85)) + [-7, -2.5, 2.5, 7].map(q0 => ln(`M${a + q0} ${f1(y + 1)}q${f1(wave(1.4, q0) * 4)} 8 0 15`, "#e4f6ff", 1.3, op(.7))).join(""); }).join("") + `<defs><radialGradient id="${ID}j"><stop stop-color="#a8e6ff" stop-opacity=".6"/><stop offset="1" stop-color="#a8e6ff" stop-opacity="0"/></radialGradient></defs>`;
-  if (w) o += label(118, 40, mins(w) < 1 ? "そろそろかな" : `${["ぷく", "ぷくー", "ぷっくー！"][level(w)]} ${mins(w)}分`);
+  if (w && !past) o += label(118, 40, mins(w) < 1 ? "そろそろかな" : `${["ぷく", "ぷくー", "ぷっくー！"][level(w)]} ${mins(w)}分`);
   return o + pa("M0 130V96Q8 104 10 130ZM340 130Q344 104 350 92V130Z", q("#1f6f4a"), op(.75)) + party(158, 70) + `<rect data-food="1" width="350" height="130" fill="transparent" style="cursor:pointer"/>`;
 }
 
@@ -202,7 +204,7 @@ function roll() {
   if (moving && L0) for (let i = 1; i < 7; i++) { const [a, b] = on(L0, k0 - i * .022); o += cir(a, b, 7 - i * .8, "#ff8a73", op(.32 - i * .045)); }
   const jit = w ? wave(24) * [.5, 1, 1.7][lv] : 0, jmp = w && lv === 2 ? -Math.abs(wave(7)) * 7 : -hot * Math.abs(Math.sin(tapAge() * 11)) * 10, [bx, by] = pos;
   o += ell(bx + 1, by + 7, 6, 1.8, "#000", op(.16)) + g(`translate(${f1(bx + jit)} ${f1(by - .5 + jmp)}) rotate(${moving ? f1(bx * 8 % 360) : 0})`, cir(0, 0, 8, "#e8412f"), pa("M-8 0A8 8 0 0 0 8 0Z", "#c22f22"), off ? ln("M-4.4 -.5q1.6 1.6 3.2 0M1.2 -.5q1.6 1.6 3.2 0", "#3a0f0a", 1.2) : cir(-2.8, -1, 1.7, "#fff") + cir(2.8, -1, 1.7, "#fff") + cir(-2.4, -.8, .9, "#2b0f0a") + cir(3.2, -.8, .9, "#2b0f0a"), ell(-2.6, -5, 2.6, 1.4, "#fff", op(.7)));
-  if (w) o += label(bx - 40, by - 44, mins(w) < 1 ? "いつでもどうぞ" : `${["そわそわ", "うずうず", "もう待てない"][lv]} ${mins(w)}分`);
+  if (w && !past) o += label(bx - 40, by - 44, mins(w) < 1 ? "いつでもどうぞ" : `${["そわそわ", "うずうず", "もう待てない"][lv]} ${mins(w)}分`);
   return o + (off ? zzz(312, 98) : "") + party(316, 62);
 }
 
@@ -222,7 +224,7 @@ function tower() {
   if (load || nx) { const k = act ? Math.min(1, (t - act[0].a) / 8) : 0, e = k * k * (3 - 2 * k), sway = (w ? wave(2.2) * [6, 9, 12][lv] : wave(.8) * 2.5) * (1 - k), cx = 144 + (X + W / 2 - 144) * e, cy = 72 + (top + 6 - 72) * k * k; o += rec(cx - 5, 50, 10, 4, nt("#6b7684", .6), 1.5) + ln(`M${f1(cx)} 53L${f1(cx + sway)} ${f1(cy - 8)}`, nt("#5b6570", .5), 1.4) + g(`translate(${f1(cx + sway)} ${f1(cy)}) rotate(${f1(-sway * .7)})`, ln("M-15 0L0 -8L15 0", nt("#5b6570", .5), 1.4), [rec(-19, 0, 38, 14, nt(WALL[(below + days) % 3]), 1.5) + rec(-19, 11, 38, 3, nt("#b07d4c")), [-17, 1].map(d => rec(d, 0, 16, 13, nt("#fff", .6), 1.5) + rec(d + 1.5, 1.5, 13, 10, nt("#8fcbe6"), 1)).join(""), rec(-18, 5, 36, 6, nt("#8a5d3b"), 1.5) + ["#f0708a", "#59b86c", "#ffd04a", "#59b86c", "#f0708a", "#59b86c", "#ffd04a"].map((c, j) => cir(-14 + j * 4.7, 4 - j % 2 * 1.4, 3.2, nt(c))).join(""), pa("M-24 12L-13 0H13L24 12Z", nt("#3f86c4"))][piece]); }
   if (!off) { const gy = mid || high ? 122 : base - 5; if (mid || high) o += rec(172, 122, 60, 4, nt("#b07d4c"), 1) + ln("M178 126l-6 10M226 126l6 10", nt("#8a5d3b"), 2); const yv = w && lv === 2, bob = w ? 0 : Math.abs(wave(4)) * 2; o += g(`translate(208 ${f1(gy - bob)}) scale(1.35)`, ell(0, .2, 6, 1.4, "#000", op(.16)), rec(-4.4, -9, 8.8, 9, nt("#ee8a34", .5), 3), rec(-4.4, -6, 8.8, 1.8, "#fff36b", 0, op(.9)), cir(0, -13, 5, nt("#f6d0a8", .4)), pa("M-6 -13.6a6 6 0 0 1 12 0h2v1.8h-14.6v-1.8z", nt("#ffd23f", .3)), yv ? ln("M-3 -11.6q1.2 1 2.4 0M1 -11.6q1.2 1 2.4 0", "#2b1a10", .9) : cir(-1.8, -11.8, .9, "#2b1a10") + cir(2, -11.8, .9, "#2b1a10"), w ? rec(4.4, -8, 4.6, 4.4, "#fff", 1) + ln(`M6.7 -9.4q1.6 -2 0 -4`, "#fff", 1, op(.8)) : ln(`M4 -7l5 ${f1(-5 + wave(hot ? 14 : 4) * 3)}M-4 -7l-4 ${f1(3 - hot * 9)}`, nt("#ee8a34", .5), 2.6)); if (yv) o += txt(220, 98 + wave(2), "z", "#fff"); }
   const goal = GOAL.find(([d]) => d > days), s = goal ? `${days}階　${goal[1]}まで あと${goal[0] - days}階` : `${days}階　星に届きました`; o += label(0, 108, s, "#206045");
-  if (w) o += label(194, 70, mins(w) < 1 ? "合図をどうぞ" : `${["合図まち", "お茶で一服", "うとうと"][lv]} ${mins(w)}分`);
+  if (w && !past) o += label(194, 70, mins(w) < 1 ? "合図をどうぞ" : `${["合図まち", "お茶で一服", "うとうと"][lv]} ${mins(w)}分`);
   if (off && doneAge() < 40 && perfect()) o += [[70, 60, "#ffd23f", 0], [150, 74, "#ff8fa8", 1.1], [330, 56, "#7fe0ff", 2]].map(([x, y, c, ph]) => { const k = still ? .5 : (sec() * .55 + ph) % 1; return [...Array(12)].map((_, i) => { const a = i * Math.PI / 6; return cir(x + Math.cos(a) * 20 * k, y + Math.sin(a) * 20 * k + k * k * 6, 1.8, c, op(1 - k)); }).join(""); }).join("");
   return o + (off ? zzz(X + W - 6, top - 12) : "") + party(X + W / 2, top);
 }
@@ -250,7 +252,7 @@ function trip() {
   let b = (N > .3 && fl ? glow(0, -8, 42, .9) : "") + c.map((q, i) => pa(`M0 -30Q${f1((i - 2.5) * 13.6)} -28 ${f1((i - 2.5) * 9)} -5Q${f1((i - 2.5) * 5)} 8 ${f1((i - 2.5) * 2.8)} 13.6H${f1((i - 1.5) * 2.8)}Q${f1((i - 1.5) * 5)} 8 ${f1((i - 1.5) * 9)} -5Q${f1((i - 1.5) * 13.6)} -28 0 -30Z`, nt(q, fl ? .22 : .6))).join("") + pa("M4 -29Q30 -24 22 -5Q13 8 7 13.6H4Q12 0 14 -10Q14 -24 4 -29Z", "#000", op(.12)) + ell(-10, -17, 3.4, 7, "#fff", `${op(.35)} transform="rotate(18 -10 -17)"`) + rec(-7.4, 12.6, 14.8, 2.4, nt("#b5432f", .5), 1.2) + ln("M-6 15L-5 23M6 15L5 23M0 15V23", nt("#6b4a35"), 1.1) + rec(-7.4, 23, 14.8, 10.4, nt("#b8814f", .6), 2.4) + ln("M-7 26.5h14M-7 29.6h14", nt("#96653c", .6), 1) + cir(-2.4, 20.6, 3.6, nt("#f6d0a8", .35)) + pa("M-6.4 19.6a4 4 0 0 1 8 0z", nt("#3f86c4", .4)) + cir(-3.4, 20.8, .6, "#2b1a10") + cir(-1.2, 20.8, .6, "#2b1a10") + ln(hot ? `M1 22l5 ${f1(-6 + wave(14) * 2)}` : "M1 23l4 2", nt("#3f86c4", .4), 2);
   if (fl || hot) b += pa(`M-3 17Q0 ${f1(15 - (9 * fl + hot * 8) - wave(13) * 1.6)} 3 17Z`, "#ffb52e") + pa(`M-1.4 17Q0 ${f1(16 - 5 * fl)} 1.4 17Z`, "#fff3b0");
   o += `<g transform="translate(${f1(x)} ${f1(y)}) rotate(${f1(wave(.6) * 2.4)}) scale(1.02)">${b}</g>`;
-  if (w) o += label(x > 200 ? x - 78 : x + 78, 60, mins(w) < 1 ? "出発の時刻です" : `${["ふわふわ", "下がってきた", "着いちゃう"][lv]} ${mins(w)}分`);
+  if (w && !past) o += label(x > 200 ? x - 78 : x + 78, 60, mins(w) < 1 ? "出発の時刻です" : `${["ふわふわ", "下がってきた", "着いちゃう"][lv]} ${mins(w)}分`);
   return o + sign + party(x, y - 10);
 }
 
@@ -286,7 +288,8 @@ const LIST = [["列車", rail], ["猫", cat], ["水そう", tank], ["玉ころ�
 return {
   names: LIST.map(x => x[0]),
   draw(i, env) {
-    ({ t, days, season, found, clockw, still } = env); ID = (env.id || "s") + i; N = sky().n;
+    ({ t, days, season, found, clockw, still, past = false } = env); // past：前の日。もう始められないので、待たせた分数の札を出さない
+ID = (env.id || "s") + i; N = sky().n;
     PS = env.ps.map((p, k, all) => ({ ...p, i: k, x: all.length > 1 ? 58 + 226 * k / (all.length - 1) : 170, late: p.a === Infinity ? 0 : Math.max(0, p.a - p.s) }));
     return DEFS() + LIST[i][1]();
   },

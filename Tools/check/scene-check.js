@@ -10,7 +10,7 @@ function cases(pictures) {
   const rand = () => (seed = (seed * 48271) % 2147483647) / 2147483647, pick = list => list[Math.floor(rand() * list.length)];
   const list = [];
   for (const picture of pictures) for (let n = 0; n < 400; n++) {
-    const count = pick([0, 1, 1, 2, 3, 4, 4, 5, 7]), t = n % 7 === 0 ? pick([0, 359, 400, 414, 1410, 1439]) : Math.floor(rand() * 14400) / 10;
+    const count = pick([0, 1, 1, 2, 3, 4, 4, 5, 7]), t = n % 7 === 0 ? pick([0, 284, 300, 315, 329, 331, 359, 400, 414, 1410, 1439]) : Math.floor(rand() * 14400) / 10;
     let s = Math.floor(rand() * 500);
     const ps = [...Array(count)].map(() => {
       const start = s, l = 5 + Math.floor(rand() * 90), begins = rand() < .75;
@@ -29,7 +29,7 @@ function cases(pictures) {
     if (ps.length && n % 40 === 5) while (ps.length < 10) { const p = ps.at(-1); ps.push({ ...p, s: p.s + 20, a: p.a === null ? null : p.a + 20, e: p.e === null ? null : p.e + 20 }); }
     list.push({ picture, t: at, ps, days: pick([1, 2, 6, 7, 8, 14, 19, 20, 33, 40, 61]), season: n % 4, found: rand() < .4,
       // 秒は 1/64 きざみ。見本は「いま−押した時刻」で数えるので、割り切れない値だと引き算の誤差で四捨五入がずれる
-      seconds: 100 + Math.floor(rand() * 57600) / 64, still: rand() < .2, tapAge: rand() < .4 ? Math.floor(rand() * 160) / 64 : 99,
+      seconds: 100 + Math.floor(rand() * 57600) / 64, still: rand() < .2, past: n % 9 === 0, tapAge: rand() < .4 ? Math.floor(rand() * 160) / 64 : 99,
       food: rand() < .4 ? { x: 30 + Math.floor(rand() * 290), y: 26 + Math.floor(rand() * 44), age: Math.floor(rand() * 320) / 64 } : null });
   }
   return list;
@@ -45,7 +45,7 @@ function reference(c) {
   now = (c.seconds - c.tapAge) * 1000; S.tap(0, 0);
   now = (c.seconds - (c.food ? c.food.age : 99)) * 1000; S.feed(c.food ? c.food.x : 0, c.food ? c.food.y : 0);
   return canonical(S.draw(c.picture, { t: c.t, ps: c.ps.map(p => ({ ...p, a: inf(p.a), e: inf(p.e) })), days: c.days, season: c.season, found: c.found,
-    clockw: c.seconds * 1000, still: c.still }));
+    clockw: c.seconds * 1000, still: c.still, past: c.past }));
 }
 
 const color = value => value.length === 4 ? "#" + [...value.slice(1)].map(x => x + x).join("") : value.toLowerCase();
