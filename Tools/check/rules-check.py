@@ -140,6 +140,21 @@ def main():
                                                         mask=["scheduleId", "date", "status"]), bump(uid)], me, 200)
         commit("消えたカテゴリを指す変更は断る", [put(f"{user}/schedules/s1", {"categoryId": "gone"}, mask=["categoryId"], exists=True), cat("gone"), bump(uid)], me, 404)
         commit("別の利用者の変更は断る", [put(f"{user}/schedules/s1", {"endedFrom": "2026-12-30"}, mask=["endedFrom"], exists=True)], token(other), 403)
+        # いつもの日（savedSchedules）の直しと削除（2027-01-01）
+        row = {"rowID": str(uuid.uuid4()), "title": "読書", "startTime": "07:00", "endTime": "07:30", "categoryId": "study",
+               "isProtectedTime": True, "preNotifyMinutesList": [10], "followUpMinutesList": []}
+        source = f"{user}/savedSchedules/{uuid.uuid4()}"
+        gone = {"delete": f"{BASE}/{source}"}
+        commit("いつもの日を作る", [put(source, {"name": "仕事の日", "rows": [row]}, exists=False), bump(uid)], me, 200)
+        commit("名前と中身を直す", [put(source, {"name": "平日", "rows": [row, dict(row, rowID=str(uuid.uuid4()), startTime="09:00", endTime="12:00")]}, exists=True), bump(uid)], me, 200)
+        commit("更新番号を進めない直しは断る", [put(source, {"name": "休日", "rows": [row]}, exists=True)], me, 403)
+        commit("予定が1件もない形にはできない", [put(source, {"name": "平日", "rows": []}, exists=True), bump(uid)], me, 403)
+        commit("名前を空にはできない", [put(source, {"name": " ", "rows": [row]}, exists=True), bump(uid)], me, 403)
+        commit("時刻のない予定は断る", [put(source, {"name": "平日", "rows": [dict(row, startTime="")]}, exists=True), bump(uid)], me, 403)
+        commit("別の利用者は直せない", [put(source, {"name": "平日", "rows": [row]}, exists=True)], token(other), 403)
+        commit("別の利用者は削除できない", [gone], token(other), 403)
+        commit("更新番号を進めない削除は断る", [gone], me, 403)
+        commit("いつもの日を削除する", [gone, bump(uid)], me, 200)
         status, data = call("GET", f"/v1/{BASE}/{user}/schedules/s1", auth=me)
         fields = json.loads(data)["fields"]
         kept = fields["pastVersions"]["arrayValue"]["values"][0]["mapValue"]["fields"]["startTime"]["stringValue"] == "07:00" and fields["endedFrom"]["stringValue"] == "2026-12-27"

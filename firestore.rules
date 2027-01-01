@@ -144,13 +144,17 @@ service cloud.firestore {
         allow read, write: if request.auth != null && request.auth.uid == uid;
       }
       match /savedSchedules/{sourceID} {
+        function isSavedDay(data) {
+          return data.keys().hasAll(['name', 'rows']) && data.keys().hasOnly(['name', 'rows'])
+            && data.name is string && data.name.matches('(?s).*[^\\s].*')
+            && data.rows is list && data.rows.size() > 0
+            && isSavedRow(data.rows[0]) && isSavedRow(data.rows[data.rows.size() - 1]);
+        }
         allow read: if isOwner();
-        allow create: if isOwner() && isUUID(sourceID)
-          && request.resource.data.keys().hasAll(['name', 'rows']) && request.resource.data.keys().hasOnly(['name', 'rows'])
-          && request.resource.data.name is string && request.resource.data.name.matches('(?s).*[^\\s].*')
-          && request.resource.data.rows is list && request.resource.data.rows.size() > 0
-          && isSavedRow(request.resource.data.rows[0])
-          && isSavedRow(request.resource.data.rows[request.resource.data.rows.size() - 1]);
+        allow create: if isOwner() && isUUID(sourceID) && isSavedDay(request.resource.data);
+        // Applied schedules keep their own copies, so changing or deleting the source leaves them as they are.
+        allow update: if isOwner() && isSavedDay(request.resource.data) && advancesScheduleRevision();
+        allow delete: if isOwner() && advancesScheduleRevision();
       }
       match /appliedScheduleRows/{scheduleID} {
         allow read: if isOwner();

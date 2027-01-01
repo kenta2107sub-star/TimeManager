@@ -33,7 +33,7 @@ struct CategoryManagementView: View {
             .padding(.horizontal, 16).padding(.vertical, 10)
         }
         .background(Color.appPaper.ignoresSafeArea())
-        .navigationTitle("絵と色")
+        .navigationTitle("カテゴリ")
         .safeAreaInset(edge: .top) {
             if let message = viewModel.deleteErrorMessage {
                 OperationResultBanner(message: message, isError: true, dismiss: { viewModel.deleteErrorMessage = nil })

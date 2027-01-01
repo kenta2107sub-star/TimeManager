@@ -61,7 +61,7 @@ struct StartScanView: View {
                 Button("60秒待って始める") { beginWaiting() }
                 Button("カメラに戻る", role: .cancel) {}
             } message: {
-                Text("60秒待つと始められます。振り返りに「バーコードなし」と残ります。")
+                Text("60秒待つと始められます。「バーコードなし」で始めたことが、記録に残ります。")
             }
         }
         .tint(Color.appLeafText)

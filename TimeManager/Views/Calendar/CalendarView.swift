@@ -25,7 +25,13 @@ struct CalendarView: View {
     /// 日表示見出しの「＋」からのスケジュール新規登録（2026-08-04追加）
     @State private var showScheduleForm = false
     @State private var savedScheduleSnapshot: SavedScheduleSnapshot?
-    @State private var savedScheduleApply: SavedScheduleApplyViewModel?
+    /// 「いつもの日」を入れる先の日
+    private struct SavedDayTarget: Identifiable {
+        let id = UUID()
+        let ownerID: String
+        let date: Date
+    }
+    @State private var savedDayTarget: SavedDayTarget?
     @State private var privateEditor: PrivateEventEditor?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -98,9 +104,7 @@ struct CalendarView: View {
         .sheet(item: $savedScheduleSnapshot) { snapshot in
             SaveScheduleSheet(service: viewModel.firestoreService, snapshot: snapshot, onSuccess: OperationBanner.success)
         }
-        .sheet(item: $savedScheduleApply) { model in
-            ApplySavedScheduleSheet(service: viewModel.firestoreService, model: model, onSuccess: OperationBanner.success)
-        }
+        .sheet(item: $savedDayTarget) { ApplySavedDaySheet(service: viewModel.firestoreService, ownerID: $0.ownerID, date: $0.date) }
         .sheet(isPresented: $showScheduleForm) {
             ScheduleNewDestination(initialDate: viewModel.targetDate, service: viewModel.firestoreService) {
                 showScheduleForm = false
@@ -119,7 +123,7 @@ struct CalendarView: View {
         let service = viewModel.firestoreService
         guard let ownerID = service.privateEventOwnerID, privateEditor == nil, !showScheduleForm else { return }
         cancelCalendarReturn()
-        savedScheduleApply = SavedScheduleApplyViewModel(service: service, ownerID: ownerID, fixedDate: viewModel.targetDate)
+        savedDayTarget = SavedDayTarget(ownerID: ownerID, date: viewModel.targetDate)
     }
 
     private var returnLayoutKey: String { viewModel.targetDate.dateKey + (oldMonthDate == nil ? "-settled" : "-sliding-\(monthWidth)") }

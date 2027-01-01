@@ -51,7 +51,8 @@ final class PrivateEventFormViewModel: ObservableObject {
     var isWholeSeriesContext: Bool { openedOccurrence?.isWholeSeriesContext == true }
     var originalStartDate: String? { isWholeSeriesContext ? nil : openedOccurrence?.originalStartDate }
 
-    init(event: PrivateEvent? = nil, occurrence: PrivateEventOccurrence? = nil, initialDate: Date = Date(), service: FirestoreService = .shared) {
+    /// - Parameter startsRepeating: 新しい予定を、毎週くり返す形から始める（くり返しの予定の一覧から足すとき）
+    init(event: PrivateEvent? = nil, occurrence: PrivateEventOccurrence? = nil, initialDate: Date = Date(), startsRepeating: Bool = false, service: FirestoreService = .shared) {
         self.event = occurrence?.source ?? event ?? PrivateEvent(id: UUID().uuidString, title: "", date: (try? PrivateEventDay(localDate: initialDate).raw) ?? initialDate.dateKey)
         openedOccurrence = occurrence
         if let owner = occurrence?.owner { openedOwnerID = owner.id }
@@ -65,7 +66,7 @@ final class PrivateEventFormViewModel: ObservableObject {
         colorHex = shown.effectiveColorHex
         hasExplicitEndDate = shown.endDate != nil
         memo = shown.memo ?? ""
-        frequency = rule.frequency
+        frequency = startsRepeating && event == nil && occurrence == nil ? .weekly : rule.frequency
         let days = rule.weekdays.isEmpty ? [(try? PrivateEventDay(shown.date).weekday) ?? 2] : rule.weekdays
         let condition = rule.frequency == .weekly ? (rule.weekdayCondition ?? .includeHolidays) : .includeHolidays
         weekdayCondition = condition
@@ -271,7 +272,7 @@ final class PrivateEventFormViewModel: ObservableObject {
             _ = try service.requirePrivateEventOwner(openedOwnerID)
             return true
         } catch PrivateEventRecurrenceError.invalidScope {
-            errorMessage = isWholeSeriesContext ? "この画面ではシリーズ全体を変更できます。入力は残っています。"
+            errorMessage = isWholeSeriesContext ? "この画面では、全部の回をまとめて変えられます。入力は残っています。"
                 : "繰り返し設定の変更は「この回以降」または「過去も含めてすべて」を選んでください。入力は残っています。"
         } catch PrivateEventRecurrenceError.noOccurrences {
             let message = "この設定では表示される回がありません。開始日・曜日・繰り返し終了日を確認してください。"

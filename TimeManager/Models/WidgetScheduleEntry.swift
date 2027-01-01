@@ -42,6 +42,12 @@ struct WidgetScheduleEntry: Codable {
         dateKey == now.dateKey || interval.map { $0.start.addingTimeInterval(-3600) <= now && now < $0.end } == true
     }
 
+    /// 「ほかN件」の数。まだ終わっていないのに、`visible`で出していないもの
+    static func hiddenCount(_ entries: [WidgetScheduleEntry], shown: [WidgetScheduleEntry], now: Date) -> Int {
+        func open(_ list: [WidgetScheduleEntry]) -> Int { list.filter { $0.recordStatus != .done && $0.interval.map { now < $0.end } != false }.count }
+        return max(0, open(entries) - open(shown))
+    }
+
     /// 表示できる件数に絞る。終了した予定を読み飛ばし、まだ終わっていない最初の予定から出す。
     /// 計測中の回は、終了時刻を過ぎても必ず残す。消えると、ウィジェットから止められない（詳細設計14-1）
     static func visible(_ entries: [WidgetScheduleEntry], now: Date, limit: Int) -> [WidgetScheduleEntry] {

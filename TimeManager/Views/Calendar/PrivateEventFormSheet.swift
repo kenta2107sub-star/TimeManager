@@ -14,8 +14,9 @@ struct PrivateEventFormSheet: View {
     @FocusState private var isMemoFocused: Bool
     @ScaledMetric(relativeTo: .footnote) private var repeatWidth: CGFloat = 58
 
-    init(event: PrivateEvent? = nil, occurrence: PrivateEventOccurrence? = nil, initialDate: Date = Date(), service: FirestoreService = .shared) {
-        _viewModel = StateObject(wrappedValue: PrivateEventFormViewModel(event: event, occurrence: occurrence, initialDate: initialDate, service: service))
+    init(event: PrivateEvent? = nil, occurrence: PrivateEventOccurrence? = nil, initialDate: Date = Date(), startsRepeating: Bool = false, service: FirestoreService = .shared) {
+        _viewModel = StateObject(wrappedValue: PrivateEventFormViewModel(event: event, occurrence: occurrence, initialDate: initialDate,
+                                                                         startsRepeating: startsRepeating, service: service))
     }
 
     @State private var isConfirmingDiscard = false
@@ -26,7 +27,7 @@ struct PrivateEventFormSheet: View {
         NavigationStack {
             ScrollView {
                 VStack(spacing: 10) {
-                    if viewModel.isWholeSeriesContext { note("シリーズ全体の共通設定を編集しています。") }
+                    if viewModel.isWholeSeriesContext { note("くり返しの、全部の回を直しています。1回だけ直すときは、カレンダーでその日を開いてください。") }
                     nameCard
                     dateCard
                     repeatCard
@@ -69,20 +70,22 @@ struct PrivateEventFormSheet: View {
                     ToolbarItem(placement: .primaryAction) {
                         Button { confirmDelete = true } label: { Image(systemName: "trash") }
                             .foregroundStyle(Color.appDestructive)
-                            .accessibilityLabel(viewModel.isWholeSeriesContext ? "シリーズ全体を削除" : "この予定を削除")
+                            .accessibilityLabel(viewModel.isWholeSeriesContext ? "全部の回を削除" : "この予定を削除")
                             .disabled(viewModel.isSaving)
                     }
                 }
             }
-            .confirmationDialog("保存する範囲（元の回：\(viewModel.originalStartDate ?? viewModel.date)、実期間：\(viewModel.dateRangeText)）", isPresented: $confirmSave, titleVisibility: .visible) {
+            .confirmationDialog("どの回を変えますか？", isPresented: $confirmSave, titleVisibility: .visible) {
                 ForEach(PrivateEventEditScope.allCases, id: \.self) { scope in
                     Button(scope.label) { Task { if await viewModel.save(scope: scope) { dismiss() } } }
                 }
                 Button("やめる", role: .cancel) {}
+            } message: {
+                Text("元の回は\(viewModel.originalStartDate ?? viewModel.date)、いまの日にちは\(viewModel.dateRangeText)です。")
             }
             .confirmationDialog(deletePrompt, isPresented: $confirmDelete, titleVisibility: .visible) {
                 if viewModel.isWholeSeriesContext {
-                    Button("シリーズ全体を削除", role: .destructive) { Task { if await viewModel.delete() { dismiss() } } }
+                    Button("全部の回を削除", role: .destructive) { Task { if await viewModel.delete() { dismiss() } } }
                 } else if viewModel.isSeries {
                     ForEach(PrivateEventEditScope.allCases, id: \.self) { scope in
                         Button(scope.label, role: .destructive) { Task { if await viewModel.delete(scope: scope) { dismiss() } } }
@@ -259,8 +262,9 @@ struct PrivateEventFormSheet: View {
     }
 
     private var deletePrompt: String {
-        if viewModel.isWholeSeriesContext { return "このシリーズ全体を削除しますか？" }
-        return "削除する範囲（元の回：\(viewModel.originalStartDate ?? viewModel.date)、実期間：\(viewModel.dateRangeText)）"
+        if viewModel.isWholeSeriesContext { return "過去も含めて、全部の回を削除しますか？" }
+        guard viewModel.isSeries else { return "この予定を削除しますか？（\(viewModel.dateRangeText)）" }
+        return "どの回を削除しますか？（元の回：\(viewModel.originalStartDate ?? viewModel.date)）"
     }
 
     private func note(_ text: String) -> some View {

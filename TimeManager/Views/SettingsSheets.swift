@@ -7,7 +7,7 @@ struct PromiseDefaultsSheet: View {
     @State private var values = PromiseDefaults.load()
 
     var body: some View {
-        OptionSheet(title: "初期値", detents: [.large]) {
+        OptionSheet(title: "新しい予定の初めの値", detents: [.large]) {
             Text("新しく作る予定に、最初から入ります。今ある予定は変わりません")
                 .font(.appFont(.footnote, weight: .regular)).foregroundStyle(Color.appInkMuted).fixedSize(horizontal: false, vertical: true)
             OptionHeading(systemName: "clock", title: "長さ")
@@ -26,7 +26,7 @@ struct DelayCalculationSheet: View {
     @State private var selected = DelayCalculationMode.draft
 
     var body: some View {
-        OptionSheet(title: "遅れの計算") {
+        OptionSheet(title: "遅れの数え方") {
             HStack(spacing: 8) {
                 choice(.endTimeOnly, title: "終了のみ")
                 choice(.startAndEnd, title: "開始と終了")

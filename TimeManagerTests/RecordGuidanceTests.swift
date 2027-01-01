@@ -102,6 +102,15 @@ final class RecordGuidanceTests: XCTestCase {
         XCTAssertEqual(WidgetScheduleEntry.visible(entries, now: try time("10:15"), limit: 4).map(\.scheduleId), ["a", "b", "c", "d"])
     }
 
+    func testHiddenCountLeavesOutFinishedEntries() throws {
+        let entries = [entry("済1", "07:00", "07:30", .done), entry("過ぎた", "08:00", "08:30"), entry("a", "11:00", "12:00"), entry("b", "13:00", "14:00"),
+                       entry("c", "15:00", "16:00")]
+        let now = try time("10:15"), shown = WidgetScheduleEntry.visible(entries, now: now, limit: 2)
+        XCTAssertEqual(shown.map(\.scheduleId), ["a", "b"])
+        XCTAssertEqual(WidgetScheduleEntry.hiddenCount(entries, shown: shown, now: now), 1)
+        XCTAssertEqual(WidgetScheduleEntry.hiddenCount(entries, shown: entries, now: now), 0)
+    }
+
     // MARK: - 予定の長さ
 
     func testMovingTheStartKeepsTheLength() {

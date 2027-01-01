@@ -286,9 +286,8 @@ struct TimeLockEditSheet: View {
         OptionHeading(systemName: "sun.max", title: "終了")
         time("終了", frame.endTime, change: viewModel.changeScheduledLockEndTime)
         // 1回だけの休みは何日も続くことがあり、1日の帯では表せない。下に日付と時刻で書く
-        if !viewModel.isReservation, let start = ScheduleTiming.minutes(frame.startTime), let end = ScheduleTiming.minutes(frame.endTime), start != end {
-            LockBandBar(bands: end > start ? [DayBand(start: start, end: end)]
-                        : [DayBand(start: 0, end: end), DayBand(start: start, end: 1440)].filter { $0.start < $0.end }, name: "休みの時間")
+        if !viewModel.isReservation, frame.startTime != frame.endTime {
+            LockBandBar(bands: DayBand.wrapped(start: frame.startTime, end: frame.endTime), name: "休みの時間")
         }
         if error == .invalidInterval || error == .invalidDateRange { FormErrorText(message: error?.message ?? "") }
 

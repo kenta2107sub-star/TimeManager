@@ -340,6 +340,21 @@ final class WidgetRecordProtectionTests: XCTestCase {
         XCTAssertEqual(state(nil).countdownRange, start...end)
     }
 
+    /// 始まる前の表示は、開始の時刻に「過ぎた」へ切り替わる（詳細設計17-4）
+    func testActivityChangesItsFaceAtTheStart() {
+        let start = Date(timeIntervalSince1970: 1_800_000_000)
+        func state(_ status: RecordStatus) -> TimeManagerActivityAttributes.ContentState {
+            .init(scheduledStartAt: start, scheduledEndAt: start.addingTimeInterval(3_600), pledge: nil, recordStatus: status, actualStartAt: nil, actualEndAt: nil)
+        }
+        XCTAssertTrue(state(.notStarted).isBeforeStart(at: start.addingTimeInterval(-1)))
+        XCTAssertEqual(state(.notStarted).staleDate(at: start.addingTimeInterval(-600)), start)
+        XCTAssertFalse(state(.notStarted).isBeforeStart(at: start))
+        XCTAssertNil(state(.notStarted).staleDate(at: start), "過ぎた後に、過去の時刻を渡さない")
+        XCTAssertNil(state(.inProgress).staleDate(at: start.addingTimeInterval(-600)), "早めに始めたら、切り替えない")
+        let scores = [state(.inProgress).relevance(at: start), state(.notStarted).relevance(at: start), state(.notStarted).relevance(at: start.addingTimeInterval(-1))]
+        XCTAssertEqual(scores, scores.sorted(by: >), "計測中、過ぎたもの、始まる前の順に出す")
+    }
+
     /// アプリで始めた回の始め方は、送り直しても消えない（FR-30）
     func testPendingStartKeepsHowItWasStarted() throws {
         let start = Date(timeIntervalSince1970: 1_800_000_000)

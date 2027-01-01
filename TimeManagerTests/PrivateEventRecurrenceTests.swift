@@ -5,6 +5,25 @@ import Foundation
 #endif
 
 final class PrivateEventRecurrenceTests: XCTestCase {
+    /// くり返しの予定の一覧に出す文（基本設計14-5）
+    func testRuleTextForTheList() throws {
+        let first = try PrivateEventDay("2027-01-05")
+        XCTAssertEqual(PrivateEventRule(frequency: .weekly, weekdays: [3, 1]).text(from: first), "毎週 火・日")
+        XCTAssertEqual(PrivateEventRule(frequency: .weekly, weekdays: [2], weekdayCondition: .businessDaysOnly).text(from: first), "毎週 月（祝日は休み）")
+        XCTAssertEqual(PrivateEventRule(frequency: .monthly).text(from: first), "毎月 5日")
+        XCTAssertEqual(PrivateEventRule(frequency: .yearly, until: try PrivateEventDay("2030-01-05")).text(from: first), "毎年 1月5日　2030年1月5日まで")
+        XCTAssertEqual(PrivateEventRule(frequency: .daily).text(from: first), "毎日")
+    }
+
+    func testListTellsWhenASeriesWasChangedMidway() throws {
+        let source = event()
+        XCTAssertEqual(source.seriesSummary(on: day("2026-11-12"))?.isChangedMidway, false)
+        let future = try source.editing(occurrence(source, "2026-11-10"), with: .init(title: "future"), scope: .future)
+        let before = try XCTUnwrap(future.seriesSummary(on: day("2026-11-09"))), after = try XCTUnwrap(future.seriesSummary(on: day("2026-11-12")))
+        XCTAssertEqual([before.title, after.title], ["base", "future"])
+        XCTAssertEqual([before.isChangedMidway, after.isChangedMidway], [false, true])
+    }
+
     private func day(_ raw: String) -> PrivateEventDay { try! PrivateEventDay(raw) }
     private func event(_ start: String = "2026-11-01", span: Int = 1, rule: PrivateEventRule = .init(frequency: .daily)) -> PrivateEvent {
         let d = day(start)

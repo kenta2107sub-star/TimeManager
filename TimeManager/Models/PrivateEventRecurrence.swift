@@ -59,6 +59,18 @@ struct PrivateEventRule: Codable, Hashable {
         self.frequency = frequency; self.weekdays = Array(Set(weekdays)).sorted(); self.until = until
         self.weekdayCondition = weekdayCondition
     }
+    /// 「毎週 火・木（3月31日まで）」。毎月と毎年は、最初の回の日にちを添える
+    func text(from first: PrivateEventDay) -> String {
+        let days = Weekday.allCases.filter { day in weekdays.contains { Weekday(calendarWeekday: $0) == day } }.map(\.shortLabel).joined(separator: "・")
+        let base: String
+        switch frequency {
+        case .once, .daily: base = frequency.label
+        case .weekly: base = "毎週 " + days + (weekdayCondition == .businessDaysOnly ? "（祝日は休み）" : "")
+        case .monthly: base = "毎月 \(first.parts[2])日"
+        case .yearly: base = "毎年 \(first.parts[1])月\(first.parts[2])日"
+        }
+        return base + (until.map { "　\($0.parts[0])年\($0.parts[1])月\($0.parts[2])日まで" } ?? "")
+    }
     func validate() throws {
         guard weekdays.allSatisfy({ (1...7).contains($0) }), frequency != .weekly || !weekdays.isEmpty else { throw PrivateEventRecurrenceError.invalidData }
     }
@@ -339,6 +351,16 @@ extension PrivateEvent {
         context.owner = owner
         context.isWholeSeriesContext = true
         return context
+    }
+
+    /// くり返しの予定の一覧に出す、いま効いている名前と決まり。「この回以降」で変えた後は、変えた内容を出す
+    /// `isChangedMidway`は、途中から名前か決まりを変えたか。直す画面は最初の内容で開くので、一覧と食い違う
+    func seriesSummary(on today: PrivateEventDay) -> (title: String, rule: String, isOver: Bool, isChangedMidway: Bool)? {
+        guard let recurrence = privateRecurrence, let all = try? segments, let first = all.first else { return nil }
+        let current = (Self.segment(at: today, in: all) ?? first).template
+        func shown(_ template: PrivateEventTemplate) -> [String] { [template.title, template.rule.text(from: template.start)] }
+        return (current.title, current.rule.text(from: current.start),
+                recurrence.deletedFrom.map { $0 <= today } == true || current.rule.until.map { $0 < today } == true, shown(current) != shown(first.template))
     }
 
     /// - Parameter from: 指定した元日以降の回だけを調べる

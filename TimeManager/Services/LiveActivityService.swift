@@ -86,7 +86,7 @@ final class LiveActivityService {
         do {
             let activity = try Activity.request(
                 attributes: attributes,
-                content: .init(state: state, staleDate: nil)
+                content: Self.content(state)
             )
             activities[key] = activity
         } catch {
@@ -123,7 +123,7 @@ final class LiveActivityService {
             if activities[key]?.id == activity.id { activities[key] = nil }
         } else {
             activities[key] = activity
-            await activity.update(.init(state: state, staleDate: nil))
+            await activity.update(Self.content(state))
         }
     }
 
@@ -176,7 +176,7 @@ final class LiveActivityService {
         }
         // 終了後も記録中の回は、表示日の抽出から外れても元の開始日で同期する。
         for activity in Activity<TimeManagerActivityAttributes>.activities
-        where activity.attributes.ownerID == ownerID && activity.activityState == .active {
+        where activity.attributes.ownerID == ownerID && activity.activityState.isShown {
             guard let origin = Date.mockDateFormatter.date(from: activity.attributes.dateKey) else { continue }
             let schedule = FirestoreService.shared.schedules(on: origin).first { $0.id == activity.attributes.scheduleId }
             let isRunning = Self.currentRecordState(ownerID: ownerID, scheduleId: activity.attributes.scheduleId,
@@ -184,7 +184,7 @@ final class LiveActivityService {
             let interval = schedule.flatMap { ScheduleTiming.interval(startDate: origin, startTime: $0.startTime, endTime: $0.endTime) }
             // 予定の削除・「約束の時間」の解除・後ろへの移動・名前の変更で合わなくなった表示は終える。
             // 名前は表示の途中で変えられないため、時間帯の中なら新しい表示を作り直す
-            let isObsolete = schedule.map { !$0.isProtectedTime || interval.map { now < $0.start } != false } ?? true
+            let isObsolete = schedule.map { !$0.isProtectedTime || interval.map { now < Self.shownFrom($0) } != false } ?? true
             if (isObsolete && !isRunning) || schedule == nil || schedule?.title != activity.attributes.title {
                 activities[activity.attributes.scheduleId + "_" + activity.attributes.dateKey] = nil
                 await activity.end(activity.content, dismissalPolicy: .immediate)
@@ -210,9 +210,18 @@ final class LiveActivityService {
         await syncActivity(for: schedule, ownerID: ownerID, startDate: startDate ?? now, now: now)
     }
 
+    private static func content(_ state: TimeManagerActivityAttributes.ContentState, now: Date = Date()) -> ActivityContent<TimeManagerActivityAttributes.ContentState> {
+        ActivityContent(state: state, staleDate: state.staleDate(at: now), relevanceScore: state.relevance(at: now))
+    }
+
+    /// 出し始める時刻。開始の少し前から、いつ始まるかを見せる
+    private static func shownFrom(_ interval: DateInterval) -> Date { interval.start.addingTimeInterval(-TimeManagerActivityAttributes.leadTime) }
+
     private func syncActivity(for schedule: Schedule, ownerID: String, startDate: Date, now: Date) async {
         guard FirestoreService.shared.activeRecordOwnerID == ownerID, let interval = ScheduleTiming.interval(startDate: startDate, startTime: schedule.startTime, endTime: schedule.endTime) else { return }
-        if now >= interval.start && now < interval.end {
+        // 早めに始めた回は、出し始める時刻の前でも出す。ロック画面からストップできるように
+        let isRunning = Self.currentRecordState(ownerID: ownerID, scheduleId: schedule.id, dateKey: startDate.dateKey).status == .inProgress
+        if (isRunning || now >= Self.shownFrom(interval)) && now < interval.end {
             if activeActivity(for: schedule.id, ownerID: ownerID, dateKey: startDate.dateKey) == nil {
                 // 完了済みの回の表示は、終了5分後に消える既存の1枚だけにする（FR-13 Step7）。
                 guard Self.currentRecordState(ownerID: ownerID, scheduleId: schedule.id, dateKey: startDate.dateKey).status != .done else { return }
@@ -220,7 +229,8 @@ final class LiveActivityService {
             } else {
                 await refreshRecordState(for: schedule, ownerID: ownerID, now: now, startDate: startDate)
             }
-        } else if now >= interval.end {
+        } else {
+            // 終わりを過ぎた回と、早めに始めて、出し始める時刻の前に止めた（取り消した）回
             await refreshRecordState(for: schedule, ownerID: ownerID, now: now, startDate: startDate)
             await self.end(for: schedule, ownerID: ownerID, startDate: startDate)
         }
@@ -242,14 +252,14 @@ final class LiveActivityService {
         guard FirestoreService.shared.activeRecordOwnerID == ownerID else { return nil }
         let key = scheduleId + "_" + dateKey
         if let cached = activities[key] {
-            if cached.attributes.ownerID == ownerID && cached.activityState == .active {
+            if cached.attributes.ownerID == ownerID && cached.activityState.isShown {
                 return cached
             }
             activities[key] = nil
         }
         guard let found = Activity<TimeManagerActivityAttributes>.activities.first(where: {
             $0.attributes.ownerID == ownerID && $0.attributes.scheduleId == scheduleId &&
-                $0.attributes.dateKey == dateKey && $0.activityState == .active && !dismissingActivityIDs.contains($0.id)
+                $0.attributes.dateKey == dateKey && $0.activityState.isShown && !dismissingActivityIDs.contains($0.id)
         }) else { return nil }
         activities[key] = found
         return found

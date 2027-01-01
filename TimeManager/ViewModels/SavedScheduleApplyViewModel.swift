@@ -31,6 +31,10 @@ final class SavedScheduleApplyViewModel: ObservableObject, Identifiable {
     private var lastAutoFill: String?
     private var reviewOperationID: String?
     private var pendingWrite: SavedScheduleApplyCommand?
+    /// 結果が分からないまま、条件を変えた書込み
+    private var unconfirmedWrite: SavedScheduleApplyCommand?
+    /// 確認の画面をはさまず、1回で入れるか。やり直しも同じ道を通す
+    private var appliesInOneStep = false
     private var retryStep: RetryStep = .preview
     private let now: () -> Date
     private var initialDate: Date
@@ -67,7 +71,7 @@ final class SavedScheduleApplyViewModel: ObservableObject, Identifiable {
     }
 
     var dateError: String? {
-        !isRepeating && targetDay < dayKey(now()) ? "昨日以前には適用できません。今日以降の日付を選択してください" : nil
+        !isRepeating && targetDay < dayKey(now()) ? "昨日以前には入れられません。今日からの日を選んでください" : nil
     }
 
     var weekdayError: String? {
@@ -84,6 +88,9 @@ final class SavedScheduleApplyViewModel: ObservableObject, Identifiable {
         }
         return "\(Self.dateLabel(targetDate, includeWeekday: true))だけ"
     }
+
+    /// ボタンに書く、入れる先
+    var buttonLabel: String { isRepeating ? targetLabel : Self.dateLabel(targetDate, includeWeekday: true) }
 
     func resultMessage(_ result: SavedScheduleApplyResult) -> String {
         if result.added == 0 && result.removed == 0 && result.updated == 0 {
@@ -311,6 +318,49 @@ final class SavedScheduleApplyViewModel: ObservableObject, Identifiable {
         }
     }
 
+    /// 表で見せている内容のまま入れる。サーバーの予定が変わっていて、外れる予定や件数が違うときは、入れずに新しい表を見せる
+    func apply() async {
+        appliesInOneStep = true
+        if let confirmation { return await confirm(confirmation) }
+        guard await settleUnconfirmedWrite(), let shown = plan else { return }
+        await submit()
+        guard let checked = confirmation else { return }
+        if showsSameImpact(checked, shown) { await confirm(checked) } else { confirmationChanged = true }
+    }
+
+    /// 前に押した分の結果が分からないまま条件を変えたときは、入っていたかを先に確かめる。確かめずに進むと、両方が入ることがある
+    /// - Returns: 続けて入れてよいか
+    private func settleUnconfirmedWrite() async -> Bool {
+        guard let write = unconfirmedWrite else { return true }
+        guard !isBusy else { return false }
+        isBusy = true
+        errorMessage = nil
+        defer { isBusy = false }
+        do {
+            let completed = try await service.completedSavedScheduleApplication(write, ownerID: ownerID)
+            guard ownsSession else { return false }
+            unconfirmedWrite = nil
+            guard completed != nil else { return true }
+            // 前に押した分が、もう入っていた。表を作り直して、もう一度押してもらう
+            plan = nil
+            confirmationChanged = true
+            revision = UUID()
+        } catch {
+            fail(at: .review, error)
+        }
+        return false
+    }
+
+    /// 本人に見える違いがないか。作る予定のIDは計画のたびに変わるので比べない
+    private func showsSameImpact(_ first: SavedScheduleApplyPlan, _ second: SavedScheduleApplyPlan) -> Bool {
+        func removals(_ plan: SavedScheduleApplyPlan) -> [SavedScheduleRemoval] { plan.removals.sorted { $0.id < $1.id } }
+        func counts(_ plan: SavedScheduleApplyPlan) -> [Int] {
+            [plan.result.added, plan.result.updated, plan.result.removed, plan.result.skippedDuplicates]
+        }
+        return removals(first) == removals(second) && counts(first) == counts(second) && Set(first.elapsedRows) == Set(second.elapsedRows)
+            && first.overwriteNeedsHolidayStatus == second.overwriteNeedsHolidayStatus
+    }
+
     func cancelConfirmation() {
         confirmation = nil
         confirmationChanged = false
@@ -364,7 +414,7 @@ final class SavedScheduleApplyViewModel: ObservableObject, Identifiable {
     func retry() async {
         switch retryStep {
         case .preview: await loadPreview()
-        case .review: await submit()
+        case .review: if appliesInOneStep { await apply() } else { await submit() }
         case .confirm:
             if let confirmation { await confirm(confirmation) }
         }
@@ -394,6 +444,7 @@ final class SavedScheduleApplyViewModel: ObservableObject, Identifiable {
     }
 
     private func draftChanged() {
+        if let pendingWrite { unconfirmedWrite = pendingWrite }
         cancelConfirmation()
         plan = nil
         revision = UUID()
@@ -428,8 +479,11 @@ final class SavedScheduleApplyViewModel: ObservableObject, Identifiable {
     private func fail(at step: RetryStep, _ error: Error) {
         guard ownsSession else { return }
         retryStep = step
-        errorMessage = error as? SavedScheduleError == .promiseToday
-            ? "今日の約束は外せません。明日からの日を選んでください"
-            : "いつもの日を適用できませんでした。もう一度お試しください"
+        switch error {
+        case SavedScheduleError.promiseToday: errorMessage = "今日の約束は外せません。明日からの日を選んでください"
+        default:
+            let isGone = service.savedScheduleLoadState == .loaded && appliesInOneStep && !service.savedSchedules.contains { $0.id == source?.id }
+            errorMessage = isGone ? "この「いつもの日」は、もうありません。前の画面に戻って選び直してください" : "いつもの日を適用できませんでした。もう一度お試しください"
+        }
     }
 }

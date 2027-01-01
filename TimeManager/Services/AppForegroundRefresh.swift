@@ -18,7 +18,7 @@ extension ForegroundRefresh {
             },
             // FR-13：サーバー基盤がないため、見逃した開始・更新・終了をここで追いつかせる
             reconcileLiveActivities: {
-                await LiveActivityService.shared.reconcile(occurrences: store.occurrences(overlapping: Date()))
+                await LiveActivityService.shared.reconcile(occurrences: liveActivityOccurrences(store))
             },
             updateNotificationsAndWidget: {
                 // FR-19共通ルール#7 トリガー③：7日先までの通知範囲を延長する
@@ -41,11 +41,17 @@ extension ForegroundRefresh {
             .debounce(for: .seconds(1), scheduler: DispatchQueue.main)
             .sink { _ in
                 guard store.activeRecordOwnerID != nil, store.dataReadiness >= .local else { return }
-                Task { await LiveActivityService.shared.reconcile(occurrences: store.occurrences(overlapping: Date())) }
+                Task { await LiveActivityService.shared.reconcile(occurrences: liveActivityOccurrences(store)) }
                 Task { @MainActor in PromiseLockService.shared.refresh(from: store) }
             }
         return refresh
     }()
+
+    /// ロック画面に出す回。開始の少し前から出すので、日付が変わってすぐ始まる翌日の回も入れる
+    private static func liveActivityOccurrences(_ store: FirestoreService, now: Date = Date()) -> [ScheduleOccurrence] {
+        let today = store.occurrences(overlapping: now), ids = Set(today.map(\.id))
+        return today + store.occurrences(overlapping: now.addingTimeInterval(TimeManagerActivityAttributes.leadTime)).filter { !ids.contains($0.id) }
+    }
 
     private static var readinessCancellable: AnyCancellable?
     private static var scheduleCancellable: AnyCancellable?

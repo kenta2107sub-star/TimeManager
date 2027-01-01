@@ -86,7 +86,7 @@ enum LiveActivityRecordUpdater {
         state.recordStatus = .inProgress
         state.actualStartAt = date
         state.actualEndAt = nil
-        await activity.update(ActivityContent(state: state, staleDate: nil))
+        await activity.update(ActivityContent(state: state, staleDate: nil, relevanceScore: state.relevance(at: date)))
     }
 
     /// 2026-08-11追加：完了後5分でLive Activityが自動的に消えるようにするため、単なる`update`ではなく
@@ -110,7 +110,13 @@ enum LiveActivityRecordUpdater {
     // 残っていた（現状はView側のガードにより実害はないが、再発防止のため揃える）
     private static func matchingActivity(ownerID: String, scheduleId: String, dateKey: String) -> Activity<TimeManagerActivityAttributes>? {
         Activity<TimeManagerActivityAttributes>.activities.first {
-            $0.attributes.ownerID == ownerID && $0.attributes.scheduleId == scheduleId && $0.attributes.dateKey == dateKey && $0.activityState == .active
+            $0.attributes.ownerID == ownerID && $0.attributes.scheduleId == scheduleId && $0.attributes.dateKey == dateKey && $0.activityState.isShown
         }
     }
+}
+
+extension ActivityState {
+    /// 画面に出ていて、まだ書き換えられるか。開始の時刻を過ぎて「古い」とされた表示（`stale`）も、終わってはいない。
+    /// `active`だけを見ると、見失って2枚目を作る
+    var isShown: Bool { self == .active || self == .stale }
 }

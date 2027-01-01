@@ -1653,6 +1653,86 @@ extension FirestoreService {
         try requireSameSavedScheduleSession(ownerID, generation: generation)
     }
 
+    /// 「いつもの日」の名前か中身を直す。もう入れた予定は自分の写しを持つので、変わらない。
+    /// ほかの端末で先に変わっていたら、上書きせずに断る。同じ内容のやり直しは、そのまま通す
+    @MainActor
+    func updateSavedSchedule(_ input: SavedSchedule, from old: SavedSchedule, ownerID: String) async throws {
+        try requireSavedScheduleOwner(ownerID)
+        let source = try input.validated()
+        guard source.id == old.id else { throw SavedScheduleError.invalidInput }
+        if isMemoryOnly {
+            guard let index = savedSchedules.firstIndex(where: { $0.id == source.id }) else { throw FirestoreServiceError.documentNotFound }
+            guard savedSchedules[index] != source else { return }
+            guard savedSchedules[index] == old else { throw SavedScheduleError.conflict }
+            savedSchedules[index] = source
+            savedSchedules.sort { ($0.name, $0.id) < ($1.name, $1.id) }
+            memoryScheduleRevision += 1
+            return
+        }
+
+        let generation = listenerGeneration
+        let user = db.collection("users").document(ownerID)
+        let ref = user.collection("savedSchedules").document(source.id)
+        let data = try Firestore.Encoder().encode(SavedScheduleData(name: source.name, rows: source.rows))
+        // 断る理由は、投げずに結果で返す。途中で投げると、SDKが通信の失敗とみなして何度もやり直し、知らせが数秒遅れる
+        let outcome: SavedDayOutcome = try await savedScheduleTransaction { transaction in
+            let existing = try transaction.getDocument(ref)
+            guard existing.exists else { return .missing }
+            let current = try Self.decodeSavedSchedule(existing)
+            guard current != source else { return .done }
+            guard current == old else { return .changed }
+            let revision = try Self.readRevision(transaction.getDocument(Self.revisionRef(user)))
+            for id in Set(source.rows.map(\.categoryId)).subtracting(old.rows.map(\.categoryId)).sorted() {
+                guard !id.isEmpty, !id.contains("/"), try transaction.getDocument(Self.categoryRef(id, user: user)).exists else { return .missing }
+            }
+            transaction.setData(data, forDocument: ref)
+            transaction.setData(["revision": revision + 1], forDocument: Self.revisionRef(user))
+            return .done
+        }
+        try requireSameSavedScheduleSession(ownerID, generation: generation)
+        try outcome.check()
+    }
+
+    private enum SavedDayOutcome {
+        case done, changed, missing
+
+        func check() throws {
+            switch self {
+            case .done: break
+            case .changed: throw SavedScheduleError.conflict
+            case .missing: throw FirestoreServiceError.documentNotFound
+            }
+        }
+    }
+
+    /// 「いつもの日」を消す。もう入れた予定は残る
+    @MainActor
+    func deleteSavedSchedule(_ source: SavedSchedule, ownerID: String) async throws {
+        try requireSavedScheduleOwner(ownerID)
+        if isMemoryOnly {
+            guard let current = savedSchedules.first(where: { $0.id == source.id }) else { return }
+            guard current == source else { throw SavedScheduleError.conflict }
+            savedSchedules.removeAll { $0.id == source.id }
+            memoryScheduleRevision += 1
+            return
+        }
+
+        let generation = listenerGeneration
+        let user = db.collection("users").document(ownerID)
+        let ref = user.collection("savedSchedules").document(source.id)
+        let outcome: SavedDayOutcome = try await savedScheduleTransaction { transaction in
+            let existing = try transaction.getDocument(ref)
+            guard existing.exists else { return .done }
+            guard try Self.decodeSavedSchedule(existing) == source else { return .changed }
+            let revision = try Self.readRevision(transaction.getDocument(Self.revisionRef(user)))
+            transaction.deleteDocument(ref)
+            transaction.setData(["revision": revision + 1], forDocument: Self.revisionRef(user))
+            return .done
+        }
+        try requireSameSavedScheduleSession(ownerID, generation: generation)
+        try outcome.check()
+    }
+
     /// 編集中だけは受信済みの予定を使う。確認画面と確定時は必ず改めて照合する。
     @MainActor
     func draftSavedScheduleApplication(_ input: SavedScheduleApplyCommand, ownerID: String) async throws -> SavedScheduleApplyPlan {

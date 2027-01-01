@@ -17,17 +17,21 @@ import AppIntents
 struct TimeManagerLiveActivity: Widget {
     var body: some WidgetConfiguration {
         ActivityConfiguration(for: TimeManagerActivityAttributes.self) { context in
-            LockScreenView(attributes: context.attributes, state: context.state)
+            LockScreenView(attributes: context.attributes, state: context.state, isStale: context.isStale)
         } dynamicIsland: { context in
-            DynamicIsland {
+            let range = countdown(context.state, isStale: context.isStale)
+            return DynamicIsland {
                 DynamicIslandExpandedRegion(.leading) {
-                    liveActivityRing(state: context.state)
+                    liveActivityRing(state: context.state, range: range)
                         .frame(width: 32, height: 32)
                 }
                 DynamicIslandExpandedRegion(.trailing) {
-                    Text(timerInterval: context.state.countdownRange, countsDown: true)
-                        .font(.appFont(.footnote, weight: .regular).monospacedDigit())
-                        .foregroundStyle(Color.appInkMuted)
+                    // 開始の時刻に、数える相手が「開始まで」から「終わりまで」に変わる。数字だけでは飛んで見える
+                    VStack(alignment: .trailing, spacing: 0) {
+                        Text(isBeforeStart(context.state, isStale: context.isStale) ? "開始まで" : "残り").font(.appFont(.caption, weight: .regular))
+                        Text(timerInterval: range, countsDown: true).font(.appFont(.footnote, weight: .regular).monospacedDigit()).multilineTextAlignment(.trailing)
+                    }
+                    .foregroundStyle(Color.appInkMuted)
                 }
                 DynamicIslandExpandedRegion(.center) {
                     Text(context.attributes.title)
@@ -48,31 +52,39 @@ struct TimeManagerLiveActivity: Widget {
                     .appTextDefaults()
                 }
             } compactLeading: {
-                liveActivityRing(state: context.state)
+                liveActivityRing(state: context.state, range: range)
                     .frame(width: 20, height: 20)
             } compactTrailing: {
-                Text(timerInterval: context.state.countdownRange, countsDown: true)
+                Text(timerInterval: range, countsDown: true)
                     .font(.appFont(fixed: 15, weight: .semibold).monospacedDigit())
             } minimal: {
-                liveActivityRing(state: context.state)
+                liveActivityRing(state: context.state, range: range)
                     .frame(width: 20, height: 20)
             }
         }
     }
 }
 
-/// 円環プログレス（未着手・記録中）／チェックマーク（記録済み）。「誓」の角印に代わる新しい主役要素。
-/// `ProgressView(timerInterval:countsDown:)`はiOS16以降のAPIのため`@available`ゲート不要
-/// （対応OS16.2の範囲内で全ユーザーに提供できる）。
+/// 始まる前の表示か。開始の時刻になると`isStale`が立って描き直されるので、そのときは時計を見ずに「過ぎた」とする
+private func isBeforeStart(_ state: TimeManagerActivityAttributes.ContentState, isStale: Bool) -> Bool {
+    !isStale && state.isBeforeStart(at: Date())
+}
+
+/// 数える範囲。始まる前は開始まで、それからは終わりまで
+private func countdown(_ state: TimeManagerActivityAttributes.ContentState, isStale: Bool) -> ClosedRange<Date> {
+    isBeforeStart(state, isStale: isStale) ? min(Date(), state.scheduledStartAt)...state.scheduledStartAt : state.countdownRange
+}
+
+/// 円環プログレス（未着手・記録中）／チェックマーク（記録済み）。Dynamic Islandの目印と、記録済みのロック画面に使う
 @ViewBuilder
-private func liveActivityRing(state: TimeManagerActivityAttributes.ContentState) -> some View {
+private func liveActivityRing(state: TimeManagerActivityAttributes.ContentState, range: ClosedRange<Date>) -> some View {
     if state.recordStatus == .done {
         Image(systemName: "checkmark.circle.fill")
             .resizable()
             .foregroundStyle(Color.appLeafText)
     } else {
         ProgressView(
-            timerInterval: state.countdownRange,
+            timerInterval: range,
             countsDown: true
         ) {
             EmptyView()
@@ -118,12 +130,13 @@ struct StartLink: View {
 private struct LockScreenView: View {
     let attributes: TimeManagerActivityAttributes
     let state: TimeManagerActivityAttributes.ContentState
+    let isStale: Bool
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 14) {
-                if state.recordStatus != .inProgress {
-                    liveActivityRing(state: state)
+                if state.recordStatus == .done {
+                    liveActivityRing(state: state, range: state.countdownRange)
                         .frame(width: 44, height: 44)
                 }
 
@@ -159,13 +172,23 @@ private struct LockScreenView: View {
     private var primaryContent: some View {
         switch state.recordStatus {
         case .notStarted:
-            HStack(spacing: 4) {
-                Text("あと")
-                    .font(.appFont(fixed: 17, weight: .bold))
-                    .foregroundStyle(Color.appInkMuted)
-                Text(timerInterval: state.countdownRange, countsDown: true)
-                    .font(.appFont(fixed: 17, weight: .bold).monospacedDigit())
-                    .foregroundStyle(Color.appInk)
+            if isBeforeStart(state, isStale: isStale) {
+                // 始まる前：いつ始まるかと、あと何分か。終わりの時刻は出さない（2027-01-01に本人の指摘で変更）
+                Text("\(state.scheduledStartAt.formatted(.dateTime.hour().minute()))に開始")
+                    .font(.appFont(fixed: 26, weight: .bold).monospacedDigit()).foregroundStyle(Color.appInk).lineLimit(1).minimumScaleFactor(0.6)
+                timer("あと", countdown(state, isStale: isStale))
+            } else {
+                // 過ぎた：何分過ぎたかと、終わりまでの残り
+                HStack(alignment: .firstTextBaseline, spacing: 4) {
+                    // 終わりの時刻までの範囲にする。長い範囲を渡すと、その分の幅を先に取り、次の言葉との間が空く
+                    Text(timerInterval: state.scheduledStartAt...state.scheduledEndAt, countsDown: false)
+                        .font(.appFont(fixed: 26, weight: .bold).monospacedDigit())
+                        // 時計の字は幅いっぱいに広がるので、次の言葉と離れないように縮める
+                        .fixedSize()
+                    Text("すぎています").font(.appFont(.subheadline, weight: .bold))
+                }
+                .foregroundStyle(Color.appDuskText).lineLimit(1).minimumScaleFactor(0.6)
+                timer("残り", state.countdownRange)
             }
         case .inProgress:
             HStack(alignment: .firstTextBaseline, spacing: 6) {
@@ -201,6 +224,14 @@ private struct LockScreenView: View {
                 }
             }
         }
+    }
+
+    private func timer(_ label: String, _ range: ClosedRange<Date>) -> some View {
+        HStack(spacing: 4) {
+            Text(label)
+            Text(timerInterval: range, countsDown: true).monospacedDigit()
+        }
+        .font(.appFont(.footnote, weight: .regular)).foregroundStyle(Color.appInkMuted).lineLimit(1)
     }
 
     @available(iOS 17.0, *)

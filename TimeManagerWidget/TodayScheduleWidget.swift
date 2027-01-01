@@ -93,10 +93,16 @@ struct TodayScheduleWidgetView: View {
     }
 
     private func rows(limit: Int) -> some View {
-        VStack(alignment: .leading, spacing: 6) {
-            ForEach(Array(WidgetScheduleEntry.visible(entry.schedules, now: entry.date, limit: limit).enumerated()), id: \.offset) { _, schedule in
+        let shown = WidgetScheduleEntry.visible(entry.schedules, now: entry.date, limit: limit)
+        let rest = WidgetScheduleEntry.hiddenCount(entry.schedules, shown: shown, now: entry.date)
+        return VStack(alignment: .leading, spacing: 6) {
+            ForEach(Array(shown.enumerated()), id: \.offset) { _, schedule in
                 WidgetScheduleRow(schedule: schedule)
                     .softCard(cornerRadius: DesignTokens.cornerRadiusChip)
+            }
+            // 中くらいの大きさでは、行を減らさずに済むように、件数は見出しだけにする
+            if rest > 0, family != .systemMedium {
+                Text("ほか\(rest)件").font(.appFont(.footnote, weight: .regular)).foregroundStyle(Color.appInkMuted).padding(.leading, 8)
             }
         }
     }
@@ -145,14 +151,25 @@ private struct WidgetScheduleRow: View {
     let schedule: WidgetScheduleEntry
 
     private var isRecording: Bool { schedule.recordStatus == .inProgress }
+    @ScaledMetric(relativeTo: .footnote) private var timeWidth: CGFloat = 88
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+
+    /// 「07:00」を「7:00」にする。狭いので、先頭の0を省く
+    private static func short(_ time: String) -> String { time.hasPrefix("0") ? String(time.dropFirst()) : time }
 
     var body: some View {
         HStack(spacing: 8) {
-            Text(schedule.startTime)
-                .font(.appFont(.subheadline).monospacedDigit())
+            // 大きい文字では、名前の場所が残るように、始まりだけにする
+            let isLarge = dynamicTypeSize >= .xxLarge
+            Text(Self.short(schedule.startTime) + (isLarge ? "" : "〜\(Self.short(schedule.endTime))"))
+                .font(.appFont(.footnote).monospacedDigit())
                 .foregroundStyle(Color.appInkMuted)
-                .lineLimit(1)
-                .frame(width: 54, alignment: .center)
+                .lineLimit(1).minimumScaleFactor(0.8)
+                .frame(width: isLarge ? timeWidth / 2 : timeWidth, alignment: .leading)
+
+            // 約束でない予定も、名前の始まりをそろえる
+            Image(systemName: AppSymbol.promise).font(.system(size: 12, weight: .semibold)).foregroundStyle(Color.appLeafText)
+                .opacity(schedule.isProtectedTime ? 1 : 0).accessibilityHidden(!schedule.isProtectedTime).accessibilityLabel("約束")
 
             Text(schedule.title)
                 .font(.appFont(.subheadline, weight: isRecording ? .bold : .regular))

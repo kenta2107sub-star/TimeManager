@@ -30,7 +30,20 @@ struct TimeManagerActivityAttributes: ActivityAttributes {
 
         /// 残り時間を数える範囲。予定より早く始めた分も減るように、始めた時刻と予定の開始の早いほうから数える
         var countdownRange: ClosedRange<Date> { min(actualStartAt ?? scheduledStartAt, scheduledStartAt)...scheduledEndAt }
+
+        /// まだ始まる時刻になっていないか
+        func isBeforeStart(at now: Date) -> Bool { recordStatus == .notStarted && now < scheduledStartAt }
+
+        /// 表示を切り替える時刻。始まる前の表示は、アプリが動いていなくても、開始の時刻に「過ぎた」の表示へ変わる。
+        /// iOSはこの時刻になると表示を「古い」とみなし、もう一度描く（詳細設計17-4）
+        func staleDate(at now: Date) -> Date? { isBeforeStart(at: now) ? scheduledStartAt : nil }
+
+        /// 2枚以上あるときの優先度。Dynamic Islandとロック画面の上に、計測中、過ぎたもの、始まる前の順で出す
+        func relevance(at now: Date) -> Double { recordStatus == .inProgress ? 100 : isBeforeStart(at: now) ? 10 : 50 }
     }
+
+    /// 開始の何秒前から、ロック画面に出すか。アプリを開いたときに、この間にある約束を出す
+    static let leadTime: TimeInterval = 30 * 60
 
     var title: String
     var scheduleId: String

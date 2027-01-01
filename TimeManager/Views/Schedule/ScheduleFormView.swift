@@ -429,9 +429,14 @@ struct ScheduleEditDestination: View {
     @StateObject private var viewModel: ScheduleFormViewModel
     @Environment(\.dismiss) private var dismiss
 
-    init(occurrence: ScheduleOccurrence, service: FirestoreService = .shared, allowsAppliedPersonalization: Bool = false) {
-        _viewModel = StateObject(wrappedValue: ScheduleFormViewModel(editing: occurrence.schedule, firestoreService: service,
-            targetDate: occurrence.date, allowsAppliedPersonalization: allowsAppliedPersonalization))
+    /// - Parameter movesStartBy: 始まりを何分動かした形で開くか。保存するまでは変わらない
+    init(occurrence: ScheduleOccurrence, service: FirestoreService = .shared, allowsAppliedPersonalization: Bool = false, movesStartBy minutes: Int = 0) {
+        _viewModel = StateObject(wrappedValue: {
+            let viewModel = ScheduleFormViewModel(editing: occurrence.schedule, firestoreService: service,
+                                                  targetDate: occurrence.date, allowsAppliedPersonalization: allowsAppliedPersonalization)
+            if minutes != 0 { viewModel.moveStart(by: minutes) }
+            return viewModel
+        }())
     }
 
     var body: some View {
