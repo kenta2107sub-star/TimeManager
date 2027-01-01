@@ -2,24 +2,27 @@ import FamilyControls
 import ManagedSettings
 import SwiftUI
 
-// アプリ休みの画面に並べる枠のカード（基本設計12-1「アプリ休み」）
+// アプリ休みの画面に並べる部品（基本設計12-1「アプリ休み」）
 
 extension ScheduledLockDateRange {
     /// 端末が12時間表示でも午前と午後を取り違えないよう、24時間で書く
-    var displayText: String {
-        func text(_ date: Date) -> String {
-            let parts = Calendar.current.dateComponents([.month, .day, .hour, .minute], from: date)
-            return "\(parts.month ?? 0)/\(parts.day ?? 0) \(ClockText.text((parts.hour ?? 0) * 60 + (parts.minute ?? 0)))"
-        }
-        return "\(text(start)) → \(text(end))"
+    var displayText: String { "\(Self.day(start)) \(Self.time(start)) → \(Self.day(end)) \(Self.time(end))" }
+    /// 一覧に出す時刻と日付。何日も続くときは、日付を「1/2〜1/4」にする
+    var timeText: String { "\(Self.time(start))–\(Self.time(end))" }
+    var dayText: String {
+        let nights = Calendar.current.dateComponents([.day], from: Calendar.current.startOfDay(for: start), to: Calendar.current.startOfDay(for: end)).day ?? 0
+        return nights > 1 || (nights == 1 && Self.minute(start) <= Self.minute(end)) ? "\(Self.day(start))〜\(Self.day(end))" : Self.day(start)
     }
-}
 
-/// 明日からの変更があることの札
-struct PendingChangeBadge: View {
-    let change: PendingFrameChange
-
-    var body: some View { LockBadge(text: change == .pendingDeletion ? "明日から削除" : "明日から変更", color: .appInkMuted) }
+    private static func minute(_ date: Date) -> Int {
+        let parts = Calendar.current.dateComponents([.hour, .minute], from: date)
+        return (parts.hour ?? 0) * 60 + (parts.minute ?? 0)
+    }
+    private static func time(_ date: Date) -> String { ClockText.text(minute(date)) }
+    private static func day(_ date: Date) -> String {
+        let parts = Calendar.current.dateComponents([.month, .day], from: date)
+        return "\(parts.month ?? 0)/\(parts.day ?? 0)"
+    }
 }
 
 struct LockBadge: View {
@@ -32,6 +35,17 @@ struct LockBadge: View {
     }
 }
 
+/// 明日からの変更があることの札
+struct PendingChangeBadge: View {
+    let change: PendingFrameChange
+
+    // 補足の1行に収まるよう、短い言葉にする
+    var body: some View {
+        LockBadge(text: change == .pendingDeletion ? "今日まで" : "明日〜", color: .appInkMuted)
+            .accessibilityLabel(change == .pendingDeletion ? "明日から削除" : "明日から変更")
+    }
+}
+
 /// 選んだアプリの絵を3つまでと、残りの数
 struct LockTargets: View {
     let selection: FamilyActivitySelection
@@ -40,111 +54,166 @@ struct LockTargets: View {
         let rest = selection.targetCount - 3
         HStack(spacing: 6) {
             SelectedAppsIconRow(selection: selection, limit: 3)
-            if rest > 0 { Text("＋\(rest)").font(.appFont(.subheadline).monospacedDigit()).foregroundStyle(Color.appInkMuted) }
+            if rest > 0 { Text("+\(rest)").font(.appFont(.subheadline).monospacedDigit()).foregroundStyle(Color.appInkMuted) }
         }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(selection.hasTargets ? "対象\(selection.targetCount)件" : "対象が選択されていません")
     }
 }
 
-/// 「1日の上限」1件ぶんのカード。左に残り時間の円、右にアプリ・決めた上限・曜日を置く。
-///
-/// 円と残り時間は、`RemainingGaugeListView`（Screen Timeの拡張）がこのカードに重ねて描く。
-/// 本体からは残り時間を読めず、拡張はカードの位置を知らないため、高さは`AppLockLayoutMetrics`で固定する。
-/// 押す場所は円に重ねない。重なった場所のタップは、どちらに届くかが決まらない（2026-08-13の不具合）
-struct UsageLimitCard: View {
+// MARK: - 一番上の、休み中のアプリ
+
+/// 休み中のアプリの絵と、次に使える時刻だけを並べる。理由は書かない（2027-01-01に本人の指摘で変更）
+struct RestingCard: View {
+    let entries: [LockRelease.Entry<LockTarget>]
+    let now: Date
+    /// 絵が何段にもならないようにする
+    private static let shown = 10
+    @ScaledMetric(relativeTo: .subheadline) private var width: CGFloat = 62
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Label("休み中", systemImage: AppSymbol.rest).font(.appFont(.body))
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: width), spacing: 8, alignment: .top)], alignment: .leading, spacing: 12) {
+                ForEach(entries.prefix(Self.shown), id: \.target) { entry in
+                    let text = LockRelease.text(entry.until, now: now)
+                    VStack(spacing: 2) {
+                        LockTargetIcon(target: entry.target).padding(.bottom, 4)
+                        Text(text.time).font(.appFont(.subheadline).monospacedDigit())
+                        if let day = text.day { Text(day).font(.appFont(.caption)) }
+                    }
+                    .lineLimit(1).minimumScaleFactor(0.7)
+                    // アプリの名前は、絵の側が読み上げる
+                    .accessibilityElement(children: .combine)
+                }
+            }
+            if entries.count > Self.shown { Text("ほか\(entries.count - Self.shown)件").font(.appFont(.footnote)) }
+        }
+        .foregroundStyle(Color.appButtonText)
+        .padding(16).frame(maxWidth: .infinity, alignment: .leading)
+        .background(Color.appNightText, in: RoundedRectangle(cornerRadius: DesignTokens.cornerRadiusMedium, style: .continuous))
+    }
+}
+
+/// 休みの対象1つの絵
+private struct LockTargetIcon: View {
+    let target: LockTarget
+
+    var body: some View {
+        Group {
+            switch target {
+            case .app(let token): Label(token)
+            case .category(let token): Label(token)
+            case .website(let token): Label(token)
+            }
+        }
+        .labelStyle(.iconOnly).scaleEffect(1.4)
+        .frame(width: 46, height: 46)
+        .background(Color.appCard, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+    }
+}
+
+// MARK: - 2つの一覧で同じ形の行
+
+/// 左にアプリの絵、右に大きい数字と補足、下に棒。「時間の上限」では、数字と棒を拡張が重ねて描く
+struct LockRow<Figure: View, Caption: View>: View {
+    let selection: FamilyActivitySelection
+    /// 今日は動かないか、もう終わったもの
+    let isDimmed: Bool
+    /// `nil`なら、拡張が描く場所を空けておく
+    let bar: LockProgressBar?
+    @ViewBuilder let figure: () -> Figure
+    @ViewBuilder let caption: () -> Caption
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+
+    var body: some View {
+        // 拡張が重ねて描く行は高さを変えられないので、文字の拡大を途中で止める。それ以外は、縦に並べて全部を見せる
+        if bar != nil, dynamicTypeSize.isAccessibilitySize {
+            VStack(alignment: .leading, spacing: 10) {
+                LockTargets(selection: selection)
+                figure().fixedSize(horizontal: false, vertical: true)
+                VStack(alignment: .leading, spacing: 6, content: caption).font(.appFont(.footnote, weight: .regular))
+                bar
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .modifier(LockRowCard(isDimmed: isDimmed))
+        } else {
+            VStack(spacing: 0) {
+                HStack(spacing: 8) {
+                    LockTargets(selection: selection).layoutPriority(1)
+                    VStack(alignment: .trailing, spacing: 0) {
+                        figure().lineLimit(1).minimumScaleFactor(0.5).frame(height: AppLockLayoutMetrics.figureHeight)
+                        HStack(spacing: 6, content: caption).font(.appFont(.footnote, weight: .regular))
+                            .lineLimit(1).minimumScaleFactor(0.7).frame(height: AppLockLayoutMetrics.captionHeight)
+                    }
+                    .frame(maxWidth: .infinity, alignment: .trailing)
+                }
+                Spacer(minLength: 0)
+                bar
+            }
+            .dynamicTypeSize(...DynamicTypeSize.xxLarge)
+            .frame(height: AppLockLayoutMetrics.cardHeight - AppLockLayoutMetrics.verticalPadding * 2, alignment: .top)
+            .modifier(LockRowCard(isDimmed: isDimmed))
+        }
+    }
+}
+
+private struct LockRowCard: ViewModifier {
+    let isDimmed: Bool
+
+    func body(content: Content) -> some View {
+        content
+            .foregroundStyle(Color.appInkMuted)
+            .opacity(isDimmed ? 0.5 : 1)
+            .padding(.horizontal, AppLockLayoutMetrics.horizontalPadding).padding(.vertical, AppLockLayoutMetrics.verticalPadding)
+            .softCard(cornerRadius: DesignTokens.cornerRadiusMedium)
+            .contentShape(Rectangle())
+    }
+}
+
+/// 「時間の上限」の1行。残り時間と棒は`RemainingGaugeListView`（Screen Timeの拡張）が描く
+struct UsageLimitRow: View {
     let frame: AppLockFrame
-    let delayBreakdown: [DelayBreakdownItem]
     /// 今日の上限。今日が対象の曜日でなければ`nil`
     let todayAllowance: Int?
     let pendingChange: PendingFrameChange?
     /// スクリーンタイムの許可があるか。ないと、拡張は何も描けない
     let isAuthorized: Bool
-    let onEdit: () -> Void
+    let isToday: Bool
 
-    @State private var isShowingCalculation = false
-    private var subtractsDelay: Bool { frame.losesTimeToDelay }
     /// きのうの遅れで減った分
-    private var reduction: Int { todayAllowance.map { max(0, frame.baseBudgetMinutes - $0) } ?? 0 }
+    private var reduction: Int { frame.losesTimeToDelay ? todayAllowance.map { max(0, frame.baseBudgetMinutes - $0) } ?? 0 : 0 }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            HStack(spacing: 6) {
-                Image(systemName: "hourglass").font(.system(size: 14)).foregroundStyle(Color.appLeafText).accessibilityHidden(true)
-                Text("1日の上限").font(.appFont(.footnote)).foregroundStyle(Color.appInkMuted).lineLimit(1)
-                Spacer(minLength: 4)
-                if let pendingChange { PendingChangeBadge(change: pendingChange) }
-            }
-            .frame(height: AppLockLayoutMetrics.headerHeight)
-            .padding(.bottom, AppLockLayoutMetrics.headerSpacing)
-            HStack(spacing: 20) {
-                Group {
-                    if isAuthorized {
-                        Color.clear
-                    } else {
-                        Text("停止中").font(.appFont(.body)).foregroundStyle(Color.appDuskText)
-                    }
-                }
-                .frame(width: AppLockLayoutMetrics.ringDiameter)
-                VStack(alignment: .leading, spacing: 8) {
-                    LockTargets(selection: frame.restrictedSelection)
-                    HStack(spacing: 8) {
-                        Text(ClockText.length(frame.baseBudgetMinutes)).font(.appFont(.title3).monospacedDigit()).foregroundStyle(Color.appInk)
-                        if subtractsDelay, reduction > 0 { LockBadge(text: "−\(reduction)分", color: .appDuskText) }
-                    }
-                    .lineLimit(1).minimumScaleFactor(0.7)
-                    .accessibilityElement(children: .ignore)
-                    .accessibilityLabel(limitDescription)
-                    WeekdayDots(days: frame.activeWeekdays)
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
-            }
-            .frame(height: AppLockLayoutMetrics.ringDiameter)
-            .padding(.bottom, AppLockLayoutMetrics.ringCaptionSpace + AppLockLayoutMetrics.actionsSpacing)
-            HStack {
-                if subtractsDelay { action("計算のしかた") { isShowingCalculation = true } }
-                Spacer(minLength: 8)
-                action("編集", run: onEdit)
-            }
-            .frame(height: AppLockLayoutMetrics.actionsHeight)
+        LockRow(selection: frame.restrictedSelection, isDimmed: !isToday, bar: isAuthorized ? nil : LockProgressBar(fraction: 0, isResting: false)) {
+            if isAuthorized { Color.clear } else { Text("停止中").font(.appFont(.title3)).foregroundStyle(Color.appDuskText) }
+        } caption: {
+            if let pendingChange { PendingChangeBadge(change: pendingChange) }
+            if reduction > 0 { LockBadge(text: "−\(reduction)分", color: .appDuskText) }
+            if frame.activeWeekdays.count < Weekday.allCases.count { Text(AppLockStatusText.weekdays(frame.activeWeekdays)) }
+            Text("/ \(ClockText.length(frame.baseBudgetMinutes))").layoutPriority(1)
         }
-        // 高さを拡張と合わせて固定しているため、文字の拡大に上限を付ける。計算の全部は「計算のしかた」で読める
-        .dynamicTypeSize(...DynamicTypeSize.xxLarge)
-        .padding(AppLockLayoutMetrics.cardPadding)
-        .frame(maxWidth: .infinity, alignment: .topLeading)
-        .frame(height: AppLockLayoutMetrics.cardHeight)
-        .softCard(cornerRadius: DesignTokens.cornerRadiusMedium)
-        .sheet(isPresented: $isShowingCalculation) { calculation }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(description)
+        .accessibilityHint("編集の画面を開きます")
+        .accessibilityAddTraits(.isButton)
     }
 
-    private var limitDescription: String {
-        let base = "1日\(ClockText.length(frame.baseBudgetMinutes))まで"
-        guard let todayAllowance else { return base }
-        return [base, "今日の上限は\(todayAllowance)分",
-                AppLockStatusText.reduction(base: frame.baseBudgetMinutes, allowance: todayAllowance, subtractsDelay: subtractsDelay)]
-            .compactMap { $0 }.joined(separator: "、")
-    }
-
-    private func action(_ title: String, run: @escaping () -> Void) -> some View {
-        Button(title, action: run).buttonStyle(TextButtonStyle())
-            .accessibilityLabel("1日の上限、対象\(frame.restrictedSelection.targetCount)件、\(title)")
-    }
-
-    private var calculation: some View {
-        NavigationStack {
-            LimitCalculationView(breakdown: delayBreakdown, missedPenaltyMinutes: frame.missedPenaltyMinutes ?? 0,
-                                 baseMinutes: frame.baseBudgetMinutes, todayAllowance: todayAllowance)
-                .toolbar {
-                    ToolbarItem(placement: .cancellationAction) {
-                        Button("閉じる") { isShowingCalculation = false }.foregroundStyle(Color.appInkMuted)
-                    }
-                }
+    private var description: String {
+        var parts = ["対象\(frame.restrictedSelection.targetCount)件", "1日\(ClockText.length(frame.baseBudgetMinutes))まで", AppLockStatusText.weekdays(frame.activeWeekdays)]
+        if let todayAllowance {
+            parts.append("今日の上限は\(todayAllowance)分")
+            if let text = AppLockStatusText.reduction(base: frame.baseBudgetMinutes, allowance: todayAllowance, subtractsDelay: frame.losesTimeToDelay) { parts.append(text) }
         }
+        if let pendingChange { parts.append(pendingChange == .pendingDeletion ? "明日から削除" : "明日から変更") }
+        if !isAuthorized { parts.append("停止中") }
+        return parts.joined(separator: "、")
     }
 }
 
 /// 今日の上限の計算と、前日の遅れの内訳（「計算のしかた」）
-private struct LimitCalculationView: View {
+struct LimitCalculationView: View {
     let breakdown: [DelayBreakdownItem]
     let missedPenaltyMinutes: Int
     let baseMinutes: Int
@@ -188,37 +257,6 @@ private struct LimitCalculationView: View {
         .background(Color.appPaper.ignoresSafeArea())
         .navigationTitle("計算のしかた")
         .navigationBarTitleDisplayMode(.inline)
-    }
-}
-
-/// 時刻で始まる休み1件ぶんのカードの中身。時間帯・約束・日を選んだ休みで同じ並びにする
-struct TimeLockCard<Footer: View>: View {
-    let time: String
-    let selection: FamilyActivitySelection
-    /// 休みの最中か、効いていないときの知らせ
-    let notice: String?
-    @ViewBuilder let footer: () -> Footer
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            if let notice { FormErrorText(message: notice) }
-            // 文字を大きくしたときは、アプリの絵を下の段に置く
-            ViewThatFits(in: .horizontal) {
-                HStack(spacing: 8) { timeText; Spacer(minLength: 8); LockTargets(selection: selection) }
-                VStack(alignment: .leading, spacing: 8) { timeText; LockTargets(selection: selection) }
-            }
-            footer()
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .settingCard()
-        .contentShape(Rectangle())
-    }
-
-    private var timeText: some View {
-        HStack(spacing: 8) {
-            Image(systemName: "moon").font(.system(size: 20)).foregroundStyle(Color.appLeafText).accessibilityHidden(true)
-            Text(time).font(.appFont(.title3).monospacedDigit()).foregroundStyle(Color.appInk)
-        }
     }
 }
 

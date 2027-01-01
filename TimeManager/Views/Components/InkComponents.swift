@@ -66,6 +66,23 @@ struct EnsoShape: Shape {
     }
 }
 
+/// アプリ休みの行の下に付ける棒。いっぱいになると終わり。休みの間は夜の色にする
+struct LockProgressBar: View {
+    let fraction: Double
+    let isResting: Bool
+
+    var body: some View {
+        GeometryReader { geometry in
+            Capsule().fill(Color.appInkFaint)
+                .overlay(alignment: .leading) {
+                    Capsule().fill(isResting ? Color.appNightText : .appLeaf).frame(width: geometry.size.width * min(1, max(0, fraction)))
+                }
+        }
+        .frame(height: 6)
+        .accessibilityHidden(true)
+    }
+}
+
 /// 実施率の円相リング。表示のたびに一筆で描かれ、描き終わりに数字がぽんっと弾む。
 /// `rate`が`nil`（該当する予定が1件もない）場合は「-」を表示し、円相は0%の空の状態にする。
 /// SCR-06（振り返り）・SCR-03（ホーム、2026-07-22追加）で共用する。

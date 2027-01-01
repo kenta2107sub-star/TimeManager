@@ -59,6 +59,12 @@ enum AppLockStatusText {
         return allowance < base ? "きのうの遅れで、\(base - allowance)分へっています" : "きのうの遅れは引かれていません"
     }
 
+    /// 「1時間30分」。残り時間の拡張でも使う
+    static func length(_ minutes: Int) -> String {
+        if minutes < 60 { return "\(minutes)分" }
+        return "\(minutes / 60)時間" + (minutes % 60 > 0 ? "\(minutes % 60)分" : "")
+    }
+
     /// 対象の曜日を短い文字にする
     static func weekdays(_ days: Set<Weekday>) -> String {
         if days.count == Weekday.allCases.count { return "毎日" }

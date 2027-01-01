@@ -3,63 +3,55 @@ import SwiftUI
 
 // アプリ休みの追加と編集で、下から出す画面（基本設計12-1「アプリ休み」）
 
-/// 足す休みの種類
-enum LockKind {
-    case usageLimit, timeBand, promise
+/// 「時刻で休み」に足すもの
+enum TimeLockKind {
+    case timeBand, promise
 }
 
-/// 「制限を追加」。3つの絵から選ぶ
-struct LockKindSheet: View {
-    @ObservedObject var viewModel: AppLockViewModel
-    let onSelect: (LockKind) -> Void
-    @Environment(\.dismiss) private var dismiss
+/// 枠がいっぱいのときの文
+let lockLimitMessage = "10件まで作れます。足すには、ほかを削除してください"
+
+/// 「休みを足す」。時刻を決めるか、約束に合わせるかを選ぶ
+struct TimeLockKindSheet: View {
+    let canAddTimeBand: Bool
+    let onSelect: (TimeLockKind) -> Void
 
     var body: some View {
-        NavigationStack {
-            ScrollView {
-                VStack(alignment: .leading, spacing: 12) {
-                    choice("hourglass", "1日の上限", detail: "1日に使える長さを決めます", isEnabled: viewModel.canAddFrame, kind: .usageLimit)
-                    choice("moon", "時間帯", detail: "決めた時刻の間、使えなくします", isEnabled: viewModel.canAddScheduledLockFrame, kind: .timeBand)
-                    choice("circle.circle", "約束と連動", detail: "約束の開始から、使えなくします", isEnabled: true, kind: .promise)
+        ScrollView {
+            VStack(alignment: .leading, spacing: 14) {
+                Text("休みを足す").font(.appFont(.title3)).foregroundStyle(Color.appInk).accessibilityAddTraits(.isHeader)
+                HStack(alignment: .top, spacing: 10) {
+                    BigTile(systemName: "clock", title: "時刻を決める") { onSelect(.timeBand) }.disabled(!canAddTimeBand).opacity(canAddTimeBand ? 1 : 0.45)
+                    BigTile(systemName: AppSymbol.promise, title: "約束に合わせる") { onSelect(.promise) }
                 }
-                .padding(16)
+                if !canAddTimeBand { FormErrorText(message: "時刻を決める休みは、\(lockLimitMessage)") }
             }
-            .background(Color.appPaper.ignoresSafeArea())
-            .navigationTitle("制限を追加")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button { dismiss() } label: { Image(systemName: "xmark") }.foregroundStyle(Color.appInkMuted).accessibilityLabel("やめる")
-                }
-            }
+            .padding(20).padding(.top, 8).frame(maxWidth: .infinity, alignment: .leading)
         }
-        .tint(Color.appLeafText)
-        .presentationDetents([.medium, .large])
+        .background(Color.appPaper.ignoresSafeArea())
+        .presentationDetents([.height(220), .large])
         .presentationDragIndicator(.visible)
     }
+}
 
-    private func choice(_ symbol: String, _ title: String, detail: String, isEnabled: Bool, kind: LockKind) -> some View {
-        Button {
-            Haptics.impact(.light)
-            onSelect(kind)
-        } label: {
-            HStack(spacing: 14) {
-                Image(systemName: symbol).font(.system(size: 26)).foregroundStyle(Color.appLeafText).frame(width: 36).accessibilityHidden(true)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(title).font(.appFont(.body)).foregroundStyle(Color.appInk)
-                    Text(isEnabled ? detail : "10件まで作れます。足すには、ほかを削除してください")
-                        .font(.appFont(.footnote, weight: .regular)).foregroundStyle(isEnabled ? Color.appInkMuted : .appDuskText)
-                }
-                .fixedSize(horizontal: false, vertical: true)
-                Spacer(minLength: 0)
+/// 1回だけの休み。変えられないので、全部のアプリと時刻を見せ、削除だけできる
+struct ReservationSheet: View {
+    let frame: ScheduledLockFrame
+    let onDelete: () -> Void
+    @State private var isConfirmingDeletion = false
+
+    var body: some View {
+        OptionSheet(title: "1回だけの休み", detents: [.medium]) {
+            if let range = frame.dateRange {
+                Text(range.displayText).font(.appFont(.title3).monospacedDigit()).foregroundStyle(Color.appInk).fixedSize(horizontal: false, vertical: true)
             }
-            .frame(minHeight: 60)
-            .settingCard()
-            .contentShape(Rectangle())
+            SelectedAppsIconRow(selection: frame.restrictedSelection).settingCard()
+            Button("削除", role: .destructive) { isConfirmingDeletion = true }.buttonStyle(TextButtonStyle(color: .appDestructive, fillsWidth: true))
         }
-        .buttonStyle(.plain)
-        .disabled(!isEnabled)
-        .accessibilityElement(children: .combine)
+        .confirmationDialog("この休みを削除しますか？", isPresented: $isConfirmingDeletion, titleVisibility: .visible) {
+            Button("削除", role: .destructive, action: onDelete)
+            Button("やめる", role: .cancel) {}
+        }
     }
 }
 
@@ -133,10 +125,12 @@ struct UsageLimitEditSheet: View {
     var body: some View {
         if let frame = viewModel.editingFrame {
             let isExisting = isExisting(frame)
-            LockEditSheet(title: "1日の上限", canSave: viewModel.canConfirmEditingFrame, onCancel: viewModel.closeEditSheet) {
+            LockEditSheet(title: isExisting ? "時間の上限を変える" : "時間の上限を足す", canSave: viewModel.canConfirmEditingFrame, onCancel: viewModel.closeEditSheet) {
                 // 今ある枠は明日から変わるので、保存の前に確かめる。新しい枠はすぐ効く
                 if isExisting { isConfirmingSave = true } else { viewModel.confirmEditingFrame() }
             } content: {
+                // 計算は、直している途中の内容ではなく、今日効いている枠のもの
+                if let active = viewModel.activeFrames.first(where: { $0.id == frame.id }), active.losesTimeToDelay { calculationLink(active) }
                 fields(frame)
                 LockNote(text: isExisting ? "変更は、明日アプリを最初に開いたときから効きます" : "保存すると、今日から効きます。今日のうちは外せません")
                 if isExisting {
@@ -161,6 +155,26 @@ struct UsageLimitEditSheet: View {
             // 閉じる動きの間、白い画面を見せない
             Color.appPaper.ignoresSafeArea()
         }
+    }
+
+    /// 今日の上限が、きのうの遅れでどう決まったか
+    private func calculationLink(_ active: AppLockFrame) -> some View {
+        let allowance = viewModel.todayAllowance(for: active)
+        return NavigationLink {
+            LimitCalculationView(breakdown: viewModel.yesterdayDelayBreakdownByFrameId[active.id] ?? [], missedPenaltyMinutes: active.missedPenaltyMinutes ?? 0,
+                                 baseMinutes: active.baseBudgetMinutes, todayAllowance: allowance)
+        } label: {
+            HStack(spacing: 10) {
+                Text(allowance.map { "今日の上限 \(ClockText.length($0))" } ?? "今日は対象の曜日ではありません").font(.appFont(.subheadline)).foregroundStyle(Color.appInk)
+                Spacer(minLength: 0)
+                Text("計算のしかた").font(.appFont(.subheadline)).foregroundStyle(Color.appLeafText)
+                Image(systemName: "chevron.right").font(.system(size: 13, weight: .semibold)).foregroundStyle(Color.appLeafText).accessibilityHidden(true)
+            }
+            .frame(minHeight: 44)
+            .settingCard()
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
     }
 
     @ViewBuilder
@@ -225,7 +239,7 @@ struct TimeLockEditSheet: View {
 
     var body: some View {
         if let frame = viewModel.scheduledLockEditingFrame {
-            LockEditSheet(title: "時間帯", canSave: viewModel.canConfirmScheduledLockFrame && !isSaving, onCancel: viewModel.closeScheduledLockEditor) {
+            LockEditSheet(title: viewModel.isNewScheduledLockFrame ? "時刻を決めて休む" : "休む時刻を変える", canSave: viewModel.canConfirmScheduledLockFrame && !isSaving, onCancel: viewModel.closeScheduledLockEditor) {
                 isSaving = true
                 Task {
                     await viewModel.confirmScheduledLockFrame()

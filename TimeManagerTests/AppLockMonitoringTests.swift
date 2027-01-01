@@ -94,6 +94,16 @@ final class AppLockMonitoringTests: XCTestCase {
         XCTAssertEqual(used[category], 18)
         XCTAssertEqual(used[app], 10)
     }
+
+    /// 本体の行と、拡張が描く残り時間の行が、1つもずれないこと
+    func testRowsKeepTheSavedOrderWithoutDroppingAny() {
+        let a = UUID(), b = UUID(), c = UUID(), d = UUID()
+        func arranged(_ ids: [UUID], by order: [UUID]) -> [UUID] { AppLockMonitoring.arranged(ids, by: order, id: { $0 }) }
+        XCTAssertEqual(arranged([a, b, c], by: [c, a, b]), [c, a, b])
+        XCTAssertEqual(arranged([a, b, c, d], by: [c, a]), [c, a, b, d], "足したばかりの枠は、元の順で後ろに置く")
+        XCTAssertEqual(arranged([a, b], by: [c, b, a]), [b, a], "消した枠の順番が残っていても、件数は変わらない")
+        XCTAssertEqual(arranged([a, b], by: []), [a, b])
+    }
 }
 
 /// サービスを通して、監視の登録・ロック・失敗後の再試行を確かめる。OSの監視とロックは代役にする。
@@ -313,6 +323,29 @@ final class ScreenTimeServiceMonitoringTests: XCTestCase {
         XCTAssertEqual(service.settings.todayAllowanceByFrameId.map(\.todayAllowanceMinutes), [120])
     }
 
+    /// 並べ替えた順番は、残り時間の拡張が読む所にも同じ形で残す（詳細設計17-1）
+    func testSortedLimitsAreSavedForTheReportInTheSameOrder() async throws {
+        var long = AppLockFrame.makeNew(mode: .timeLimitOnly), used = long, short = long
+        long.baseBudgetMinutes = 120
+        used.id = UUID()
+        used.baseBudgetMinutes = 240
+        short.id = UUID()
+        short.baseBudgetMinutes = 30
+        let store = try makeStore(), service = makeService([long, used, short], store: store)
+        try await refresh(service)
+        store.setReached(AppLockReached(dateKey: today, usedMinutes: 240), for: used.id)
+        let viewModel = AppLockViewModel(screenTimeService: service, monitoringStore: store)
+        XCTAssertEqual(viewModel.arrangedFrames.map(\.id), [long.id, used.id, short.id], "並べる前は、作った順")
+
+        viewModel.arrangeLimits(.soon, at: now)
+        XCTAssertEqual(viewModel.arrangedFrames.map(\.id), [used.id, short.id, long.id])
+        XCTAssertEqual(AppLockMonitoring.arranged(service.settings.active, by: store.displayOrder, id: \.id).map(\.id), viewModel.arrangedFrames.map(\.id))
+        XCTAssertEqual(AppLockViewModel(screenTimeService: service, monitoringStore: store).arrangedFrames.map(\.id), [used.id, short.id, long.id], "開き直しても同じ順から始める")
+
+        viewModel.arrangeLimits(.made, at: now)
+        XCTAssertEqual(store.displayOrder, [long.id, used.id, short.id])
+    }
+
     /// 一番上の状態は、効いていない休みを休み中より先に知らせる（詳細設計15-7-2）
     func testStatusPutsBrokenLocksBeforeRunningOnes() {
         typealias Lock = AppLockViewModel.NowLock
@@ -329,14 +362,11 @@ final class ScreenTimeServiceMonitoringTests: XCTestCase {
         XCTAssertEqual(AppLockViewModel.status([limit, checking]).reason, checking.text, "日付が変わった直後は、まだ決まっていないと知らせる")
         let resting = AppLockViewModel.status([limit, locked])
         XCTAssertEqual(resting.status, .locked)
-        XCTAssertEqual(resting.reason, locked.text)
+        XCTAssertNil(resting.reason, "休み中のアプリは、絵と時刻で別に並べる")
         let stopped = AppLockViewModel.status([limit, locked, broken])
         XCTAssertEqual(stopped.status, .stopped)
-        XCTAssertEqual(stopped.reason, broken.text + "（ほか1件）")
-
-        let locks = [limit, upcoming, broken]
-        XCTAssertEqual(AppLockViewModel.notice(locks, for: broken.id), broken.text)
-        XCTAssertNil(AppLockViewModel.notice(locks, for: upcoming.id))
+        XCTAssertEqual(stopped.reason, broken.text)
+        XCTAssertEqual(AppLockViewModel.status([broken, locked, broken]).reason, broken.text + "（ほか1件）")
     }
 
     /// 曜日を1つも選ばない新しい時間帯は、日を選ぶ1回だけの休みになる（詳細設計15-7-2）

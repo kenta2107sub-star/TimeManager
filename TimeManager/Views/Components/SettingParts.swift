@@ -98,6 +98,35 @@ struct ChipGrid<Value: Hashable>: View {
     }
 }
 
+/// 横に並ぶ2〜3個から1つを選ぶ。選んだものを白く浮かせる
+struct SegmentTabs<Value: Hashable>: View {
+    let options: [(value: Value, title: String)]
+    @Binding var selection: Value
+
+    var body: some View {
+        HStack(spacing: 0) {
+            ForEach(options, id: \.value) { option in
+                let isOn = selection == option.value
+                Button {
+                    guard !isOn else { return }
+                    Haptics.impact(.light)
+                    selection = option.value
+                } label: {
+                    Text(option.title).font(.appFont(.subheadline)).lineLimit(1).minimumScaleFactor(0.6)
+                        .foregroundStyle(isOn ? Color.appLeafText : Color.appInk)
+                        .padding(.horizontal, 6).frame(maxWidth: .infinity, minHeight: 44)
+                        .background { if isOn { RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Color.appCard).appShadow(.soft) } }
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityAddTraits(isOn ? .isSelected : [])
+            }
+        }
+        .padding(3)
+        .background(Color.appInkFaint.opacity(0.6), in: RoundedRectangle(cornerRadius: 15, style: .continuous))
+    }
+}
+
 /// 絵と言葉の大きいボタン。右上に、動いている（緑）か止まっている（赤）かの印を付けられる
 struct BigTile: View {
     enum Mark { case on, warning }

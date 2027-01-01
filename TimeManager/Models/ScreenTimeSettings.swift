@@ -150,6 +150,10 @@ struct AppLockMonitoringStore {
         if failed { defaults?.set(true, forKey: failedKey(id)) } else { defaults?.removeObject(forKey: failedKey(id)) }
     }
 
+    /// 「時間の上限」の行の順番。アプリ本体だけが書き、残り時間の拡張が同じ順に描く（`AppLockMonitoring.arranged`）
+    var displayOrder: [UUID] { load([UUID].self, "appLockDisplayOrder") ?? [] }
+    func setDisplayOrder(_ order: [UUID]) { save(order, "appLockDisplayOrder") }
+
     func clearRegistration(_ id: UUID) { defaults?.removeObject(forKey: registeredKey(id)) }
 
     func clear(_ id: UUID) {
@@ -196,27 +200,25 @@ extension DeviceActivityReport.Context {
 /// SCR-12の枠カード一覧（`AppLockView`）とゲージ一覧（`TimeManagerActivityReport`拡張の
 /// `RemainingGaugeListView`）の行の高さを一致させるための共有定数（2026-08-07新設）。
 ///
-/// ユーザー要望により、単一の`DeviceActivityReport`（拡張側で描画するゲージ一覧）を
-/// カード一覧の**背景に重ねて**表示し、各枠カードの中にゲージが入っているように見せる構成に
-/// 変更した。拡張側は自分がホストアプリのどこに配置されるか関知できないため、ホスト側の
-/// カード1件ぶんの高さと、拡張側のゲージ1件ぶんの行の高さを**同じ定数**で固定して位置を
-/// 合わせる必要がある（片方だけ変更すると表示がずれるため、変更する場合は両方一緒に直すこと）
+/// 1つの`DeviceActivityReport`をカードの一覧に重ねて描くので、本体のカードと拡張の1行の高さを
+/// **同じ定数**でそろえる。拡張は、自分がどこに置かれるかを知らない（片方だけ変えると表示がずれる）。
+///
+/// 1行は、左にアプリの絵（本体）、右上に残り時間（拡張）、その下に補足（本体）、一番下に棒（拡張）。
+/// 「時刻で休み」の行も同じ寸法で作る（2027-01-01）
 enum AppLockLayoutMetrics {
     /// カードの内側の余白
-    static let cardPadding: CGFloat = 16
-    /// カードの一番上の1行（「1日の上限」と、明日からの変更の札）の高さと、円までの余白（2026-12-31）
-    static let headerHeight: CGFloat = 26
-    static let headerSpacing: CGFloat = 8
-    /// 円グラフの直径と、その下の1行（使い切った知らせ）の高さ
-    static let ringDiameter: CGFloat = 120
-    static let ringCaptionSpace: CGFloat = 21
-    /// 円グラフの下に置くボタン（計算のしかた・編集）の高さと余白（2026-12-30）
-    static let actionsHeight: CGFloat = 44
-    static let actionsSpacing: CGFloat = 4
-    static let actionsSpace = actionsHeight + actionsSpacing
-    /// 枠カード1件ぶんの高さ（`UsageLimitCard`の`.frame(height:)`と
-    /// `RemainingGaugeListView`内の1行の高さの両方に使う）
-    static let cardHeight = cardPadding * 2 + headerHeight + headerSpacing + ringDiameter + ringCaptionSpace + actionsSpace
+    static let horizontalPadding: CGFloat = 16
+    static let verticalPadding: CGFloat = 14
+    /// 右上の大きい数字と、その下の補足の高さ
+    static let figureHeight: CGFloat = 36
+    static let captionHeight: CGFloat = 24
+    /// 一番下の棒の高さと、上の余白
+    static let barSpacing: CGFloat = 10
+    static let barHeight: CGFloat = 6
+    /// 左のアプリの絵の分。大きい数字を、ここに重ねない
+    static let iconsWidth: CGFloat = 150
+    /// カード1件ぶんの高さ。本体と拡張の両方に使う
+    static let cardHeight = verticalPadding * 2 + figureHeight + captionHeight + barSpacing + barHeight
     /// カード間の縦の余白
-    static let frameCardSpacing: CGFloat = 12
+    static let frameCardSpacing: CGFloat = 10
 }

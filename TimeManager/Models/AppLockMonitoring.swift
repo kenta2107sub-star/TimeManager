@@ -95,4 +95,13 @@ enum AppLockMonitoring {
         }
         return totals.mapValues { Int($0 / 60) }
     }
+
+    /// 画面に並べる順番。本体の行と、残り時間を描く拡張の行が1つでもずれると、別の枠の残り時間に見える。
+    /// そのため、どちらも必ずこれを通す。順番に入っていない枠は、元の順で後ろに置く
+    static func arranged<Item>(_ items: [Item], by order: [UUID], id: (Item) -> UUID) -> [Item] {
+        let position = Dictionary(order.enumerated().map { ($0.element, $0.offset) }, uniquingKeysWith: { first, _ in first })
+        return items.enumerated().sorted {
+            (position[id($0.element)] ?? .max, $0.offset) < (position[id($1.element)] ?? .max, $1.offset)
+        }.map(\.element)
+    }
 }

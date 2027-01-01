@@ -77,33 +77,12 @@ enum LockDay {
     }
 
     /// 曜日でくり返す休みのうち、`day`とその前の日に始まるもの。前の日の夜からの分も、朝まで続く
-    static func repeating(start: String, end: String, weekdays: Set<Weekday>, around day: Date) -> [DateInterval] {
-        [-1, 0].compactMap { offset in
+    /// - Parameter days: `day`の何日前から何日後までに始まる分を出すか
+    static func repeating(start: String, end: String, weekdays: Set<Weekday>, around day: Date, days: ClosedRange<Int> = -1...0) -> [DateInterval] {
+        days.compactMap { offset in
             guard let date = Calendar.current.date(byAdding: .day, value: offset, to: day), weekdays.contains(date.weekday) else { return nil }
             return interval(start: start, end: end, on: date)
         }
-    }
-
-    /// `day`の分だけを切り出し、重なる区間とつながる区間は1本にまとめる
-    static func bands(_ intervals: [DateInterval], on day: Date) -> [DayBand] {
-        let calendar = Calendar.current, from = calendar.startOfDay(for: day)
-        guard let to = calendar.date(byAdding: .day, value: 1, to: from) else { return [] }
-        func minute(_ date: Date) -> Int {
-            if date <= from { return 0 }
-            if date >= to { return 1440 }
-            let parts = calendar.dateComponents([.hour, .minute], from: date)
-            return (parts.hour ?? 0) * 60 + (parts.minute ?? 0)
-        }
-        return intervals.filter { $0.start < to && from < $0.end }
-            .map { DayBand(start: minute($0.start), end: minute($0.end)) }
-            .sorted { $0.start < $1.start }
-            .reduce(into: []) { result, band in
-                if let last = result.last, band.start <= last.end {
-                    result[result.count - 1] = DayBand(start: last.start, end: max(last.end, band.end))
-                } else {
-                    result.append(band)
-                }
-            }
     }
 
     /// これから始められる最初の日

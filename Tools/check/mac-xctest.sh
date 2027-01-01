@@ -51,8 +51,8 @@ case "$NAME" in
     TESTS=(AppLockMonitoringTests)
     SOURCES=(Models/AppLockMonitoring) ;;
   guidance)
-    TESTS=(RecordGuidanceTests DelayPenaltyTests TimelineBandTests StartCheckTests PromiseLockPlanTests PromiseFlowTests DayBandTests HomeSceneTests)
-    SOURCES=("${COMMON[@]}" Models/PromiseLockPlan Models/Category Utilities/PromiseFlow Utilities/DayBand Utilities/HomePictureState
+    TESTS=(RecordGuidanceTests DelayPenaltyTests TimelineBandTests StartCheckTests PromiseLockPlanTests PromiseFlowTests DayBandTests LockListTests HomeSceneTests)
+    SOURCES=("${COMMON[@]}" Models/PromiseLockPlan Models/Category Utilities/PromiseFlow Utilities/DayBand Utilities/LockList Utilities/HomePictureState
              Scenes/PictureNode Scenes/PicturePath Scenes/PicturePainter Scenes/RailPicture Scenes/CatPicture Scenes/TankPicture
              Scenes/MarblePicture Scenes/TowerPicture Scenes/BalloonPicture Scenes/SeasonPicture Models/WidgetScheduleEntry Models/StartRequest Utilities/StartCheck Utilities/RemainingTime Utilities/DelayPenalty) ;;
   store)

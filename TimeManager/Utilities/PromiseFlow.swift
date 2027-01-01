@@ -19,10 +19,7 @@ enum ClockText {
 
     static func short(_ hhmm: String) -> String { text(minutes(hhmm)) }
 
-    static func length(_ minutes: Int) -> String {
-        if minutes < 60 { return "\(minutes)分" }
-        return "\(minutes / 60)時間" + (minutes % 60 > 0 ? "\(minutes % 60)分" : "")
-    }
+    static func length(_ minutes: Int) -> String { AppLockStatusText.length(minutes) }
 }
 
 extension Schedule {

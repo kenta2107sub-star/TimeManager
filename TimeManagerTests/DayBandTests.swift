@@ -10,24 +10,16 @@ final class DayBandTests: XCTestCase {
         try XCTUnwrap(Calendar.current.date(from: DateComponents(year: 2026, month: 12, day: day, hour: hour, minute: minute)))
     }
 
-    func testBandCrossingMidnightIsSplitByTheDayItStarted() throws {
-        // 火曜の夜からの分は水曜の朝に、水曜の夜からの分は24時までに出る
-        let every = LockDay.repeating(start: "22:00", end: "07:00", weekdays: Set(Weekday.allCases), around: try day(30, 12))
-        XCTAssertEqual(LockDay.bands(every, on: try day(30, 12)), [DayBand(start: 0, end: 420), DayBand(start: 1320, end: 1440)])
-
-        let onlyTuesday = LockDay.repeating(start: "22:00", end: "07:00", weekdays: [.tue], around: try day(30, 12))
-        XCTAssertEqual(LockDay.bands(onlyTuesday, on: try day(30)), [DayBand(start: 0, end: 420)], "前の日に始まった分は、朝まで続く")
-
-        let onlyWednesday = LockDay.repeating(start: "22:00", end: "07:00", weekdays: [.wed], around: try day(30, 12))
-        XCTAssertEqual(LockDay.bands(onlyWednesday, on: try day(30)), [DayBand(start: 1320, end: 1440)])
-    }
-
-    func testOverlappingBandsAreJoinedAndOtherDaysAreLeftOut() throws {
-        let intervals = [DateInterval(start: try day(30, 13), end: try day(30, 15)), DateInterval(start: try day(30, 9), end: try day(30, 12)),
-                         DateInterval(start: try day(30, 11), end: try day(30, 13)), DateInterval(start: try day(31, 9), end: try day(31, 10))]
-        XCTAssertEqual(LockDay.bands(intervals, on: try day(30, 20)), [DayBand(start: 540, end: 900)])
-        XCTAssertEqual(LockDay.bands([DateInterval(start: try day(29, 9), end: try day(31, 9))], on: try day(30)), [DayBand(start: 0, end: 1440)])
-        XCTAssertEqual(LockDay.bands([], on: try day(30)), [])
+    func testRepeatingLockBelongsToTheDayItStarted() throws {
+        let tuesday = DateInterval(start: try day(29, 22), end: try day(30, 7)), wednesday = DateInterval(start: try day(30, 22), end: try day(31, 7))
+        func intervals(_ weekdays: Set<Weekday>) throws -> [DateInterval] {
+            LockDay.repeating(start: "22:00", end: "07:00", weekdays: weekdays, around: try day(30, 12))
+        }
+        XCTAssertEqual(try intervals(Set(Weekday.allCases)), [tuesday, wednesday])
+        XCTAssertEqual(try intervals([.tue]), [tuesday], "前の日に始まった分は、朝まで続く")
+        XCTAssertEqual(try intervals([.wed]), [wednesday])
+        XCTAssertEqual(LockDay.repeating(start: "22:00", end: "07:00", weekdays: [.tue], around: try day(30, 12), days: 0...7).first?.start,
+                       Calendar.current.date(byAdding: .day, value: 7, to: try day(29, 22)))
     }
 
     func testChosenDayAndExtraDays() throws {

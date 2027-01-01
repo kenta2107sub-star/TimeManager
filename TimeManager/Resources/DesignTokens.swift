@@ -39,6 +39,14 @@ enum DesignTokens {
     static let completionAnimation: Animation = .spring(response: 0.3, dampingFraction: 0.6)
 }
 
+/// 画面をまたいで同じ意味に使う印（2027-01-01に本人が選択）
+enum AppSymbol {
+    /// 約束
+    static let promise = "lock"
+    /// アプリ休み。iPhoneのスクリーンタイムと同じ砂時計
+    static let rest = "hourglass"
+}
+
 private extension Color {
     init(light: String, dark: String) {
         self.init(uiColor: UIColor { traitCollection in
