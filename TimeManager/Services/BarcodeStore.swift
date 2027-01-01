@@ -47,9 +47,9 @@ final class BarcodeStore: ObservableObject {
         schedules.contains { isCurrent($0, today: today) && $0.promiseSupport.code?.isSameItem(as: code) == true }
     }
 
-    /// 今日以降に回がありうるか。消した約束と終わった約束は、過去の記録のために予定だけが残っている
+    /// 明日から先に回がありうるか。消した約束と終わった約束は、過去の記録のために予定だけが残っている。
+    /// 今日で終わる約束は数えない。今日読む物は予定が持っているので、一覧から消しても読める
     private static func isCurrent(_ schedule: Schedule, today: String) -> Bool {
-        if let endedFrom = schedule.endedFrom, endedFrom <= today { return false }
-        return schedule.repeatType != .once || schedule.date.map { today <= $0 } != false
+        schedule.endedFrom == nil && (schedule.repeatType != .once || schedule.date.map { today < $0 } != false)
     }
 }

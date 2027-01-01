@@ -730,13 +730,68 @@ final class PromiseStoreTests: XCTestCase {
         var daily = try promise(), once = try promise(.once)
         daily.support = PromiseSupport(nag: nil, code: paste)
         once.support = daily.support
-        check(once, true, "今日の1回だけの約束")
-        once.date = try now(-1).dateKey
-        check(once, false, "昨日で終わった1回だけの約束")
+        check(once, false, "今日の1回だけの約束。読む物は予定が持っているので、一覧から消しても今日は読める")
+        once.date = try now(1).dateKey
+        check(once, true, "明日の1回だけの約束")
+        check(daily, true, "続いている約束")
         daily.endedFrom = try now(1).dateKey
-        check(daily, true, "今日の回が残っている約束")
+        check(daily, false, "今日の回だけが残っている約束")
         daily.endedFrom = today
         check(daily, false, "昨日までで終わった約束")
+    }
+
+    /// 使っている物を消すと、明日の回から読まずに始められる。今日の約束は、読む形のまま残る（FR-30・FR-32）
+    func testDeletingAnItemInUseFreesItsPromisesFromTomorrow() async throws {
+        let soap = PromiseCode(name: "洗顔料", kind: "ean13", value: "222"), lock = PromiseLock()
+        func coded(_ id: String, _ code: PromiseCode, created: Int = -30) throws -> Schedule {
+            var schedule = try promise(created: created)
+            schedule.id = id
+            schedule.support = PromiseSupport(nag: .standard, code: code, lock: lock)
+            return schedule
+        }
+        let store = store([try coded("old", paste), try coded("new", paste, created: 0), try coded("other", soap)])
+        func code(_ id: String, _ offset: Int) throws -> PromiseCode? {
+            try XCTUnwrap(store.schedules(on: try now(offset)).first { $0.id == id }).promiseSupport.code
+        }
+        let wrongOwner = try await store.stopReading(paste, ownerID: "someone-else", now: try now())
+        XCTAssertFalse(wrongOwner)
+        XCTAssertEqual(try code("old", 1), paste)
+
+        let isDone = try await store.stopReading(paste, ownerID: owner, now: try now())
+        XCTAssertTrue(isDone)
+        XCTAssertEqual(try code("old", 0), paste, "今日の約束は弱めない")
+        XCTAssertNil(try code("old", 1))
+        XCTAssertNil(try code("new", 0), "今日作った約束は、すぐに外れる")
+        XCTAssertEqual(try code("other", 1), soap, "別の物を読む約束は変えない")
+        let tomorrow = try XCTUnwrap(store.schedules(on: try now(1)).first { $0.id == "old" })
+        XCTAssertEqual(tomorrow.promiseSupport, PromiseSupport(nag: .standard, lock: lock), "ほかの補助は残る")
+        XCTAssertFalse(BarcodeStore.isUsed(paste, by: store.schedules, today: try now().dateKey))
+    }
+
+    /// 途中で失敗したら知らせ、もう一度頼むと残りだけを進める
+    func testDeletingAnItemInUseCanBeRetriedAfterAFailure() async throws {
+        struct Offline: Error {}
+        var writes: [String] = [], fails = true
+        let schedules = try ["a", "b"].map { id -> Schedule in
+            var schedule = try promise()
+            schedule.id = id
+            schedule.support = PromiseSupport(nag: nil, code: paste)
+            return schedule
+        }
+        let store = FirestoreService(schedules: schedules, categories: [], records: [], memoryWrite: { mutation in
+            guard case .updateSchedule(let saved) = mutation else { return }
+            if saved.id == "b", fails { throw Offline() }
+            writes.append(saved.id)
+        }, savedScheduleUserID: owner)
+        do {
+            _ = try await store.stopReading(paste, ownerID: owner, now: try now())
+            XCTFail("失敗を知らせていない")
+        } catch is Offline {}
+        XCTAssertTrue(BarcodeStore.isUsed(paste, by: store.schedules, today: try now().dateKey))
+        fails = false
+        _ = try await store.stopReading(paste, ownerID: owner, now: try now())
+        XCTAssertEqual(writes, ["a", "b"])
+        XCTAssertFalse(BarcodeStore.isUsed(paste, by: store.schedules, today: try now().dateKey))
     }
 
     func testReviewCountsStartsWithoutTheCode() throws {

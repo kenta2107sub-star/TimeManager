@@ -84,18 +84,18 @@ struct MainTabView: View {
     }
 
     private var nativeTabs: [NativeTabContent] {
-        [NativeTabContent(id: .home, title: "ホーム", systemImage: "house", selectedSystemImage: "house.fill", content: hosted(
+        [NativeTabContent(id: .home, title: "ホーム", systemImage: "house", content: hosted(
             NavigationStack(path: $tabRouter.homePath) {
                 HomeView(viewModel: homeViewModel, resetRequest: homeReset, isCovered: isScanning)
                     .safeAreaInset(edge: .bottom, spacing: 0) { runningRecordDock }
             })),
-         NativeTabContent(id: .calendar, title: "カレンダー", systemImage: "calendar", selectedSystemImage: "calendar.circle.fill", content: hosted(
+         NativeTabContent(id: .calendar, title: "カレンダー", systemImage: "calendar", content: hosted(
             NavigationStack {
                 CalendarView(resetRequest: calendarReset)
                     .safeAreaInset(edge: .bottom, spacing: 0) { runningRecordDock }
             })),
-         NativeTabContent(id: .appLock, title: "アプリ休み", systemImage: AppSymbol.rest, selectedSystemImage: AppSymbol.rest, content: hosted(NavigationStack { AppLockView() })),
-         NativeTabContent(id: .settings, title: "設定", systemImage: "gearshape", selectedSystemImage: "gearshape.fill", content: hosted(NavigationStack {
+         NativeTabContent(id: .appLock, title: "アプリ休み", systemImage: AppSymbol.rest, content: hosted(NavigationStack { AppLockView() })),
+         NativeTabContent(id: .settings, title: "設定", systemImage: "gearshape", content: hosted(NavigationStack {
              SettingsView(openAppLock: { [tabRouter] in tabRouter.selectedTab = .appLock })
          }))]
     }

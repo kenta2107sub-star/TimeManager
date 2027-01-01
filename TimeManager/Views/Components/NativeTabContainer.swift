@@ -4,8 +4,8 @@ import UIKit
 struct NativeTabContent {
     let id: AppTab
     let title: String
+    /// 選んでも形は変えず、色だけを変える（カレンダーと砂時計には、同じ形の塗りつぶしがないため）
     let systemImage: String
-    let selectedSystemImage: String
     let content: AnyView
 }
 
@@ -43,7 +43,7 @@ struct NativeTabContainer: UIViewControllerRepresentable {
         let target = UITabBarController()
         target.viewControllers = tabs.map { tab in
             let host = UIHostingController(rootView: root(tab))
-            host.tabBarItem = UITabBarItem(title: tab.title, image: UIImage(systemName: tab.systemImage), selectedImage: UIImage(systemName: tab.selectedSystemImage))
+            host.tabBarItem = UITabBarItem(title: tab.title, image: UIImage(systemName: tab.systemImage), selectedImage: UIImage(systemName: tab.systemImage))
             return host
         }
         target.customizableViewControllers = nil

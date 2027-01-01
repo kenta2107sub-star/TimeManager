@@ -101,6 +101,8 @@ struct BarcodeItemsView: View {
     @ObservedObject private var store = BarcodeStore.shared
     @State private var isRegistering = false
     @State private var deleting: PromiseCode?
+    @State private var isBusy = false
+    @State private var error: String?
 
     init(service: FirestoreService = .shared) { self.service = service }
 
@@ -109,6 +111,7 @@ struct BarcodeItemsView: View {
         let items = store.items(ownerID: ownerID, schedules: service.schedules)
         List {
             Section {
+                if let error { FormErrorText(message: error) }
                 if items.isEmpty {
                     Text("まだ登録していません").font(.appFont(.body, weight: .regular)).foregroundStyle(Color.appInkMuted)
                 }
@@ -123,6 +126,7 @@ struct BarcodeItemsView: View {
             }
             .listRowBackground(Color.appCard)
         }
+        .disabled(isBusy)
         .scrollContentBackground(.hidden)
         .background(Color.appPaper.ignoresSafeArea())
         .navigationTitle("バーコード")
@@ -131,26 +135,52 @@ struct BarcodeItemsView: View {
         }
         .confirmationDialog("「\(deleting?.name ?? "")」を削除しますか？", isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } }),
                             titleVisibility: .visible, presenting: deleting) { item in
-            Button("削除", role: .destructive) { store.remove(item, ownerID: ownerID) }
+            Button("削除", role: .destructive) { delete(item, ownerID: ownerID) }
             Button("やめる", role: .cancel) {}
+        } message: { item in
+            let note = deletionNote(item)
+            if !note.isEmpty { Text(note) }
+        }
+    }
+
+    private func deletionNote(_ item: PromiseCode) -> String {
+        let isReadToday = service.schedules(on: Date()).contains { $0.promiseSupport.code?.isSameItem(as: item) == true }
+        return (users(of: item).map { "\($0)で使っています。明日から、読まずに始められるようになります。" } ?? "")
+            + (isReadToday ? "前からある約束は、今日はこれまでどおり読みます。" : "")
+    }
+
+    /// 明日から先の約束で使っていれば、その名前。なければ`nil`
+    private func users(of item: PromiseCode) -> String? {
+        let titles = service.schedules.filter { BarcodeStore.isUsed(item, by: [$0]) }.map(\.title)
+        return titles.first.map { "「\($0)」" + (titles.count > 1 ? "ほか\(titles.count - 1)件" : "") }
+    }
+
+    /// 使っている約束から先に外す。外せなければ、一覧に残してもう一度押せるようにする
+    private func delete(_ item: PromiseCode, ownerID: String) {
+        guard !isBusy else { return }
+        isBusy = true
+        error = nil
+        Task {
+            defer { isBusy = false }
+            do {
+                if try await service.stopReading(item, ownerID: ownerID) { store.remove(item, ownerID: ownerID) }
+            } catch {
+                self.error = "削除できませんでした。もう一度お試しください"
+            }
         }
     }
 
     private func row(_ item: PromiseCode) -> some View {
-        let users = service.schedules.filter { BarcodeStore.isUsed(item, by: [$0]) }.map(\.title)
-        return HStack(spacing: 8) {
+        HStack(spacing: 8) {
             VStack(alignment: .leading, spacing: 2) {
                 Text(item.name).font(.appFont(.body, weight: .regular)).foregroundStyle(Color.appInk)
-                if let first = users.first {
-                    Text("「\(first)」" + (users.count > 1 ? "ほか\(users.count - 1)件" : "") + "で使用中")
-                        .font(.appFont(.footnote, weight: .regular)).foregroundStyle(Color.appInkMuted)
+                if let users = users(of: item) {
+                    Text(users + "で使用中").font(.appFont(.footnote, weight: .regular)).foregroundStyle(Color.appInkMuted)
                 }
             }
             Spacer(minLength: 0)
-            if users.isEmpty {
-                Button("削除") { deleting = item }.buttonStyle(TextButtonStyle(color: .appDestructive))
-                    .accessibilityLabel("\(item.name)を削除")
-            }
+            Button("削除") { deleting = item }.buttonStyle(TextButtonStyle(color: .appDestructive))
+                .accessibilityLabel("\(item.name)を削除")
         }
         .frame(minHeight: 44)
     }

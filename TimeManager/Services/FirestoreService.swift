@@ -844,6 +844,22 @@ final class FirestoreService: ObservableObject {
         }
     }
 
+    /// 登録した物を消す前に、その物を読む約束からバーコードを外す（FR-30）。弱める変更なので、今日の約束には明日から効く（FR-32）。
+    /// 途中で失敗したら投げる。外し終えた約束は数えなくなるので、もう一度呼べば残りだけを進める
+    /// - Returns: 最後まで外せたか。途中で利用者が替わったら`false`
+    @MainActor
+    func stopReading(_ code: PromiseCode, ownerID: String, now: Date = Date(), calendar: Calendar = .current) async throws -> Bool {
+        let today = ScheduleTiming.dateKey(now, calendar: calendar)
+        for id in schedules.map(\.id) {
+            guard privateEventOwnerID == ownerID else { return false }
+            // 待っている間にほかの端末で変わった内容を消さないように、毎回いまの内容から作る
+            guard var edited = schedules.first(where: { $0.id == id }), BarcodeStore.isUsed(code, by: [edited], today: today) else { continue }
+            edited.support?.code = nil
+            try await updateSchedule(edited, now: now, calendar: calendar)
+        }
+        return privateEventOwnerID == ownerID
+    }
+
     /// FR-04「今後すべて」削除。過去の回があれば`endedFrom`を付けて残し、なければドキュメントを削除する
     /// （詳細設計13-1）。scheduleExceptions・recordsは削除しない（Step3）
     func deleteSchedule(id: String, now: Date = Date(), calendar: Calendar = .current) async throws {
