@@ -130,7 +130,7 @@ struct RunningRecordDockView: View {
 
     private func lockText(_ notice: PromiseLockService.Notice) -> some View {
         HStack(spacing: 6) {
-            Image(systemName: notice.isStopped ? "exclamationmark.circle.fill" : "lock").accessibilityHidden(true)
+            Image(systemName: notice.isStopped ? "exclamationmark.circle.fill" : AppSymbol.rest).accessibilityHidden(true)
             Text(notice.text).monospacedDigit()
         }
         .font(.appFont(.subheadline, weight: .regular))

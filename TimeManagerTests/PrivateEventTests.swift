@@ -176,6 +176,8 @@ final class PrivateEventTests: XCTestCase {
         XCTAssertEqual(home.protectedTotalCount, 1)
         XCTAssertEqual(home.protectedDoneCount, 0)
 
+        XCTAssertEqual(home.promiseMarks, [.yet], "約束でない予定は数えない")
+
         let futureOnly = FirestoreService(schedules: [], categories: [], records: [], privateEvents: [event(id: "later", date: tomorrow)])
         XCTAssertTrue(HomeViewModel(firestoreService: futureOnly, checkNotificationPermission: false).todayPrivateEvents.isEmpty)
         home.moveDay(by: 1)

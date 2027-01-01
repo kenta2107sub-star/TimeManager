@@ -648,9 +648,7 @@ private struct DayListView: View {
                 Text(WeeklyDayCondition.unavailableHolidayMessage)
                     .font(.appFont(.footnote, weight: .regular)).foregroundStyle(Color.appInkMuted)
             }
-            PrivateEventCard(display: privateDisplay,
-                             hasSeries: service.privateEvents.contains { $0.privateRecurrence != nil },
-                             series: { service.privateSeriesForEditing() }, onAdd: onPrivateAdd, onEdit: onPrivateEdit)
+            PrivateEventRows(display: privateDisplay, onEdit: onPrivateEdit)
             VStack(alignment: .leading) {
                 HStack {
                     Text("時間の予定").font(.appFont(.headline, weight: .bold)).foregroundStyle(Color.appInk)
@@ -659,7 +657,7 @@ private struct DayListView: View {
                         SavedScheduleMenu(date: date, save: onSaveTapped, apply: onApplyTapped)
                             .disabled(service.privateEventOwnerID == nil)
                     }
-                    Button(action: onAddTapped) { Image(systemName: "plus").frame(width: 44, height: 44) }.tint(Color.appLeafText).accessibilityLabel("時間の予定を追加")
+                    AddPlanMenu(onSchedule: onAddTapped, onPrivate: onPrivateAdd)
                 }
                 ScheduleTimelineView(displayDate: date, segments: viewModel.daySegments,
                                      category: viewModel.category, status: { occurrence in

@@ -16,7 +16,9 @@ final class PromiseFlowTests: XCTestCase {
     func testFlowShowsWhatHappensAndWhen() {
         let flow = PromiseFlow(promise(support: PromiseSupport(nag: .standard, code: paste, lock: PromiseLock(until: "06:00"))))
         XCTAssertEqual(flow.steps.map(\.kind), [.notice, .start, .nag, .end, .followUp])
-        XCTAssertEqual(flow.steps.map(\.text), ["22:20", "22:30", "5分おき", "23:30", "23:35"])
+        XCTAssertEqual(flow.steps.map(\.time), ["22:20", "22:30", "22:35", "23:30", "23:35"])
+        XCTAssertEqual(flow.steps.map(\.text), ["10分前", "開始", "5分おき", "ストップ", "確認"])
+        XCTAssertEqual(flow.nagTimes, 6)
         XCTAssertEqual(flow.lockEnd, "6:00")
         XCTAssertTrue(flow.needsCode)
         XCTAssertEqual(flow.description, "平日、22:30に始まります。10分前に知らせます。始めるまで、5分おきに6回まで知らせます。"
@@ -25,10 +27,32 @@ final class PromiseFlowTests: XCTestCase {
 
     func testFlowLeavesOutWhatIsOffAndWrapsAtMidnight() {
         let flow = PromiseFlow(promise("00:05", "00:35", support: PromiseSupport(nag: nil), pre: [10, 30], follow: []))
-        XCTAssertEqual(flow.steps.map(\.text), ["23:35", "0:05", "0:35"])
+        XCTAssertEqual(flow.steps.map(\.time), ["23:35", "0:05", "0:35"])
+        XCTAssertEqual(flow.steps.first?.text, "30分前・10分前")
+        XCTAssertEqual(flow.nagTimes, 0)
         XCTAssertNil(flow.lockEnd)
         XCTAssertFalse(flow.description.contains("分おき"))
         XCTAssertTrue(flow.description.contains("30分前と10分前に"))
+    }
+
+    /// 終わりの時刻から後は鳴らないので、図にも出さない
+    func testFlowShowsOnlyTheNagsThatActuallyRing() {
+        func flow(_ end: String, every: Int = 5) -> PromiseFlow {
+            PromiseFlow(promise("07:00", end, support: PromiseSupport(nag: PromiseNag(everyMinutes: every, times: 6)), follow: []))
+        }
+        XCTAssertEqual(flow("07:05").nagTimes, 0)
+        XCTAssertEqual(flow("07:05").steps.map(\.kind), [.notice, .start, .end])
+        XCTAssertFalse(flow("07:05").description.contains("分おき"))
+        XCTAssertEqual(flow("07:05", every: 10).nagTimes, 0)
+        XCTAssertEqual(flow("07:15").nagTimes, 2)
+        XCTAssertEqual(flow("07:30").nagTimes, 5)
+        XCTAssertEqual(flow("08:00").nagTimes, 6)
+        XCTAssertEqual(PromiseFlow(promise("23:50", "00:10", support: .standard)).nagTimes, 3, "0時をまたいでも数える")
+    }
+
+    func testRestBandEndsWithTheRowItReallyEnds() {
+        XCTAssertEqual(PromiseFlow(promise(support: PromiseSupport(nag: .standard, lock: PromiseLock()))).lockRows, 1...3, "約束の終わりまでの休みは、ストップの行まで")
+        XCTAssertEqual(PromiseFlow(promise(support: PromiseSupport(nag: .standard, lock: PromiseLock(until: "06:00")))).lockRows, 1...4)
     }
 
     func testRepeatText() {

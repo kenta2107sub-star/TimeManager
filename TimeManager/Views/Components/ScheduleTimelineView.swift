@@ -11,8 +11,6 @@ struct ScheduleTimelineView: View {
     var status: (ScheduleOccurrence) -> RecordStatus = { _ in .notStarted }
     var editDestination: ((ScheduleOccurrence) -> AnyView)? = nil
     var recordControls: ((ScheduleOccurrence) -> AnyView)? = nil
-    /// 記録のボタンを出す日か。出さない日は、約束の時間を鍵の印で示す
-    var showsRecordControls = true
     /// 値が変わったら、開いたときの位置へ合わせ直す
     var focusRequest = 0
     /// 重なる予定の一覧を開いた・閉じた
@@ -198,14 +196,13 @@ struct ScheduleTimelineView: View {
     private func eventLabel(_ segment: ScheduleDaySegment) -> some View {
         let schedule = segment.occurrence.schedule
         return VStack(alignment: .leading, spacing: 1) {
-            Text(schedule.title).font(.appFont(.subheadline, weight: .bold)).lineLimit(1)
-            HStack(spacing: 4) {
-                Text(segment.visibleStart > segment.occurrence.interval.start ? "前日から〜" + schedule.endTime : segment.occurrence.timeText)
-                    .monospacedDigit().lineLimit(1)
-                // 記録のボタンが出ない画面では、鍵の印だけが約束の時間の目印になる
-                if schedule.isProtectedTime && (recordControls == nil || (!showsRecordControls && status(segment.occurrence) == .notStarted)) { Image(systemName: "lock.fill").accessibilityHidden(true) }
+            HStack(spacing: 5) {
+                if schedule.isProtectedTime { Image(systemName: AppSymbol.promise).font(.system(size: 12, weight: .semibold)).accessibilityHidden(true) }
+                Text(schedule.title).font(.appFont(.subheadline, weight: .bold)).lineLimit(1)
             }
-            .font(.appFont(.footnote, weight: .regular))
+            Text(segment.visibleStart > segment.occurrence.interval.start ? "前日から〜" + schedule.endTime : segment.occurrence.timeText)
+                .monospacedDigit().lineLimit(1)
+                .font(.appFont(.footnote, weight: .regular))
         }
         .padding(.leading, 14).padding(.trailing, 4).padding(.vertical, 4)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
@@ -285,7 +282,11 @@ private struct OverlapListSheet: View {
             // NavigationLinkは一覧の中で矢印が自動で付くため、押したら自分で移る
             Button { path.append(occurrence) } label: {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(schedule.title).font(.appFont(.body, weight: .bold)).foregroundStyle(Color.appInk).lineLimit(2)
+                    HStack(alignment: .firstTextBaseline, spacing: 6) {
+                        if schedule.isProtectedTime { Image(systemName: AppSymbol.promise).font(.system(size: 14, weight: .semibold)) }
+                        Text(schedule.title).font(.appFont(.body, weight: .bold)).lineLimit(2)
+                    }
+                    .foregroundStyle(Color.appInk)
                     Text(occurrence.timeText).font(.appFont(.subheadline, weight: .regular)).monospacedDigit().foregroundStyle(Color.appInkMuted)
                 }
                 .frame(maxWidth: .infinity, minHeight: 48, alignment: .leading)

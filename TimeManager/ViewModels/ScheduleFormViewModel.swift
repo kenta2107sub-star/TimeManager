@@ -86,6 +86,8 @@ final class ScheduleFormViewModel: ObservableObject {
     private var lastLock: PromiseLock?
     /// 開いたときに選ばれていた曜日
     private var openedDays: Set<Weekday> = []
+    /// 「毎日」か「1回だけ」に変える前に選んでいた曜日
+    private var lastWeekdays: Set<Weekday>?
     /// 土日を選んだために「祝日は休み」を外した。平日だけに戻したら入れ直す
     private var droppedHolidayRest = false
     /// 約束の変更の画面が手前にある間に、予定が消えていると分かった
@@ -204,8 +206,25 @@ final class ScheduleFormViewModel: ObservableObject {
         return repeatType == .weekly ? repeatDays : Set(Weekday.allCases).subtracting(stillExcludedWeekdays)
     }
 
-    func toggleDay(_ day: Weekday) {
-        let days = selectedDays.symmetricDifference([day])
+    /// 「毎日・曜日・1回だけ」のどれか。7日すべてを選ぶと毎日になる。
+    /// いつもの日の上書きで全部の曜日が外れた予定も、くり返しのまま「曜日」とする
+    var repeatChoice: RepeatType { !repeatsEnabled ? .once : selectedDays.count == Weekday.allCases.count ? .daily : .weekly }
+
+    /// 「毎日・曜日・1回だけ」を選ぶ。「曜日」は、前に選んでいた曜日に戻す。なければ、いま開いている日の曜日から始める
+    func chooseRepeat(_ choice: RepeatType) {
+        let current = repeatChoice
+        guard choice != current else { return }
+        if current == .weekly, !selectedDays.isEmpty { lastWeekdays = selectedDays }
+        switch choice {
+        case .once: select([])
+        case .daily: select(Set(Weekday.allCases))
+        case .weekly: select(lastWeekdays ?? [(repeatsEnabled ? targetDate : onceDate).weekday])
+        }
+    }
+
+    func toggleDay(_ day: Weekday) { select(selectedDays.symmetricDifference([day])) }
+
+    private func select(_ days: Set<Weekday>) {
         weekdayConditionNotice = nil
         validationErrors.removeValue(forKey: .weekdays)
         // 土日を選んでいる間は「祝日は休み」を使えない

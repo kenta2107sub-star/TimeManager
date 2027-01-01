@@ -180,6 +180,42 @@ struct HomeSceneView: View {
     }
 }
 
+/// 約束がいくつできたか。1件を1区切りにした棒と「2 / 4」だけを出す。約束がない日は出さない（基本設計14-2）
+struct PromiseProgressCard: View {
+    let marks: [HomeViewModel.PromiseMark]
+
+    var body: some View {
+        if !marks.isEmpty {
+            let done = marks.filter { $0 == .done }.count
+            HStack(spacing: 12) {
+                Image(systemName: AppSymbol.promise).font(.system(size: 17, weight: .medium)).foregroundStyle(Color.appLeafText)
+                HStack(spacing: marks.count > 10 ? 2 : 5) {
+                    ForEach(Array(marks.enumerated()), id: \.offset) { _, mark in segment(mark) }
+                }
+                (Text("\(done)").font(.appFont(.title2)).foregroundColor(.appInk)
+                    + Text(" / \(marks.count)").font(.appFont(.subheadline)).foregroundColor(.appInkMuted))
+                    .monospacedDigit().lineLimit(1).fixedSize()
+            }
+            .padding(.horizontal, 16).padding(.vertical, 12)
+            .softCard()
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel("約束\(marks.count)件のうち\(done)件できました" + (marks.contains(.doing) ? "。計測中があります" : "")
+                + (marks.contains(.missed) ? "。できなかったのは\(marks.filter { $0 == .missed }.count)件です" : ""))
+        }
+    }
+
+    private func segment(_ mark: HomeViewModel.PromiseMark) -> some View {
+        Capsule().fill(mark == .done ? Color.appLeaf : mark == .missed ? .appDusk : .appInkFaint)
+            .overlay(alignment: .leading) {
+                if mark == .doing {
+                    GeometryReader { geometry in Rectangle().fill(Color.appLeaf).frame(width: geometry.size.width / 2) }
+                }
+            }
+            .clipShape(Capsule())
+            .frame(height: 10)
+    }
+}
+
 /// 設定で、ホームの絵を選ぶ欄。「日替わり」か、7つのうち1つ
 struct HomePicturePicker: View {
     @AppStorage(HomePicture.storageKey) private var fixedPicture = HomePicture.changesDaily

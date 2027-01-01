@@ -111,6 +111,9 @@ final class HomeViewModelTests: XCTestCase {
         XCTAssertEqual(viewModel.picturePromises.map { $0.state(at: 1434) }.filter { $0 == .done }.count, 1)
         XCTAssertEqual(viewModel.picturePromises.map(\.mimic), [.exercise, .exercise])
         XCTAssertNil(viewModel.pictureStartedAt)
+        XCTAssertEqual(viewModel.promiseMarks, [.done, .missed], "前の日に始めなかった約束は、できなかったと見せる")
+        viewModel.showDay(try XCTUnwrap(Calendar.current.date(byAdding: .day, value: 1, to: today)))
+        XCTAssertEqual(viewModel.promiseMarks, [.yet, .yet])
     }
 
     /// 数えた日数の控えは、予定か記録が変わったら捨てる

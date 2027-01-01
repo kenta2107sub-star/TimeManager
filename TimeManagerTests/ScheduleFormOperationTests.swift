@@ -117,6 +117,56 @@ final class ScheduleFormOperationTests: XCTestCase {
         XCTAssertNotNil(form.input.date)
     }
 
+    func testChoosingHowItRepeats() throws {
+        let new = ScheduleFormViewModel(firestoreService: FirestoreService(schedules: [], categories: [], records: []), targetDate: try day(1))
+        XCTAssertEqual(new.repeatChoice, .once)
+        new.chooseRepeat(.weekly)
+        XCTAssertEqual(new.input.repeatDays, [try day(1).weekday], "開いている日の曜日から始める")
+        new.chooseRepeat(.daily)
+        XCTAssertEqual(new.input.repeatType, .daily)
+        new.chooseRepeat(.once)
+        XCTAssertEqual(new.input.repeatType, .once)
+
+        var schedule = try dailySchedule()
+        schedule.repeatType = .weekly
+        schedule.repeatDays = [.mon, .tue]
+        schedule.weekdayCondition = .businessDaysOnly
+        let store = FirestoreService(schedules: [schedule], categories: [], records: [], savedScheduleUserID: owner)
+        let form = ScheduleFormViewModel(editing: schedule, firestoreService: store, targetDate: try day(1))
+        let opened = form.input
+        for choice in [RepeatType.daily, .once] {
+            form.chooseRepeat(choice)
+            XCTAssertEqual(form.repeatChoice, choice)
+            form.chooseRepeat(.weekly)
+            XCTAssertEqual(form.input, opened, "「曜日」に戻すと、開いたときの曜日と「祝日は休み」に戻る")
+        }
+        form.toggleDay(.wed)
+        form.chooseRepeat(.daily)
+        form.chooseRepeat(.weekly)
+        XCTAssertEqual(form.selectedDays, [.mon, .tue, .wed], "途中で足した曜日も覚えておく")
+    }
+
+    /// いつもの日の上書きで全部の曜日が外れていても、「1回だけ」に見せない。見せると、「1回だけ」を押しても変わらない
+    func testScheduleWithoutRemainingWeekdaysStillLooksRepeating() throws {
+        func exclusion(_ day: Weekday) throws -> ScheduleOccurrenceExclusion {
+            ScheduleOccurrenceExclusion(from: try self.day(-7).dateKey, until: nil, weekday: day, holidayScope: .any)
+        }
+        var daily = try dailySchedule()
+        daily.occurrenceExclusions = try Weekday.allCases.map(exclusion)
+        var weekly = try dailySchedule()
+        weekly.repeatType = .weekly
+        weekly.repeatDays = []
+        for schedule in [daily, weekly] {
+            let store = FirestoreService(schedules: [schedule], categories: [], records: [], savedScheduleUserID: owner)
+            let form = ScheduleFormViewModel(editing: schedule, firestoreService: store, targetDate: try day(1))
+            XCTAssertTrue(form.selectedDays.isEmpty)
+            XCTAssertEqual(form.repeatChoice, .weekly)
+            form.chooseRepeat(.once)
+            XCTAssertEqual(form.repeatChoice, .once)
+            XCTAssertEqual(form.input.repeatType, .once)
+        }
+    }
+
     func testTappingAnExcludedDayOfADailyScheduleBringsItBack() async throws {
         var schedule = try dailySchedule()
         let excluded = try day(2)

@@ -78,11 +78,11 @@ struct PromiseChangeView: View {
         let isLarge = dynamicTypeSize.isAccessibilitySize
         let layout = isLarge ? AnyLayout(VStackLayout(spacing: 6)) : AnyLayout(HStackLayout(spacing: 6))
         return layout {
-            side("今日", symbol: "lock", summary.today, comparedTo: nil)
+            side("今日", summary.today, comparedTo: nil)
                 .background(Color.appInkFaint.opacity(0.5), in: RoundedRectangle(cornerRadius: DesignTokens.cornerRadiusMedium, style: .continuous))
             Image(systemName: isLarge ? "arrow.down" : "arrow.right").font(.system(size: 20, weight: .medium)).foregroundStyle(Color.appLeafText)
                 .accessibilityHidden(true)
-            side("明日から", symbol: nil, summary.tomorrow, comparedTo: summary.today)
+            side("明日から", summary.tomorrow, comparedTo: summary.today)
                 .softCard(cornerRadius: DesignTokens.cornerRadiusMedium)
                 .overlay {
                     if summary.changesLater {
@@ -92,14 +92,10 @@ struct PromiseChangeView: View {
         }
     }
 
-    private func side(_ title: String, symbol: String?, _ value: PromiseChangeSummary.Side, comparedTo old: PromiseChangeSummary.Side?) -> some View {
+    private func side(_ title: String, _ value: PromiseChangeSummary.Side, comparedTo old: PromiseChangeSummary.Side?) -> some View {
         func color(_ isChanged: Bool, _ normal: Color) -> Color { isChanged ? .appDuskText : normal }
         return VStack(spacing: 4) {
-            HStack(spacing: 4) {
-                if let symbol { Image(systemName: symbol).font(.system(size: 15)).accessibilityHidden(true) }
-                Text(title).font(.appFont(.callout))
-            }
-            .foregroundStyle(Color.appInk)
+            Text(title).font(.appFont(.callout)).foregroundStyle(Color.appInk)
             Text(value.start).font(.appFont(.title, weight: .medium).monospacedDigit()).foregroundStyle(color(old.map { $0.start != value.start } ?? false, .appInk))
             Text("→ \(value.end)").font(.appFont(.subheadline).monospacedDigit()).foregroundStyle(color(old.map { $0.end != value.end } ?? false, .appInkMuted))
             Text(value.days).font(.appFont(.footnote)).foregroundStyle(color(old.map { $0.days != value.days } ?? false, .appInkMuted))
@@ -107,7 +103,7 @@ struct PromiseChangeView: View {
             HStack(spacing: 6) {
                 help("bell", isOn: value.notifies, isChanged: old.map { $0.notifies != value.notifies } ?? false)
                 help("barcode.viewfinder", isOn: value.needsCode, isChanged: old.map { $0.needsCode != value.needsCode } ?? false)
-                help("lock", isOn: value.locksApps, isChanged: old.map { $0.locksApps != value.locksApps } ?? false)
+                help(AppSymbol.rest, isOn: value.locksApps, isChanged: old.map { $0.locksApps != value.locksApps } ?? false)
             }
             .padding(.top, 4)
         }
@@ -151,9 +147,9 @@ struct PromiseChangeView: View {
             if viewModel.isProtectedTime {
                 toggle("bell", "知らせる", isOn: viewModel.notifies) { viewModel.toggleNotifies() }
                 toggle("barcode.viewfinder", "バーコード", isOn: viewModel.code != nil) { switches.toggleCode(viewModel) }
-                toggle("lock", "アプリ休み", isOn: viewModel.lock != nil) { switches.toggleLock(viewModel) }
+                toggle(AppSymbol.rest, "アプリ休み", isOn: viewModel.lock != nil) { switches.toggleLock(viewModel) }
             } else {
-                BigTile(systemName: "circle.circle", title: "約束に戻す") { viewModel.isProtectedTime = true }
+                BigTile(systemName: AppSymbol.promise, title: "約束に戻す") { viewModel.isProtectedTime = true }
             }
             BigTile(systemName: "arrow.uturn.backward", title: "元に戻す") { viewModel.revert() }
             BigTile(systemName: "trash", title: "削除", isDestructive: true) { isConfirmingDelete = true }

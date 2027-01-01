@@ -96,8 +96,9 @@ struct RestingCard: View {
 }
 
 /// 休みの対象1つの絵
-private struct LockTargetIcon: View {
+struct LockTargetIcon: View {
     let target: LockTarget
+    var size: CGFloat = 46
 
     var body: some View {
         Group {
@@ -107,10 +108,11 @@ private struct LockTargetIcon: View {
             case .website(let token): Label(token)
             }
         }
-        .labelStyle(.iconOnly).scaleEffect(1.4)
-        .frame(width: 46, height: 46)
-        .background(Color.appCard, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+        // 絵の大きさは決まっているので、枠に合わせて伸び縮みさせる
+        .labelStyle(.iconOnly).scaleEffect(size / 33)
+        .frame(width: size, height: size)
+        .background(Color.appCard, in: RoundedRectangle(cornerRadius: size * 0.26, style: .continuous))
+        .clipShape(RoundedRectangle(cornerRadius: size * 0.26, style: .continuous))
     }
 }
 

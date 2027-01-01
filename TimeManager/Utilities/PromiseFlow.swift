@@ -42,18 +42,24 @@ extension Schedule {
     }
 }
 
-/// 予定の設定の一番下に出す、約束の流れ（基本設計12-1）。何がいつ起きるかを、文章の代わりに見せる
+/// 予定の設定の一番下に出す、約束の流れ（基本設計14-3）。何がいつ起きるかを、文章の代わりに見せる
 struct PromiseFlow: Equatable {
     struct Step: Equatable {
         enum Kind { case notice, start, nag, end, followUp }
         let kind: Kind
+        let time: String
+        /// 絵に添える短い言葉。「10分前」「5分おき」など
         let text: String
     }
 
     let steps: [Step]
+    /// 始めるまでくり返す知らせの回数
+    let nagTimes: Int
     let needsCode: Bool
     /// アプリ休みの終わり。休みがなければ`nil`
     let lockEnd: String?
+    /// アプリ休みの帯を付ける行
+    let lockRows: ClosedRange<Int>
     /// 読み上げに使う文
     let description: String
 
@@ -62,21 +68,29 @@ struct PromiseFlow: Equatable {
         let support = schedule.promiseSupport
         var steps: [Step] = [], sentences = ["\(schedule.repeatText)、\(ClockText.text(start))に始まります。"]
         if let before = schedule.preNotifyMinutesList.max() {
-            steps.append(Step(kind: .notice, text: ClockText.text(start - before)))
-            sentences.append("\(Set(schedule.preNotifyMinutesList).sorted(by: >).map { "\($0)分前" }.joined(separator: "と"))に知らせます。")
+            let times = Set(schedule.preNotifyMinutesList).sorted(by: >).map { "\($0)分前" }
+            steps.append(Step(kind: .notice, time: ClockText.text(start - before), text: times.joined(separator: "・")))
+            sentences.append("\(times.joined(separator: "と"))に知らせます。")
         }
-        steps.append(Step(kind: .start, text: ClockText.text(start)))
-        if let nag = support.nag {
-            steps.append(Step(kind: .nag, text: "\(nag.everyMinutes)分おき"))
-            sentences.append("始めるまで、\(nag.everyMinutes)分おきに\(nag.times)回まで知らせます。")
+        steps.append(Step(kind: .start, time: ClockText.text(start), text: "開始"))
+        // 終わりの時刻から後は鳴らない（`PromiseNag.dates`と同じ決まり）
+        let length = ((end - start) % 1440 + 1440) % 1440
+        nagTimes = support.nag.map { $0.everyMinutes > 0 ? min($0.times, max(0, (length - 1) / $0.everyMinutes)) : 0 } ?? 0
+        if let nag = support.nag, nagTimes > 0 {
+            steps.append(Step(kind: .nag, time: ClockText.text(start + nag.everyMinutes), text: "\(nag.everyMinutes)分おき"))
+            sentences.append("始めるまで、\(nag.everyMinutes)分おきに\(nagTimes)回まで知らせます。")
         }
         if let code = support.code { sentences.append("\(code.name)のバーコードを読むと、開始になります。") }
-        steps.append(Step(kind: .end, text: ClockText.text(end)))
+        steps.append(Step(kind: .end, time: ClockText.text(end), text: "ストップ"))
         if let after = schedule.followUpMinutesList.min() {
-            steps.append(Step(kind: .followUp, text: ClockText.text(end + after)))
+            steps.append(Step(kind: .followUp, time: ClockText.text(end + after), text: "確認"))
             sentences.append("終わりの\(Set(schedule.followUpMinutesList).sorted().map { "\($0)分後" }.joined(separator: "と"))にも知らせます。")
         }
         lockEnd = schedule.lockTimes.map { ClockText.short($0.end) }
+        let first = steps.firstIndex { $0.kind == .start } ?? 0
+        // 約束と一緒に終わる休みは、「ストップ」の行まで。それより長い休みは、一番下まで
+        let last = schedule.lockTimes?.end == schedule.endTime ? steps.firstIndex { $0.kind == .end } ?? first : steps.count - 1
+        lockRows = first...max(first, last)
         if let lockEnd { sentences.append("\(ClockText.text(start))から\(lockEnd)まで、選んだアプリを使えなくします。") }
         self.steps = steps
         needsCode = support.code != nil

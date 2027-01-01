@@ -118,7 +118,7 @@ private struct SettingsStatusRow: View {
     private var lockTile: some View {
         let isBroken = AppLockViewModel.status(locks.nowLocks(at: Date())).status == .stopped
         let mark: BigTile.Mark? = locks.isDenied || isBroken ? .warning : locks.isAuthorized ? .on : nil
-        return BigTile(systemName: "lock", title: mark == .warning ? "アプリ休みは停止中" : "アプリ休み", mark: mark) {
+        return BigTile(systemName: AppSymbol.rest, title: mark == .warning ? "アプリ休みは停止中" : "アプリ休み", mark: mark) {
             if locks.isDenied {
                 CameraSettings.open()
             } else if mark == .on {

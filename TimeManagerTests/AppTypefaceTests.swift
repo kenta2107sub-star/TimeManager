@@ -38,7 +38,8 @@ final class AppTypefaceTests: XCTestCase {
     /// 名前を間違えた絵は、エラーにならず空のまま表示される
     func testSymbolsOnTheSettingScreensExist() {
         let names = ["plus", "minus", "xmark", "trash", "pencil", "flag", "stop", "repeat", "bell", "lock", "barcode", "barcode.viewfinder", "sun.max",
-                     "clock", "calendar", "checkmark", "circle", "circle.circle", "checkmark.circle.fill", "exclamationmark.circle.fill",
+                     "clock", "calendar", "checkmark", "circle", "largecircle.fill.circle", "text.alignleft", "tray.and.arrow.down", "bookmark", "arrow.up.arrow.down",
+                     "hourglass.bottomhalf.filled", "checkmark.circle.fill", "exclamationmark.circle.fill",
                      "chevron.right", "arrow.right", "arrow.down", "arrow.uturn.backward", "hourglass", "moon", "minus.circle", "exclamationmark",
                      "tag", "person", "clock.badge.exclamationmark", "1.circle", "gift", "note.text", "chevron.left", "square.stack"]
             + CategoryIcon.allCases.map(\.symbolName)

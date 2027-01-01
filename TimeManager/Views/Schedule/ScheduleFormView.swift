@@ -16,7 +16,6 @@ struct ScheduleFormView: View {
     /// 開いたときの入力。変えたまま閉じるときの確認に使う
     @State private var openedInput: Schedule?
     @ScaledMetric(relativeTo: .subheadline) private var lengthWidth: CGFloat = 74
-    @ScaledMetric(relativeTo: .subheadline) private var helpWidth: CGFloat = 96
     @ScaledMetric(relativeTo: .footnote) private var nameWidth: CGFloat = 96
 
     private var hasChanges: Bool { viewModel.changesLockApps || openedInput.map { $0 != viewModel.input } ?? false }
@@ -39,7 +38,7 @@ struct ScheduleFormView: View {
                     timeCard
                     dayCard
                     promiseCard
-                    if viewModel.isProtectedTime { PromiseFlowBar(flow: PromiseFlow(viewModel.input)) }
+                    if viewModel.isProtectedTime { PromiseFlowBar(flow: PromiseFlow(viewModel.input), apps: viewModel.lockApps) }
                     if isMotivationEnabled { motivationCard }
                 }
             }
@@ -272,25 +271,29 @@ struct ScheduleFormView: View {
 
     private var dayCard: some View {
         VStack(spacing: 8) {
-            WeekdaySelector(selectedDays: Binding(
-                get: { viewModel.selectedDays },
-                set: { days in days.symmetricDifference(viewModel.selectedDays).forEach(viewModel.toggleDay) }
-            ), excludedDays: viewModel.excludedWeekdays)
-            if !viewModel.repeatsEnabled {
+            SegmentTabs(options: [(.daily, "毎日"), (.weekly, "曜日"), (.once, "1回だけ")],
+                        selection: Binding(get: { viewModel.repeatChoice }, set: viewModel.chooseRepeat))
+            if viewModel.repeatsEnabled {
+                if viewModel.repeatChoice == .weekly || !viewModel.excludedWeekdays.isEmpty {
+                    WeekdaySelector(selectedDays: Binding(
+                        get: { viewModel.selectedDays },
+                        // 最後の1つは外せない。1回だけにするのは、上の欄で選んだときだけ
+                        set: { days in if !days.isEmpty { days.symmetricDifference(viewModel.selectedDays).forEach(viewModel.toggleDay) } }
+                    ), excludedDays: viewModel.excludedWeekdays)
+                }
+                if viewModel.canRestOnHolidays { holidaySwitch }
+            } else {
                 Button { switches.option = .date } label: {
                     HStack(spacing: 6) {
                         Image(systemName: "calendar").accessibilityHidden(true)
                         Text(viewModel.input.repeatText)
+                        Image(systemName: "chevron.right").font(.system(size: 12, weight: .semibold)).accessibilityHidden(true)
                     }
                     .font(.appFont(.subheadline)).foregroundStyle(Color.appLeafText)
                     .frame(maxWidth: .infinity, minHeight: 44).contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
                 .accessibilityHint("押すと、日付を選べます")
-            } else if viewModel.canRestOnHolidays {
-                holidaySwitch
-            } else {
-                Text(viewModel.input.repeatText).font(.appFont(.subheadline)).foregroundStyle(Color.appLeafText)
             }
             VStack(alignment: .leading, spacing: 6) {
                 if let notice = viewModel.weekdayConditionNotice { noticeText(notice) }
@@ -325,7 +328,7 @@ struct ScheduleFormView: View {
         VStack(alignment: .leading, spacing: 10) {
             Toggle(isOn: $viewModel.isProtectedTime.animation(DesignTokens.completionAnimation)) {
                 HStack(spacing: 10) {
-                    Image(systemName: "circle.circle").font(.system(size: 20, weight: .medium))
+                    Image(systemName: AppSymbol.promise).font(.system(size: 20, weight: .medium))
                         .foregroundStyle(viewModel.isProtectedTime ? Color.appLeafText : Color.appOutline)
                         .frame(width: 34, height: 34)
                         .background(viewModel.isProtectedTime ? Color.appLeafFaint : Color.appPaper, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
@@ -335,12 +338,14 @@ struct ScheduleFormView: View {
             }
             .tint(Color.appLeaf)
             if viewModel.isProtectedTime {
-                LazyVGrid(columns: [GridItem(.adaptive(minimum: helpWidth), spacing: 8, alignment: .top)], spacing: 8) {
+                VStack(spacing: 0) {
                     help("bell", "知らせる", isOn: viewModel.notifies, detail: noticeDetail, option: .notices) { viewModel.toggleNotifies() }
-                    help("barcode.viewfinder", "バーコード", isOn: viewModel.code != nil, detail: viewModel.code?.name ?? "", option: .code) {
+                    Divider()
+                    help("barcode.viewfinder", "バーコードで開始", isOn: viewModel.code != nil, detail: viewModel.code?.name ?? "", option: .code) {
                         switches.toggleCode(viewModel)
                     }
-                    help("lock", "アプリ休み", isOn: viewModel.lock != nil, detail: lockDetail, option: .lock) { switches.toggleLock(viewModel) }
+                    Divider()
+                    help(AppSymbol.rest, "アプリ休み", isOn: viewModel.lock != nil, detail: lockDetail, option: .lock) { switches.toggleLock(viewModel) }
                 }
                 PromiseLockNotice(viewModel: viewModel, switches: switches)
             }
@@ -359,40 +364,40 @@ struct ScheduleFormView: View {
         return (end <= start ? "翌" : "") + ClockText.short(end) + "まで"
     }
 
-    /// 上の絵を押すと入り切り、下の文字を押すと細かく決める画面が出る
+    /// 右のスイッチで入り切り。入れてある間は、左を押すと細かく決める画面が出る
     private func help(_ symbol: String, _ title: String, isOn: Bool, detail: String, option: PromiseOption, toggle: @escaping () -> Void) -> some View {
-        VStack(spacing: 0) {
-            Button {
-                Haptics.impact(.light)
-                toggle()
-            } label: {
-                VStack(spacing: 4) {
-                    Image(systemName: symbol).font(.system(size: 22)).frame(height: 28).accessibilityHidden(true)
-                    Text(title).font(.appFont(.subheadline)).lineLimit(1).minimumScaleFactor(0.7)
+        HStack(spacing: 8) {
+            Button { switches.option = option } label: {
+                HStack(spacing: 10) {
+                    Image(systemName: symbol).font(.system(size: 18)).foregroundStyle(isOn ? Color.appLeafText : Color.appInkMuted).frame(width: 26).accessibilityHidden(true)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(title).font(.appFont(.body)).foregroundStyle(Color.appInk)
+                        if isOn {
+                            HStack(spacing: 3) {
+                                Text(detail).lineLimit(1)
+                                Image(systemName: "chevron.right").font(.system(size: 11, weight: .semibold)).accessibilityHidden(true)
+                            }
+                            .font(.appFont(.footnote)).foregroundStyle(Color.appLeafText)
+                        }
+                    }
+                    Spacer(minLength: 0)
                 }
-                .foregroundStyle(isOn ? Color.appLeafText : Color.appInkMuted)
-                .padding(.top, 12).padding(.horizontal, 4)
-                .frame(maxWidth: .infinity, minHeight: 64)
-                .overlay(alignment: .topTrailing) {
-                    Image(systemName: isOn ? "checkmark.circle.fill" : "circle").font(.system(size: 18))
-                        .foregroundStyle(isOn ? Color.appLeaf : Color.appOutline).padding(6).accessibilityHidden(true)
-                }
+                .frame(minHeight: 54)
                 .contentShape(Rectangle())
             }
-            .accessibilityLabel(title).accessibilityValue(isOn ? "オン" : "オフ")
-            Button { switches.option = option } label: {
-                HStack(spacing: 2) {
-                    Text(isOn ? detail : "なし").lineLimit(1).minimumScaleFactor(0.7)
-                    if isOn { Image(systemName: "chevron.right").font(.system(size: 11, weight: .semibold)).accessibilityHidden(true) }
-                }
-                .font(.appFont(.footnote)).foregroundStyle(isOn ? Color.appLeafText : Color.appInkMuted)
-                .padding(.horizontal, 4).frame(maxWidth: .infinity, minHeight: 44).contentShape(Rectangle())
-            }
+            .buttonStyle(.plain)
             .disabled(!isOn)
-            .accessibilityLabel("\(title)を細かく決める").accessibilityValue(isOn ? detail : "なし")
+            .accessibilityLabel("\(title)を細かく決める").accessibilityValue(detail)
+            // 切ってある間は、右のスイッチだけを読み上げる
+            .accessibilityHidden(!isOn)
+            // 許可を聞いてから入ることがあるので、スイッチは実際の状態だけを映す
+            Toggle(title, isOn: Binding(get: { isOn }, set: { newValue in
+                guard newValue != isOn else { return }
+                Haptics.impact(.light)
+                toggle()
+            }))
+            .labelsHidden().tint(Color.appLeaf)
         }
-        .buttonStyle(.plain)
-        .background(isOn ? Color.appLeafFaint : Color.appPaper, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
     }
 
     // MARK: - 誓いの言葉（FR-18）

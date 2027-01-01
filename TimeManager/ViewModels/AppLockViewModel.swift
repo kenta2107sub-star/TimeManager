@@ -21,6 +21,8 @@ extension FamilyActivitySelection {
     var targets: Set<LockTarget> {
         Set(applicationTokens.map(LockTarget.app) + categoryTokens.map(LockTarget.category) + webDomainTokens.map(LockTarget.website))
     }
+    /// 描き直しても入れ替わらない順
+    var sortedTargets: [LockTarget] { targets.sorted { $0.hashValue < $1.hashValue } }
 }
 
 /// FR-22。SCR-12（アプリロック画面）専用ViewModel。`ScreenTimeService.shared`をラップし、

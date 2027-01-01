@@ -23,8 +23,6 @@ struct HomeView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var showScheduleForm = false
     @State private var privateEditor: PrivateEventEditor?
-    @State private var savedScheduleSnapshot: SavedScheduleSnapshot?
-    @State private var savedScheduleApply: SavedScheduleApplyViewModel?
     @Environment(\.scenePhase) private var scenePhase
     @State private var timelineFocus = 0
     @State private var leftAt: Date?
@@ -65,12 +63,6 @@ struct HomeView: View {
         .sheet(item: $privateEditor) { editor in
             PrivateEventFormSheet(event: editor.event, occurrence: editor.occurrence, initialDate: editor.date, service: viewModel.firestoreService)
         }
-        .sheet(item: $savedScheduleSnapshot) { snapshot in
-            SaveScheduleSheet(service: viewModel.firestoreService, snapshot: snapshot, onSuccess: OperationBanner.success)
-        }
-        .sheet(item: $savedScheduleApply) { model in
-            ApplySavedScheduleSheet(service: viewModel.firestoreService, model: model, onSuccess: OperationBanner.success)
-        }
         .background(Color.appPaper.ignoresSafeArea())
         .navigationBarTitleDisplayMode(.inline)
         .navigationDestination(for: ScheduleOccurrence.self) { occurrence in
@@ -94,38 +86,27 @@ struct HomeView: View {
                 Color.clear.frame(height: 0).id("home-top")
                 AppLockAccessNotice().padding(.top, 12)
                 header
-                    .padding(.bottom, 20)
+                    .padding(.bottom, 14)
                 if holidayUnresolved {
                     Text(WeeklyDayCondition.unavailableHolidayMessage)
                         .font(.appFont(.footnote, weight: .regular)).foregroundStyle(Color.appInkMuted).padding(.bottom, 12)
                 }
-                PrivateEventCard(display: privateDisplay,
-                    hasSeries: viewModel.firestoreService.privateEvents.contains { $0.privateRecurrence != nil },
-                    series: { viewModel.firestoreService.privateSeriesForEditing() },
-                    onAdd: { if privateEditor == nil && !showScheduleForm && savedScheduleSnapshot == nil { privateEditor = PrivateEventEditor(date: viewModel.homeDate) } },
-                    onEdit: { occurrence in
-                        guard privateEditor == nil && !showScheduleForm && savedScheduleSnapshot == nil else { return }
-                        privateEditor = PrivateEventEditor(occurrence: occurrence, date: viewModel.homeDate)
-                    })
-                    .padding(.bottom, 20)
+                VStack(spacing: 10) {
+                    PromiseProgressCard(marks: viewModel.promiseMarks)
+                    PrivateEventRows(display: privateDisplay) { editPrivate(PrivateEventEditor(occurrence: $0, date: viewModel.homeDate)) }
+                }
+                .padding(.bottom, 10)
                 VStack(alignment: .leading, spacing: 12) {
                     HStack {
                         Text("時間の予定").font(.appFont(.headline, weight: .bold)).foregroundStyle(Color.appInk)
                         Spacer()
                         if allowsScheduleEditing {
-                            SavedScheduleMenu(date: viewModel.homeDate, save: {
-                                guard let ownerID = service.privateEventOwnerID else { return }
-                                cancelHomeMotion()
-                                savedScheduleSnapshot = SavedScheduleSnapshot(ownerID: ownerID, rows: service.savedScheduleRows(on: viewModel.homeDate, calendar: .current), date: viewModel.homeDate)
-                            }, apply: {
-                                guard let ownerID = service.privateEventOwnerID else { return }
-                                cancelHomeMotion()
-                                savedScheduleApply = SavedScheduleApplyViewModel(service: service, ownerID: ownerID, fixedDate: viewModel.homeDate)
-                            })
-                            .disabled(service.privateEventOwnerID == nil || interactionGate.isSuppressed || returnScroll.isHomeDaySliding)
-                            Button { showScheduleForm = true } label: { Image(systemName: "plus").frame(width: 44, height: 44) }
-                                .tint(Color.appLeafText).disabled(interactionGate.isSuppressed || returnScroll.isHomeDaySliding)
-                                .accessibilityLabel("時間の予定を追加")
+                            AddPlanMenu {
+                                if privateEditor == nil { showScheduleForm = true }
+                            } onPrivate: {
+                                editPrivate(PrivateEventEditor(date: viewModel.homeDate))
+                            }
+                            .disabled(interactionGate.isSuppressed || returnScroll.isHomeDaySliding)
                         }
                     }
                     ScheduleTimelineView(displayDate: viewModel.homeDate, segments: viewModel.daySegments,
@@ -138,7 +119,7 @@ struct HomeView: View {
                         return AnyView(RecordStatusControl(status: status, delayText: viewModel.delayText(for: occurrence),
                                                            scheduleTitle: occurrence.schedule.title) { viewModel.startRecord(for: occurrence) }
                             .disabled(!viewModel.isDisplayingToday || viewModel.firestoreService.isMemoryOnly))
-                    }, showsRecordControls: viewModel.isDisplayingToday, focusRequest: timelineFocus,
+                    }, focusRequest: timelineFocus,
                                          onOverlapList: { isShowingOverlaps = $0 })
                 }.padding(16).softCard().padding(.bottom, 16)
 
@@ -182,6 +163,11 @@ struct HomeView: View {
             returnScroll.onManualScroll = cancelHomeMotion
             driveHomeReturn()
         }
+    }
+
+    private func editPrivate(_ editor: PrivateEventEditor) {
+        guard privateEditor == nil, !showScheduleForm else { return }
+        privateEditor = editor
     }
 
     private func moveHomeDay(_ offset: Int) { cancelHomeMotion(); viewModel.moveDay(by: offset) }
@@ -260,8 +246,7 @@ struct HomeView: View {
         VStack(alignment: .leading, spacing: 10) {
             HomeSceneView(date: viewModel.homeDate, promises: viewModel.picturePromises, startedAt: viewModel.pictureStartedAt,
                           days: { viewModel.pictureDays }, isTabSelected: returnVisible && returnContext.isSelected(.home),
-                          isCovered: isCovered || isShowingOverlaps || privateEditor != nil || showScheduleForm
-                            || savedScheduleSnapshot != nil || savedScheduleApply != nil,
+                          isCovered: isCovered || isShowingOverlaps || privateEditor != nil || showScheduleForm,
                           now: { viewModel.currentDate }, moveDay: moveHomeDay)
                 // 画面の端まで広げる
                 .padding(.horizontal, -Self.margin)

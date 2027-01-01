@@ -143,14 +143,26 @@ final class HomeViewModel: ObservableObject {
         return days + 1
     }
 
-    /// 今日の「約束の時間」の達成率（%）。約束の時間が1件もない日は`nil`（見出しの円相リングで使用。
-    /// 済マークは約束の時間にしか付けられないため、分母は約束の時間の件数のみとする。2026-07-22追加）
-    var protectedTodayRate: Int? {
-        guard protectedTotalCount > 0 else { return nil }
-        return Int((Double(protectedDoneCount) / Double(protectedTotalCount) * 100).rounded())
+    /// 約束の棒の1区切り
+    enum PromiseMark { case done, doing, missed, yet }
+
+    /// 表示している日の約束を、始まりの順に並べた様子。前の日に始めないまま終わったものは、できなかったとみなす
+    var promiseMarks: [PromiseMark] {
+        func isOver(_ schedule: Schedule) -> Bool {
+            homeDate.dateKey < currentDate.dateKey
+                // 0時をまたぐ約束は、終わりの時刻まで待つ
+                && ScheduleTiming.interval(startDate: homeDate, startTime: schedule.startTime, endTime: schedule.endTime).map { $0.end <= currentDate } != false
+        }
+        return todaySchedules.filter(\.isProtectedTime).sorted { ($0.startTime, $0.id) < ($1.startTime, $1.id) }.map {
+            switch status(for: $0) {
+            case .done: return .done
+            case .inProgress: return .doing
+            case .notStarted: return isOver($0) ? .missed : .yet
+            }
+        }
     }
 
-    /// 見出しの分数表示（例：2/3）・挿絵の花の数に使う、今日の「約束の時間」の達成件数（2026-07-22追加）
+    /// 表示している日の、終えた約束の件数（2026-07-22追加）
     var protectedDoneCount: Int {
         todaySchedules.filter { $0.isProtectedTime && status(for: $0) == .done }.count
     }
