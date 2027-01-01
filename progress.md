@@ -72,7 +72,8 @@ Codex運用導入日：`2026-08-22`
   - 見送り：「この1週間」のシートから保存したときの知らせが後ろに隠れるおそれ（推測）、「入れる」画面を開いている間に元の日がほかの端末で直されたときは、開いたときの内容（画面の表と同じ）が入ること。
   - 使わなくなった画面のファイル（`Views/Garden/`、`Views/Excuse/`、`GardenViewModel`、`ExcuseViewModel`など）は残してある。消すときは、一覧を見せて別に本人へ聞く。
   - 足したファイル：`Utilities/DayTable.swift`・`WeekReview.swift`、`ViewModels/SavedDayViewModel.swift`、`Views/Schedule/SavedDaysView.swift`、`Views/WeekReviewSheet.swift`、`Views/Calendar/RepeatingEventsView.swift`、`TimeManagerTests/SavedDayTests.swift`・`WeekReviewTests.swift`。1回目の2つと合わせて10個。
-- 次のアクション：`xcodegen generate`（本人）→全件テスト→`firestore.rules`の反映（本人）→iPhoneに入れて、約束の保存・パネル・新しい画面をまとめて確かめる→実機の確認3回目の残り（バーコードとアプリ休み）→4回目（通知・ウィジェット・読みやすさ）→push。項目は下の「最後にまとめて確かめる項目」。
+- `xcodegen generate`は本人が実行済み（2027-01-01）。足した10ファイルが`project.pbxproj`のSourcesに入ったことを確認した。
+- 次のアクション：全件テスト（本人のターミナル。電池が80%以上になってから）→`firestore.rules`の反映（本人）→iPhoneに入れて、約束の保存・パネル・新しい画面をまとめて確かめる→実機の確認3回目の残り（バーコードとアプリ休み）→4回目（通知・ウィジェット・読みやすさ）→push。項目は下の「最後にまとめて確かめる項目」。
 - 見本どおりだと不自然な3つを、本人が「直す」と選択。`scenes.js`とアプリの両方を同じに直した（コミットは`4c18909`の次）：
   - 前の日の絵では、始めなかった約束の札（「出発待ち 1014分」など）を出さない。
   - 紙吹雪・花火・流れ星は、飛ばした約束がなく、全部終えた日だけに出す。
