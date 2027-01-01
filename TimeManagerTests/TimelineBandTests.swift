@@ -3,7 +3,7 @@ import XCTest
 @testable import TimeManager
 #endif
 
-/// 重なる予定のうち、名前を出す回と開く位置（詳細設計16-2）
+/// 重なる予定のうち、名前を出す回と、時間軸の高さ（詳細設計16-2）
 final class TimelineBandTests: XCTestCase {
     private var calendar: Calendar = {
         var value = Calendar(identifier: .gregorian)
@@ -76,24 +76,16 @@ final class TimelineBandTests: XCTestCase {
         XCTAssertTrue(result.values.allSatisfy(\.showsLabel))
     }
 
-    /// 今日は現在時刻の赤い線が一番上、ほかの日は最初の予定の1時間前が一番上に来る（要件「ホームの時間の予定」）
-    func testTodayOpensAtTheRedLineAndOtherDaysAnHourBeforeTheFirstEvent() throws {
-        let values = segments([("朝", "07:00", "07:30", true)]), map = ScheduleTimelineLayout.VerticalMap(values)
-        func top(_ first: ScheduleDaySegment?, _ minute: Int?) -> Double {
-            ScheduleTimelineLayout.focusTop(firstSegment: first, currentMinute: minute, map: map)
+    /// 中だけが動くスクロールはないので、24:00の行も、下にずれた「重なりN件」も、高さに入れる
+    func testTheWholeDayFitsInTheHeight() {
+        let values = segments([("夜", "23:00", "23:59", true), ("寝る", "23:30", "23:59", true)])
+        let end = ScheduleTimelineLayout.VerticalMap(values).y(at: 1440)
+        XCTAssertGreaterThanOrEqual(end, 2160)
+        XCTAssertEqual(ScheduleTimelineLayout.contentHeight(endOfDay: end, markerTops: []), end + 44)
+        XCTAssertEqual(ScheduleTimelineLayout.contentHeight(endOfDay: end, markerTops: [100, end + 20]), end + 64)
+        for placement in ScheduleTimelineLayout.placements(values) {
+            XCTAssertLessThanOrEqual(placement.top + placement.height, end)
         }
-        let night = 23 * 60 + 18
-        XCTAssertEqual(top(values.first, night), map.y(at: Double(night)) - 10, "線の札の上端")
-        XCTAssertEqual(top(nil, night), map.y(at: Double(night)) - 10)
-        XCTAssertEqual(top(values.first, 0), 0)
-        XCTAssertEqual(top(values.first, nil), map.y(at: 360))
-        XCTAssertEqual(top(nil, nil), 0)
-    }
-
-    /// 夜でも線を一番上まで動かせるように、今日だけ枠の高さと同じ余白を下に足す
-    func testTodayHasRoomBelowTheLastHour() {
-        XCTAssertEqual(ScheduleTimelineLayout.bottomSpace(isToday: true), ScheduleTimelineLayout.viewportHeight)
-        XCTAssertEqual(ScheduleTimelineLayout.bottomSpace(isToday: false), 54)
     }
 
     /// 5件以上が同時に重なっても、すべての回の色の線が別の位置に出る
@@ -102,18 +94,5 @@ final class TimelineBandTests: XCTestCase {
         let offsets = Set(result.values.map(\.horizontalOffset))
         XCTAssertEqual(offsets.count, 7)
         XCTAssertLessThanOrEqual(offsets.max() ?? 0, 48)
-    }
-
-    /// 日付・予定の日・頼まれた回数が変わったときだけ動かす
-    func testTimelineMovesOnlyForANewDayOrRequest() {
-        func target(_ day: String, _ segmentsDay: String?, _ request: Int) -> ScheduleTimelineLayout.FocusTarget {
-            .init(day: day, segmentsDay: segmentsDay, request: request)
-        }
-        let base = target("2026-12-30", "2026-12-30", 0)
-        XCTAssertEqual(base, target("2026-12-30", "2026-12-30", 0))
-        XCTAssertNotEqual(target("2026-12-30", nil, 0), base, "起動した後に予定が届いたら、合わせ直す")
-        XCTAssertNotEqual(base, target("2026-12-31", "2026-12-30", 0))
-        XCTAssertNotEqual(base, target("2026-12-30", "2026-12-31", 0))
-        XCTAssertNotEqual(base, target("2026-12-30", "2026-12-30", 1))
     }
 }

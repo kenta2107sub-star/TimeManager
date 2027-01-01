@@ -24,8 +24,6 @@ struct HomeView: View {
     @State private var showScheduleForm = false
     @State private var privateEditor: PrivateEventEditor?
     @Environment(\.scenePhase) private var scenePhase
-    @State private var timelineFocus = 0
-    @State private var leftAt: Date?
 
     @MainActor
     init(viewModel: HomeViewModel? = nil, allowsScheduleEditing: Bool = true, resetRequest: Int = 0, isCovered: Bool = false) {
@@ -50,15 +48,7 @@ struct HomeView: View {
             }
             journal
         }
-        .onChange(of: scenePhase) { phase in
-            viewModel.objectWillChange.send()
-            if phase == .background { leftAt = Date() }
-            // しばらく離れて戻ったときは、時間軸を今の時刻に合わせ直す
-            if phase == .active, let left = leftAt {
-                leftAt = nil
-                if Date().timeIntervalSince(left) > 600 { timelineFocus += 1 }
-            }
-        }
+        .onChange(of: scenePhase) { _ in viewModel.objectWillChange.send() }
         .onReceive(NotificationCenter.default.publisher(for: .NSCalendarDayChanged)) { _ in viewModel.objectWillChange.send() }
         .sheet(item: $privateEditor) { editor in
             PrivateEventFormSheet(event: editor.event, occurrence: editor.occurrence, initialDate: editor.date, service: viewModel.firestoreService)
@@ -119,8 +109,7 @@ struct HomeView: View {
                         return AnyView(RecordStatusControl(status: status, delayText: viewModel.delayText(for: occurrence),
                                                            scheduleTitle: occurrence.schedule.title) { viewModel.startRecord(for: occurrence) }
                             .disabled(!viewModel.isDisplayingToday || viewModel.firestoreService.isMemoryOnly))
-                    }, focusRequest: timelineFocus,
-                                         onOverlapList: { isShowingOverlaps = $0 })
+                    }, onOverlapList: { isShowingOverlaps = $0 })
                 }.padding(16).softCard().padding(.bottom, 16)
 
             }
@@ -130,7 +119,8 @@ struct HomeView: View {
             .background(GeometryReader { geometry in
                 Color.clear.preference(key: ScheduleContentHeightKey.self, value: geometry.size.height)
             })
-            .frame(minHeight: retainedContentHeight, alignment: .topLeading)
+            // 予定のない日は軸がなく短い。高さを残すと、下げたまま日を変えたときに空白だけが見える
+            .frame(minHeight: viewModel.daySegments.isEmpty && !viewModel.isDisplayingToday ? 0 : retainedContentHeight, alignment: .topLeading)
             .background(ScheduleReturnAnchor(target: .home, key: viewModel.homeDate.dateKey, owner: returnScroll, onLayout: homeContentDidLayout))
         }
         .onPreferenceChange(ScheduleContentHeightKey.self) { height in
@@ -139,10 +129,7 @@ struct HomeView: View {
         }
         .modifier(SchedulePageSwipe(gate: interactionGate, move: swipeHomeDay, onInteraction: cancelHomeMotion,
                                     isTransitioning: returnScroll.isHomeDaySliding))
-        .onChange(of: resetRequest) { _ in
-            timelineFocus += 1
-            beginHomeReturn()
-        }
+        .onChange(of: resetRequest) { _ in beginHomeReturn() }
         .onChange(of: viewModel.homeDate) { date in
             returnScroll.cancelHomeDaySlide(unlessKey: date.dateKey)
             if returnPending && date != returnDate { cancelHomeReturn() }

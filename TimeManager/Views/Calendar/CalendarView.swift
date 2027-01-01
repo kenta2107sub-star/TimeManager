@@ -80,6 +80,8 @@ struct CalendarView: View {
                         privateEditor = PrivateEventEditor(date: viewModel.targetDate)
                     },
                     onPrivateEdit: editPrivateEvent)
+                    // 予定のない日を押したときに、中身が縮んで月の位置が飛ばないようにする
+                    .frame(minHeight: 560, alignment: .top)
             }
         }
         .onChange(of: resetRequest) { _ in beginCalendarReturn() }

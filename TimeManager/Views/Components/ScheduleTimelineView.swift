@@ -4,20 +4,15 @@ struct ScheduleTimelineView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.scheduleInteractionsSuppressed) private var interactionsSuppressed
     private static let timeColumnWidth: CGFloat = 48
-    private static let focusID = "focus"
     let displayDate: Date
     let segments: [ScheduleDaySegment]
     let category: (Schedule) -> Category?
     var status: (ScheduleOccurrence) -> RecordStatus = { _ in .notStarted }
     var editDestination: ((ScheduleOccurrence) -> AnyView)? = nil
     var recordControls: ((ScheduleOccurrence) -> AnyView)? = nil
-    /// 値が変わったら、開いたときの位置へ合わせ直す
-    var focusRequest = 0
     /// 重なる予定の一覧を開いた・閉じた
     var onOverlapList: (Bool) -> Void = { _ in }
     @State private var overlapGroup: ScheduleTimelineLayout.OverlapGroup?
-    @State private var didInitialScroll = false
-    @State private var retainedContentHeight = 2160.0
     @ScaledMetric(relativeTo: .caption) private var minimumBandHeight = 44.0
     @ScaledMetric(relativeTo: .caption) private var minimumControlHeight = 56.0
 
@@ -31,17 +26,13 @@ struct ScheduleTimelineView: View {
         let markerTops = ScheduleTimelineLayout.axisMarkerTops(placements, hourPositions: hourPositions)
         TimelineView(.everyMinute) { context in
             let currentMinute = ScheduleTiming.currentMinute(on: displayDate, at: context.date)
-            let focus = ScheduleTimelineLayout.FocusTarget(day: displayDate.dateKey, segmentsDay: segments.first?.displayDateKey, request: focusRequest)
-            // 復帰した直後は`context.date`が古いことがあるので、動かす先だけは今の時刻から求める
-            let focusMinute = ScheduleTiming.currentMinute(on: displayDate, at: Date())
-            let focusTop = ScheduleTimelineLayout.focusTop(firstSegment: placements.first?.segment, currentMinute: focusMinute, map: map)
-            GeometryReader { geometry in
-                ScrollViewReader { proxy in
-                    ScrollView(.vertical) {
+            VStack(alignment: .leading, spacing: 8) {
+                if segments.isEmpty { Text("時間の予定はありません").foregroundStyle(Color.appInkMuted) }
+                // 予定のない日は、今日だけ軸を出す
+                if !segments.isEmpty || currentMinute != nil {
+                    // 中だけが動くスクロールは作らない。高さを全部取り、画面全体のスクロールに任せる
+                    GeometryReader { geometry in
                         ZStack(alignment: .topLeading) {
-                            // `offset`は位置の計算に入らないので、余白で押し下げた目印へ動かす
-                            Color.clear.frame(width: 1, height: 1).id(Self.focusID).padding(.top, focusTop)
-                                .allowsHitTesting(false).accessibilityHidden(true)
                             VStack(spacing: 0) {
                                 ForEach(0..<25, id: \.self) { hour in
                                     HStack(alignment: .top, spacing: 4) {
@@ -52,7 +43,7 @@ struct ScheduleTimelineView: View {
                                         Rectangle().fill(Color.appInkFaint).frame(height: 0.5)
                                     }
                                     .frame(width: geometry.size.width)
-                                    .frame(height: hour < 24 ? hourPositions[hour + 1] - hourPositions[hour] : 44, alignment: .top)
+                                    .frame(height: hour < 24 ? hourPositions[hour + 1] - hourPositions[hour] : ScheduleTimelineLayout.lastRowHeight, alignment: .top)
                                 }
                             }
                             ForEach(bands) { band in
@@ -86,32 +77,11 @@ struct ScheduleTimelineView: View {
                                 currentTimeMarker(minute: currentMinute, y: map.y(at: Double(currentMinute))).zIndex(1000)
                             }
                         }
-                        .frame(width: geometry.size.width,
-                               height: max(retainedContentHeight, map.y(at: 1440), (markerTops.values.max() ?? 0) + 44)
-                                + ScheduleTimelineLayout.bottomSpace(isToday: focusMinute != nil), alignment: .topLeading)
-                        .opacity(segments.isEmpty && currentMinute == nil ? 0 : 1)
                     }
-                    .safeAreaInset(edge: .top, spacing: 0) {
-                        if segments.isEmpty {
-                            Text("時間の予定はありません").foregroundStyle(Color.appInkMuted)
-                                .frame(maxWidth: .infinity, alignment: .leading)
-                                .padding(.bottom, 8)
-                        }
-                    }
-                    .onAppear {
-                        retainedContentHeight = max(retainedContentHeight, map.y(at: 1440))
-                        guard !didInitialScroll else { return }
-                        didInitialScroll = true
-                        proxy.scrollTo(Self.focusID, anchor: .top)
-                    }
-                    // 目印は、日付や予定と同じ更新で動く。並べ終わってから動かさないと、前の日の位置へ動く
-                    .onChange(of: focus) { _ in
-                        DispatchQueue.main.async { proxy.scrollTo(Self.focusID, anchor: .top) }
-                    }
-                    .onChange(of: map.y(at: 1440)) { height in retainedContentHeight = max(retainedContentHeight, height) }
+                    .frame(height: ScheduleTimelineLayout.contentHeight(endOfDay: map.y(at: 1440), markerTops: Array(markerTops.values)))
                 }
             }
-            .frame(height: ScheduleTimelineLayout.viewportHeight)
+            .frame(maxWidth: .infinity, alignment: .leading)
         }
         .onChange(of: overlapGroup != nil, perform: onOverlapList)
         .sheet(item: $overlapGroup) { group in

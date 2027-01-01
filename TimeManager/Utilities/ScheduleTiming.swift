@@ -82,24 +82,12 @@ struct ScheduleDaySegment: Identifiable, Hashable {
 }
 
 enum ScheduleTimelineLayout {
-    /// 時間軸の枠の高さ
-    static let viewportHeight = 390.0
+    /// 24:00の行の高さ。「重なりN件」のボタンの高さと同じ
+    static let lastRowHeight = 44.0
 
-    /// 開いたときに一番上へ来る位置。今日は現在時刻の赤い線（札の上端）、ほかの日は最初の予定の1時間前
-    static func focusTop(firstSegment: ScheduleDaySegment?, currentMinute: Int?, map: VerticalMap) -> Double {
-        if let currentMinute { return max(0, map.y(at: Double(currentMinute)) - 10) }
-        return map.y(at: Double(max(0, (firstSegment.map { Int($0.top / 90) } ?? 0) - 1) * 60))
-    }
-
-    /// 24時の下に足す余白。今日は、夜でも赤い線を一番上まで動かせるように、枠の高さと同じだけ足す
-    static func bottomSpace(isToday: Bool) -> Double { isToday ? viewportHeight : 54 }
-
-    /// 時間軸を動かすきっかけ。時刻が進んだだけや、予定が増えただけでは動かさない。
-    /// `segmentsDay`は予定が0件なら`nil`。起動直後は0件で始まり、届くと軸が伸びて位置がずれるので、そのときは動かす
-    struct FocusTarget: Equatable {
-        let day: String
-        let segmentsDay: String?
-        let request: Int
+    /// 0時から24時までを全部出す高さ。中だけが動くスクロールは使わないので、24:00の行とボタンまで入れる
+    static func contentHeight(endOfDay: Double, markerTops: [Double]) -> Double {
+        max(endOfDay, markerTops.max() ?? 0) + lastRowHeight
     }
 
     struct Placement: Identifiable {
