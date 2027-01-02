@@ -1,0 +1,324 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>削除ボタンと約束の設定の見本</title>
+<meta name="claude:search" content="iPhoneの予定アプリの画面の見本。削除ボタンを右上のごみ箱にそろえる案と、「いつもの日」の予定に約束の細かい設定を足す案を、いまと改善後で見比べる。画面ごとにOKか直してほしいかを答え、答えの文をコピーできる。緑を基調にした、スマホの形の画面。">
+<link rel="icon" href="data:,">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+JP:wght@400;500;600&display=swap">
+<style>
+:root{color-scheme:light dark;--desk:light-dark(#dbe5d8,#0b110d);--paper:light-dark(#edf3ea,#121a15);--card:light-dark(#fff,#1e2a22);--ink:light-dark(#1f2a22,#e6efe5);--muted:light-dark(#55655a,#a9baac);--line:light-dark(#d3dfd1,#33453a);--leaf:light-dark(#206045,#7bd3a0);--soft:light-dark(#d5e9da,#25432f);--btn:light-dark(#256b46,#52b27d);--btnink:light-dark(#fff,#0e1a13);--red:light-dark(#a6402f,#ff7b72);--warn:light-dark(#f8e7e2,#43251f);--track:light-dark(#dfe8dc,#2b3a30);--edge:light-dark(#7d9184,#7f9888);--night:light-dark(#34436f,#4d5f98)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+[hidden]{display:none!important}
+body{margin:0;background:var(--desk);color:var(--ink);font:400 1rem/1.5 "IBM Plex Sans JP",-apple-system,"Hiragino Sans",sans-serif;overflow-x:clip}
+h1,h2,h3,p,ul,ol{margin:0;padding:0}ul,ol{list-style:none}h1,h2,h3,b{font-weight:600}
+button,textarea{font:inherit;color:inherit}
+button{min-height:44px;border:0;background:none;cursor:pointer;padding:0 10px;touch-action:manipulation}
+:focus-visible{outline:3px solid #3e8fc4;outline-offset:2px}
+button:disabled{opacity:.38;cursor:default}
+svg{fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;flex:none}
+
+/* ページ */
+.wrap{display:grid;grid-template-columns:minmax(0,300px) 393px minmax(0,320px);gap:24px 44px;justify-content:center;align-items:start;padding:28px 20px 56px}
+h1{font-size:1.625rem;line-height:1.3;text-wrap:balance}
+.lead{margin-top:6px;color:var(--muted)}
+#scenes{display:grid;gap:4px;margin-top:16px}
+#scenes button{display:flex;align-items:center;justify-content:space-between;gap:8px;border-radius:12px;text-align:left;font-weight:500;padding:0 14px}
+#scenes [aria-pressed=true]{background:var(--btn);color:var(--btnink);font-weight:600}
+#scenes small{font-weight:600}
+.mid,.right{display:grid;gap:12px}
+.notes h2{font-size:1.25rem;line-height:1.4}
+.notes li{position:relative;margin-top:6px;padding-left:1.1em}
+.notes li::before{content:"";position:absolute;left:.15em;top:.62em;width:6px;height:6px;border-radius:50%;background:var(--btn)}
+.notes.bad li::before{background:var(--red)}
+.try{margin-top:8px;font-weight:600;color:var(--leaf)}
+.box{padding:16px;border-radius:16px;background:var(--card)}
+.box h2{font-size:1.0625rem}.box p{margin:4px 0 10px;font-size:.875rem;color:var(--muted)}
+textarea{width:100%;margin-top:10px;padding:10px 14px;border:1.5px solid var(--edge);border-radius:12px;background:var(--paper);resize:vertical}
+.foot{font-size:.875rem;color:var(--muted)}
+
+/* 部品 */
+.seg{display:flex;padding:3px;border-radius:12px;background:var(--track)}
+.seg button{flex:1;border-radius:10px;font-weight:500;padding:4px 8px;line-height:1.3}
+.seg [aria-pressed=true]{background:var(--btn);color:var(--btnink);font-weight:600}
+.device{position:relative;display:flex;flex-direction:column;height:clamp(520px,calc(100vh - 120px),780px);border-radius:38px;overflow:hidden;background:var(--paper);box-shadow:0 0 0 7px #18211b}
+.nav{display:grid;grid-template-columns:52px 1fr 52px;align-items:center;min-height:56px;padding:6px 6px 0;text-align:center}
+.nav.two{grid-template-columns:96px 1fr 96px}.nav h2{font-size:1.0625rem;line-height:1.25}
+.nav span:last-child{display:flex;justify-content:flex-end}.nav span:first-child{display:flex}
+.ib{display:grid;place-items:center;width:46px;height:46px;padding:0;border-radius:50%;color:var(--leaf)}
+.ib.x{color:var(--muted)}.red{color:var(--red)!important}
+.screen{flex:1;overflow-y:auto;overscroll-behavior:contain;padding:8px 16px 24px;display:flex;flex-direction:column;gap:10px}
+.screen>*{flex:none}
+.save{padding:10px 16px 18px}
+.main{width:100%;min-height:52px;border-radius:14px;background:var(--btn);color:var(--btnink);font-weight:600}
+.card{padding:12px 14px;border-radius:16px;background:var(--card)}
+.row{display:flex;align-items:center;gap:12px;width:100%;min-height:54px;padding:6px 0;border-top:1px solid var(--line);text-align:left}
+.row:first-child{border-top:0}.card.row{padding:10px 14px}
+.grow{flex:1;text-align:left}small{display:block;color:var(--muted);font-size:.875rem;line-height:1.4}
+.pick{display:flex;align-items:center;gap:12px;padding:0}.pick small{color:var(--leaf)}
+.lab{display:flex;align-items:center;gap:8px;margin:8px 2px 0;font-weight:500}.lab svg{color:var(--leaf)}
+.dash{display:flex;align-items:center;justify-content:center;gap:8px;min-height:54px;border:1.5px dashed var(--edge);border-radius:16px;color:var(--leaf);font-weight:600}
+.danger{width:100%;color:var(--red);font-weight:600}
+.num{font-variant-numeric:tabular-nums}
+.step{display:flex;align-items:center;justify-content:space-between}.step button{display:grid;place-items:center;width:48px;height:48px;padding:0;border-radius:50%;background:var(--soft);color:var(--leaf)}.step b{font-size:1.5rem;font-weight:500}
+.sw{position:relative;flex:none;width:54px;padding:0}
+.sw::before{content:"";position:absolute;inset:6px 0;border-radius:99px;background:var(--edge)}
+.sw::after{content:"";position:absolute;top:8px;left:2px;width:28px;height:28px;border-radius:50%;background:#fff;transition:left .15s}
+.sw[aria-checked=true]::before{background:var(--btn)}.sw[aria-checked=true]::after{left:24px}
+.cats{display:flex;gap:12px;overflow-x:auto;scrollbar-width:none}.cats button{display:grid;justify-items:center;gap:4px;padding:3px;font-size:.875rem;white-space:nowrap}
+.face{display:grid;place-items:center;width:46px;height:46px;border-radius:13px;color:#fff;font-weight:600;background:var(--c)}[aria-pressed=true]>.face{box-shadow:0 0 0 2px var(--card),0 0 0 4px var(--btn)}
+.plan{display:grid;grid-template-columns:3.2rem 7px 1fr 20px;gap:10px;align-items:center;width:100%;min-height:60px;padding:6px 0;border-top:1px solid var(--line);text-align:left}.plan:first-child{border-top:0}
+.plan i{align-self:stretch;margin:6px 0;border-radius:9px;background:var(--c)}.plan b{display:flex;align-items:center;gap:5px}.plan>svg{color:var(--muted)}
+.week{display:grid;grid-template-columns:repeat(7,1fr);gap:4px}.week span{display:grid;place-items:center;height:42px;border-radius:10px;background:var(--btn);color:var(--btnink);font-weight:600}
+.app{display:inline-grid;place-items:center;width:32px;height:32px;border-radius:9px;color:#fff;font-size:.875rem;font-weight:600;background:var(--c)}
+.apps{display:flex;gap:6px;flex-wrap:wrap}.apps button{display:grid;justify-items:center;gap:2px;padding:6px;border-radius:12px;font-size:.8125rem}.apps [aria-pressed=true]{background:var(--soft);box-shadow:inset 0 0 0 2px var(--btn)}
+.chips{display:flex;flex-wrap:wrap;gap:8px}.chips button{flex:1 0 auto;border-radius:12px;background:var(--card);border:1.5px solid var(--edge);font-weight:500;line-height:1.35;padding:6px 12px}.chips [aria-pressed=true]{background:var(--btn);border-color:var(--btn);color:var(--btnink);font-weight:600}
+.tiles{display:grid;grid-template-columns:1fr 1fr;gap:10px}.tile{display:grid;justify-items:center;align-content:center;gap:6px;min-height:84px;border-radius:16px;background:var(--card);font-weight:500}.tile svg{color:var(--leaf)}.tile.red svg{color:inherit}.tile.on{box-shadow:inset 0 0 0 2px var(--btn)}.tile.wide{grid-column:1/-1;display:flex;align-items:center;justify-content:center;min-height:56px}
+.cmp{display:grid;grid-template-columns:1fr 24px 1fr;gap:6px;align-items:center;text-align:center}.cmp>div{padding:12px 6px;border-radius:16px;background:var(--track)}.cmp>div:last-child{background:var(--card);box-shadow:inset 0 0 0 3px var(--btn)}.cmp b{display:block;font-size:1.5rem;font-weight:500}.cmp .new{color:var(--red)}
+.note{font-size:.875rem;color:var(--muted);padding:0 2px}
+.ctr{text-align:center}
+
+/* 約束の流れ */
+.flow{display:grid;grid-template-columns:3rem 14px 1fr auto;column-gap:10px;align-items:center;grid-auto-rows:minmax(50px,auto)}
+.flow>b{grid-column:1;text-align:right}.flow>i{grid-column:2;justify-self:center;align-self:stretch;position:relative;width:3px;background:var(--line)}.flow>i::after{content:"";position:absolute;left:50%;top:50%;width:11px;height:11px;border-radius:50%;background:var(--edge);transform:translate(-50%,-50%)}.flow>.go::after{width:15px;height:15px;background:var(--btn)}
+.flow .m{grid-column:3}.rest{grid-column:4;align-self:stretch;display:flex;flex-direction:column;align-items:center;gap:6px;min-width:58px;padding:10px 4px;border-radius:14px;background:var(--night);color:#fff;font-size:.8125rem;font-weight:600;overflow:hidden}.rest .app{width:24px;height:24px;border-radius:7px;font-size:.75rem}.rest .num{margin-top:auto}
+.bub{display:inline-flex;align-items:center;gap:6px;padding:6px 11px;border-radius:14px 14px 14px 4px;background:var(--soft);color:var(--leaf);font-size:.9375rem;font-weight:600}
+.pill{display:inline-flex;align-items:center;gap:6px;padding:7px 18px;border-radius:99px;background:var(--btn);color:var(--btnink);font-weight:600}
+
+/* 手前に出る画面 */
+.veil{position:absolute;inset:0;z-index:9;display:flex;align-items:flex-end;background:#0009}
+.veil>div{width:100%;max-height:94%;overflow:auto;padding:18px 16px 20px;border-radius:24px 24px 0 0;background:var(--paper);display:flex;flex-direction:column;gap:10px}.veil>div>*{flex:none}.veil>div:focus{outline:0}
+.veil h2{font-size:1.125rem}
+.ask{text-align:center}.ask button{border-radius:14px;background:var(--card);min-height:52px;font-weight:600}
+.toast{position:absolute;z-index:8;left:14px;right:14px;top:62px;padding:12px 16px;border-radius:14px;background:#1b5137;color:#fff;font-weight:500;box-shadow:0 6px 20px #0005}
+@media(max-width:860px){
+ .wrap{display:flex;flex-direction:column;align-items:stretch;max-width:430px;margin:auto;gap:14px;padding:16px 14px 40px}
+ .left,.mid,.right{display:contents}.head{order:0}#scenes{order:1;display:flex;gap:6px;overflow-x:auto;margin:0 -14px;padding:3px 14px;scrollbar-width:none}#scenes button{flex:none;white-space:nowrap;background:var(--card)}
+ .notes{order:2}#ver{order:3}.device{order:4;height:min(720px,86vh);margin:4px;border-radius:30px;box-shadow:0 0 0 4px #18211b}#answer{order:5}.last{order:6}.foot{order:7}
+}
+@media(min-width:861px) and (max-width:1120px){.wrap{grid-template-columns:minmax(0,300px) 393px}.right{grid-column:2}}
+@media(prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="left">
+    <div class="head"><h1>削除ボタンと、約束の設定</h1><p class="lead">画面を選び、「いま」と「改善後」を見比べてください。予定とアプリは作り物です。</p></div>
+    <div id="scenes" role="group" aria-label="画面を選ぶ"></div>
+  </div>
+  <div class="mid">
+    <div class="seg" id="ver" role="group" aria-label="いまと改善後の切り替え"></div>
+    <main class="device" id="device"></main>
+  </div>
+  <div class="right">
+    <section class="notes" id="notes"></section>
+    <section class="box" id="answer"></section>
+    <section class="box last"><h2>最後に、答えを送る</h2><p id="count"></p><button type="button" class="main" id="copy">答えをコピーする</button><p id="copied" role="status"></p><textarea id="out" rows="8" readonly hidden aria-label="答えの文"></textarea></section>
+    <p class="foot">実際の保存・通知・アプリ休み・カメラは動きません。iPhoneでの文字の大きさと絵は、少し変わります。</p>
+  </div>
+</div>
+<script>
+{
+"use strict";
+const $ = id => document.getElementById(id);
+function el(tag, p, ...kids) {
+  const n = document.createElement(tag);
+  for (const [k, v] of Object.entries(p || {})) { if (v === undefined || v === false || v === null) continue; if (k === "on") n.onclick = v; else n.setAttribute(k, v === true ? "" : v); }
+  n.append(...kids.flat(9).filter(Boolean)); return n;
+}
+const div = (c, ...k) => el("div", { class: c }, ...k), sp = (c, ...k) => el("span", { class: c }, ...k), b = (...k) => el("b", {}, ...k), small = t => el("small", {}, t);
+const btn = (t, on, c, p) => el("button", { type: "button", class: c, on, ...p }, t);
+const seg = (list, cur, pick) => list.map(([v, t]) => btn(t, () => pick(v), "", { "aria-pressed": String(cur === v) }));
+const mm = m => `${Math.floor(((m % 1440) + 1440) % 1440 / 60)}:${String(((m % 60) + 60) % 60).padStart(2, "0")}`;
+const len = m => (m >= 60 ? Math.floor(m / 60) + "時間" : "") + (m % 60 || !m ? m % 60 + "分" : "");
+const PATH = {
+  key: "M6 11h12v9H6zM8.5 11V8a3.5 3.5 0 0 1 7 0v3", rest: "M7 3.5h10M7 20.5h10M8 3.5c0 5 8 6 8 8.500s-8 3.500-8 8.500M16 3.500c0 5-8 6-8 8.500s8 3.500 8 8.500", bell: "M6 16.500V11a6 6 0 0 1 12 0v5.500l1.500 1.500h-15zM10 20.500h4", code: "M4 6v12M7.500 6v12M10.500 6v12M14 6v12M17 6v12M20 6v12",
+  clock: "M12 3.500a8.500 8.500 0 1 0 .01 0zM12 7.500V12l3 2", cal: "M4.500 6h15v14h-15zM4.500 10.500h15M8.500 3.500v4M15.500 3.500v4", plus: "M12 5v14M5 12h14", minus: "M5 12h14", next: "M9 5l7 7-7 7", back: "M15 5l-7 7 7 7", pen: "M4.500 19.500l1-4L16 5l3 3L8.500 18.500z",
+  trash: "M4.500 7h15M9.500 7V4.500h5V7M6.500 7l1 13h9l1-13M10.500 10.500v6M13.500 10.500v6", check: "M5 12.500l4.500 4.500L19 7", close: "M6 6l12 12M18 6L6 18", undo: "M9 6L4.500 10.500 9 15M4.500 10.500H15a4.500 4.500 0 0 1 0 9h-4", flag: "M6 20.500V4M6 5h11l-2.500 4L17 13H6", stop: "M6.500 6.500h11v11h-11z"
+};
+function ic(name, size = 22, label) {
+  const s = document.createElementNS("http://www.w3.org/2000/svg", "svg"), p = document.createElementNS("http://www.w3.org/2000/svg", "path");
+  for (const [k, v] of Object.entries({ viewBox: "0 0 24 24", width: size, height: size, ...(label ? { role: "img", "aria-label": label } : { "aria-hidden": "true" }) })) s.setAttribute(k, v);
+  p.setAttribute("d", PATH[name]); s.append(p); return s;
+}
+
+// ---- 作り物の中身 ----
+const CAT = { 読書: "#d9534a", 運動: "#2b8a3e", 仕事: "#1971c2", 睡眠: "#6741d9", 散歩: "#b7791f" };
+const APP = { 動画: "#c92a2a", 写真: "#a61e4d", ゲーム: "#6741d9", 買い物: "#1864ab" };
+const app = n => el("span", { class: "app", style: `--c:${APP[n]}`, "aria-hidden": "true" }, n[0]);
+const fresh = () => ({
+  rows: [{ n: "読書", c: "読書", s: 1170, l: 30, p: true, note: true, pre: [10], every: 5, times: 6, post: [5], code: "", lock: false, until: 0, apps: [] },
+         { n: "寝る準備", c: "睡眠", s: 1350, l: 60, p: true, note: true, pre: [10], every: 5, times: 6, post: [5], code: "歯磨き粉", lock: true, until: 360, apps: ["動画", "ゲーム"] }],
+  cur: 0, codes: [["歯磨き粉", "「寝る準備」"], ["本のしおり", ""]], cat: "読書", limit: 60, ex: { code: false, rest: true, note: true }
+});
+const S = { scene: 0, ver: 1, ans: {}, memo: {}, toast: "", ...fresh() };
+
+// ---- 共通の動き ----
+const draw = () => render();
+const set = p => { Object.assign(S, p); draw(); };
+let timer = 0, layer = null, before = null;
+const say = t => { clearTimeout(timer); set({ toast: t }); timer = setTimeout(() => set({ toast: "" }), 3000); };
+const still = () => say("「いま」の画面は見るだけです");
+const go = (scene, more) => { layer = null; set({ scene, toast: "", ...more }); };
+/* 手前に出る画面。makeは開くたび、押すたびに中身を作り直す */
+function open(make) { before = document.activeElement?.getAttribute("aria-label"); layer = make; draw(); $("device").querySelector(".veil>div")?.focus(); }
+const shut = () => { layer = null; draw(); if (before) [...$("device").querySelectorAll("button")].find(x => x.getAttribute("aria-label") === before)?.focus(); };
+const veil = (name, c, ...k) => { const v = div("veil", el("div", { role: "dialog", "aria-modal": "true", "aria-label": name, tabindex: "-1", class: c }, ...k)); v.onclick = e => { if (e.target === v) shut(); }; v.onkeydown = e => { if (e.key === "Escape") shut(); }; return v; };
+const confirmDelete = (title, text, run, word = "削除") => open(() => veil(title, "ask", el("h2", {}, title), text && el("p", { class: "note" }, text), btn(word, () => { layer = null; run(); }, "red"), btn("やめる", shut)));
+const option = (title, make) => open(() => veil(title, "", el("h2", { class: "ctr" }, title), ...make().flat(9), btn("完了", shut, "main")));
+
+// ---- 画面の部品 ----
+const nav = (title, left, ...right) => div("nav" + (right.filter(Boolean).length > 1 ? " two" : ""), sp("", left), el("h2", {}, title), sp("", ...right));
+const closeX = () => btn(ic("close"), S.ver ? () => say("変えずに閉じます") : still, "ib x", { "aria-label": "やめる" });
+const backTo = (scene, name) => btn(ic("back"), () => go(scene), "ib", { "aria-label": name + "へ戻る" });
+const trash = (name, run, off) => S.ver ? btn(ic("trash"), run, "ib red", { "aria-label": name, disabled: !!off }) : null;
+const oldDelete = name => S.ver ? null : btn(name, still, "danger");
+const save = (t = "保存", run) => div("save", btn(t, S.ver ? run || (() => say("保存しました")) : still, "main"));
+const lab = (i, t) => div("lab", ic(i, 20), t);
+const sw = (on, flip, name) => btn("", S.ver ? flip : still, "sw", { role: "switch", "aria-checked": String(on), "aria-label": name });
+const stepper = (v, lo, hi, text, put, name) => div("card step", btn(ic("minus"), () => put(Math.max(lo, v - 15)), "", { "aria-label": name + "を減らす", disabled: v <= lo }), el("b", { class: "num" }, text(v)), btn(ic("plus"), () => put(Math.min(hi, v + 15)), "", { "aria-label": name + "を増やす", disabled: v >= hi }));
+const chips = (list, on, pick, name) => el("div", { class: "chips", role: "group", "aria-label": name }, list.map(([v, t]) => btn(t, () => pick(v), "", { "aria-pressed": String(on(v)) })));
+const flip = (list, v) => list.includes(v) ? list.filter(x => x !== v) : [...list, v];
+const week = () => div("card week", [..."月火水木金土日"].map(w => sp("", w)));
+const appsCard = () => div("card row", sp("apps", ["動画", "写真"].map(app)), sp("grow", ""), el("span", { style: "color:var(--leaf);font-weight:500" }, "アプリを選ぶ"));
+
+// ---- 1. いつもの日 ----
+function day() {
+  return [nav("仕事の日", btn([ic("back")], S.ver ? () => say("「いつもの日」の一覧へ戻ります") : still, "ib", { "aria-label": "いつもの日へ戻る" }),
+      btn(ic("pen"), S.ver ? () => say("名前を変える画面が開きます") : still, "ib", { "aria-label": "名前を変える" }), trash("このいつもの日を削除", () => confirmDelete("「仕事の日」を削除しますか？", "もう入れた予定は消えません。", () => say("削除しました。もう入れた予定は残っています")))),
+    div("screen", div("card", [...S.rows].sort((a, c) => a.s - c.s).map(r => btn([sp("num", mm(r.s)), el("i"), sp("", b(r.p && ic("key", 16, "約束"), r.n), small(`${mm(r.s + r.l)}まで・${len(r.l)}`)), ic("pen", 18)], () => go(1, { cur: S.rows.indexOf(r) }), "plan", { style: `--c:${CAT[r.c]}`, "aria-label": `${mm(r.s)} ${r.n}を直す` }))),
+      btn([ic("plus"), "予定を足す"], S.ver ? () => say("予定を足す画面が開きます") : still, "dash"),
+      btn("この1日を予定に入れる", S.ver ? () => say("いつ入れるかを選ぶ画面が開きます") : still, "main"), oldDelete("このいつもの日を削除"))];
+}
+
+// ---- 2. いつもの日の予定 ----
+const noteText = r => r.every ? `${r.every}分おき` : r.pre.length ? `${Math.max(...r.pre)}分前` : "終わった後";
+function rowEdit() {
+  const r = S.rows[S.cur] || S.rows[0], only = S.rows.length < 2, up = p => { Object.assign(r, p); draw(); };
+  const helpRow = (i, t, on, detail, toggle, more) => div("row", btn([ic(i), sp("grow", el("span", {}, t), on && small(detail + " ›"))], more, "grow pick", { disabled: !on, "aria-label": t + "を細かく決める", style: on ? "" : "opacity:1" }), sw(on, toggle, t));
+  const end = r.until || r.s + r.l;
+  const endText = (r.until && r.until <= r.s ? "翌" : "") + mm(end);
+  const toggleLock = () => { up({ lock: !r.lock }); if (r.lock && !r.apps.length) lockSheet(r, up); };
+  const toggleCode = () => up({ code: r.code ? "" : S.codes[0]?.[0] || "" });
+  return [nav("予定を直す", btn(ic("close"), S.ver ? () => go(0) : still, "ib x", { "aria-label": "やめる" }), trash("この予定を削除", () => confirmDelete(`「${r.n}」を削除しますか？`, "", () => { S.rows.splice(S.rows.indexOf(r), 1); go(0, { cur: 0 }); say("削除しました"); }), only)),
+    div("screen", div("card cats", Object.keys(CAT).map(c => btn([el("span", { class: "face", style: `--c:${CAT[c]}` }, c[0]), c], () => up({ c, n: r.n === r.c ? c : r.n }), "", { "aria-pressed": String(r.c === c) }))),
+      div("card", b(r.n)), lab("clock", "始まり"), stepper(r.s, 0, 1425, mm, v => up({ s: v }), "始まり"), lab("rest", "長さ"), stepper(r.l, 15, 720, len, v => up({ l: v }), "長さ"),
+      div("card promise", div("row", ic("key"), sp("grow", b("約束にする")), el("span", {}, btn("", () => up({ p: !r.p }), "sw", { role: "switch", "aria-checked": String(r.p), "aria-label": "約束にする" }))),
+        S.ver && r.p && [helpRow("bell", "知らせる", r.note, noteText(r), () => up({ note: !r.note }), () => noteSheet(r, up)),
+          helpRow("code", "バーコードで開始", !!r.code, r.code, toggleCode, () => codeSheet(r, up)),
+          helpRow("rest", "アプリ休み", r.lock, endText + "まで", toggleLock, () => lockSheet(r, up))]),
+      S.ver && r.p && r.lock && !r.apps.length && el("p", { class: "note red" }, "休みにするアプリを選んでください"),
+      S.ver && r.p && flow(r, endText),
+      only && el("p", { class: "note" }, "最後の1件は消せません。いらなければ、前の画面で「いつもの日」ごと削除してください"),
+      !only && oldDelete("この予定を削除")),
+    save("保存", () => { if (r.p && r.lock && !r.apps.length) return say("休みにするアプリを選んでください"); go(0); say("保存しました"); })];
+}
+function noteSheet(r, up) {
+  option("通知", () => [lab("flag", "開始前"), chips([[5, "5分前"], [10, "10分前"], [30, "30分前"]], v => r.pre.includes(v), v => up({ pre: flip(r.pre, v) }), "開始前"),
+    lab("bell", "開始するまでくり返す"), chips([[3, "3分おき"], [5, "5分おき"], [10, "10分おき"]], v => r.every === v, v => up({ every: r.every === v ? 0 : v }), "くり返す間隔"),
+    r.every > 0 && [lab("bell", "何回まで"), chips([[3, "3回"], [6, "6回"]], v => r.times === v, v => up({ times: v }), "何回まで")],
+    lab("stop", "終了後"), chips([[5, "5分後"], [15, "15分後"], [30, "30分後"]], v => r.post.includes(v), v => up({ post: flip(r.post, v) }), "終了後")]);
+}
+function codeSheet(r, up) {
+  option("バーコード", () => [chips([...S.codes.map(c => [c[0], c[0]]), ["+", "＋ 追加"]], v => r.code === v, v => v === "+" ? (layer = null, say("カメラで登録する画面が開きます")) : up({ code: v }), "読む物"),
+    el("p", { class: "note" }, "始めるときに、選んだ物のバーコードを読みます。読めないときは、60秒待つと始められます。")]);
+}
+function lockSheet(r, up) {
+  option("アプリ休み", () => [chips([[0, `約束の終了 ${mm(r.s + r.l)}まで`], [360, "決めた時刻 翌6:00まで"]], v => r.until === v, v => up({ until: v }), "休みの終わり"),
+    lab("rest", "休みにするアプリ"), el("div", { class: "card apps", role: "group", "aria-label": "休みにするアプリ" }, Object.keys(APP).map(a => btn([app(a), a], () => up({ apps: flip(r.apps, a) }), "", { "aria-pressed": String(r.apps.includes(a)) }))),
+    el("p", { class: "note" }, "始まった休みは、終わりの時刻まで外せません。電話など、必要なアプリは選ばないでください")]);
+}
+function flow(r, endText) {
+  const bub = (...k) => sp("bub", ...k), times = r.every ? Math.min(r.times, Math.floor((r.l - 1) / r.every)) : 0;
+  const st = [r.note && r.pre.length && [r.s - Math.max(...r.pre), bub(ic("bell", 18), [...r.pre].sort((a, c) => c - a).map(x => x + "分前").join("・"))], [r.s, sp("pill", r.code && ic("code", 18), "開始"), 1],
+    r.note && times > 0 && [r.s + r.every, bub(ic("bell", 18), `${r.every}分おき×${times}`)], [r.s + r.l, sp("pill", "ストップ"), 1], r.note && r.post.length && [r.s + r.l + Math.min(...r.post), bub(ic("bell", 18), "確認")]].filter(Boolean);
+  const from = st.findIndex(x => x[0] === r.s && x[2]) + 1, to = r.until ? st.length + 1 : st.findIndex(x => x[0] === r.s + r.l && x[2]) + 2;
+  return div("card flow", st.map(([m, x, main], k) => [el("b", { class: "num", style: `grid-row:${k + 1}` }, mm(m)), el("i", { class: main && "go", style: `grid-row:${k + 1}` }), el("span", { class: "m", style: `grid-row:${k + 1}` }, x)]),
+    r.lock && el("div", { class: "rest", style: `grid-row:${from}/${to}` }, ic("rest", 20, "アプリ休み"), r.apps.slice(0, 2).map(app), sp("num", "〜" + endText)));
+}
+
+// ---- 3〜7 ----
+const limit = () => [nav("時間の上限を変える", closeX(), trash("この上限を削除", () => confirmDelete("削除しますか？", "明日、アプリを最初に開いたときに消えます。それまではロックが続きます。", () => say("明日から消えます")))),
+  div("screen", appsCard(), lab("rest", "1日に使える長さ"), stepper(S.limit, 0, 480, len, v => set({ limit: v }), "使える長さ"), lab("cal", "曜日"), week(),
+    el("p", { class: "note" }, "変更は、明日アプリを最初に開いたときから効きます"), oldDelete("削除")), save()];
+const once = () => [nav("1回だけの休み", null, trash("この休みを削除", () => confirmDelete("この休みを削除しますか？", "", () => say("削除しました")))),
+  div("screen", b("1月9日（土） 21:00 〜 23:00"), div("card", sp("apps", ["動画", "ゲーム"].map(app))), oldDelete("削除")), save("完了", () => say("閉じます"))];
+function category() {
+  const used = S.cat === "読書";
+  return [nav("編集", closeX(), trash("このカテゴリを削除", () => confirmDelete(`「${S.cat}」を削除しますか？`, "", () => say("削除しました")), used)),
+    div("screen", el("div", { class: "seg", role: "group", "aria-label": "見本の切り替え" }, seg([["読書", "使用中のとき"], ["散歩", "消せるとき"]], S.cat, v => set({ cat: v }))),
+      div("card ctr", el("span", { class: "face", style: `--c:${CAT[S.cat]};width:72px;height:72px;margin:6px auto 10px;font-size:1.5rem` }, S.cat[0]), b(S.cat)),
+      div("card", b("絵"), small("12の絵から選びます")), div("card", b("色"), small("色を選びます")),
+      used ? el("p", { class: "note ctr" }, "予定で使用中のため、削除できません") : oldDelete("削除")), save()];
+}
+function change() {
+  const E = S.ex, tile = (i, t, k) => btn([ic(i, 26), t], S.ver ? () => set({ ex: { ...E, [k]: !E[k] } }) : still, "tile" + (E[k] ? " on" : ""), { "aria-pressed": String(E[k]) });
+  return [nav("寝る準備", btn(ic("close"), S.ver ? () => say("入力に戻ります") : still, "ib x", { "aria-label": "入力に戻る" }), trash("明日から削除", () => confirmDelete("明日から削除しますか？", "今日の約束は残ります。過去の回と成績も残ります。", () => say("今日の約束は残り、明日からなくなります"), "明日から削除"))),
+    div("screen", div("cmp", div("", "今日", b("22:30"), small("→ 23:30")), ic("next"), div("", "明日から", el("b", { class: "new" }, "23:00"), small("→ 0:00"))), el("p", { class: "note ctr" }, "今日は変わりません。明日から変わります"),
+      div("tiles", btn([ic("clock", 26), "時間"], S.ver ? () => say("時刻を選ぶ画面が開きます") : still, "tile"), tile("bell", "知らせる", "note"), tile("code", "バーコード", "code"), tile("rest", "アプリ休み", "rest"),
+        btn([ic("undo", 26), "元に戻す"], S.ver ? () => set({ ex: fresh().ex }) : still, "tile" + (S.ver ? " wide" : "")), !S.ver && btn([ic("trash", 26), "削除"], still, "tile red"))), save()];
+}
+const codes = () => [nav("バーコード", btn(ic("back"), S.ver ? () => say("「設定」へ戻ります") : still, "ib", { "aria-label": "設定へ戻る" })),
+  div("screen", div("card", S.codes.length ? S.codes.map(([n, u]) => div("row", sp("grow", b(n), u && small(u + "で使用中")), S.ver ? trash(n + "を削除", () => confirmDelete(`「${n}」を削除しますか？`, u && u + "で使っています。明日から、読まずに始められるようになります。", () => { S.codes = S.codes.filter(x => x[0] !== n); say("削除しました"); })) : btn("削除", still, "red", { "aria-label": n + "を削除" }))) : el("p", { class: "note" }, "まだ登録していません")),
+    btn([ic("plus"), "物を登録"], S.ver ? () => option2() : still, "dash"))];
+const option2 = () => open(() => veil("物を登録", "", el("h2", { class: "ctr" }, "物を登録"), div("card", div("row", ic("check"), b("読み取りました"))), div("card", b("ハンドクリーム")), el("p", { class: "note" }, "下のボタンの文字を「登録」から「保存」に変えます"), btn("保存", () => { if (!S.codes.some(x => x[0] === "ハンドクリーム")) S.codes.push(["ハンドクリーム", ""]); layer = null; say("保存しました"); }, "main")));
+
+const LIST = [
+  { n: "いつもの日", f: day, t: "下のボタンは2つだけにする", ok: ["削除は、右上の赤いごみ箱に移す", "名前を変える鉛筆の、右どなりに置く", "押すと、今と同じ確認が出る"], bad: ["ボタンが縦に3つ並ぶ", "削除が、大きいボタンのすぐ下にある"], y: "右上のごみ箱を押してみてください" },
+  { n: "約束の設定", f: rowEdit, t: "「約束にする」の下に、細かい設定を出す", ok: ["予定の設定と同じ、3つのスイッチと流れの絵", "予定に入れると、この設定も引き継ぐ", "「この日を、いつもの日にする」で作ったときも、元の約束の設定を写す", "最後の1件のときは、ごみ箱が薄くなり、理由が下に出る"], bad: ["「約束にする」を入れても、ほかの設定が出ない", "決まった知らせだけが付き、変えられない"], y: "3つのスイッチと、その左の文字を押してみてください" },
+  { n: "時間の上限", f: limit, t: "削除は右上、保存は下", ok: ["「時刻で休み」の編集も、同じ形にする"], bad: ["削除が一番下にあり、予定の画面と場所が違う"], y: "右上のごみ箱を押してみてください" },
+  { n: "1回だけの休み", f: once, t: "削除は右上、閉じるのは下", ok: ["変えられない画面なので、下は「完了」のまま"], bad: ["削除が一番下にある"], y: "右上のごみ箱を押してみてください" },
+  { n: "カテゴリ", f: category, t: "消せないときは、ごみ箱を薄くする", ok: ["消せない理由は、今と同じく下に書く"], bad: ["削除が一番下にあり、予定の画面と場所が違う"], y: "「使用中のとき」と「消せるとき」を見比べてください" },
+  { n: "約束の変更", f: change, t: "並んだボタンから、削除だけを離す", ok: ["削除は、右上の赤いごみ箱に移す", "「元に戻す」は横いっぱいにする"], bad: ["ほかの設定と同じ大きさで、削除が並んでいる"], y: "右上のごみ箱を押してみてください" },
+  { n: "バーコード", f: codes, t: "行の中の「削除」を、ごみ箱にする", ok: ["どれを消すか分かるように、行の中に残す", "登録の画面の「登録」は、「保存」に変える"], bad: ["ここだけ「削除」の文字になっている", "登録の画面だけ、ボタンの文字が「登録」になっている"], y: "ごみ箱と「物を登録」を押してみてください" }
+];
+
+// ---- 書き直し ----
+let shown = "";
+function render() {
+  const sc = LIST[S.scene], dev = $("device"), key = S.scene + "/" + S.ver + "/" + S.cur, top = dev.querySelector(".screen")?.scrollTop || 0, vt = dev.querySelector(".veil>div")?.scrollTop || 0, name = dev.contains(document.activeElement) ? document.activeElement.getAttribute("aria-label") || document.activeElement.textContent : "";
+  dev.replaceChildren(...sc.f().filter(Boolean), ...(layer ? [layer()] : []), ...(S.toast ? [el("div", { class: "toast", role: "status" }, S.toast)] : []));
+  if (layer) [...dev.children].forEach(x => { if (!x.matches(".veil,.toast")) x.inert = true; });
+  const scr = dev.querySelector(".screen"), part = scr.querySelector(".promise");
+  // 「約束の設定」は、見てほしい所から始める
+  scr.scrollTop = shown === key ? top : part ? part.offsetTop - scr.offsetTop - 12 : 0; shown = key;
+  if (layer) dev.querySelector(".veil>div").scrollTop = vt;
+  if (name) [...dev.querySelectorAll((layer ? ".veil " : "") + "button")].find(x => (x.getAttribute("aria-label") || x.textContent) === name)?.focus({ preventScroll: true });
+  $("scenes").replaceChildren(...LIST.map((x, i) => btn([x.n, S.ans[i] && small(S.ans[i] === "ok" ? "OK" : "直す")], () => go(i, { ver: 1, ...fresh() }), "", { "aria-pressed": String(S.scene === i) })));
+  $("scenes").querySelectorAll("small").forEach(x => x.style.color = "inherit");
+  $("ver").replaceChildren(...seg([[0, "いま"], [1, "改善後"]], S.ver, v => { layer = null; set({ ver: v, toast: "" }); }));
+  $("notes").className = "notes" + (S.ver ? "" : " bad");
+  $("notes").replaceChildren(el("h2", {}, S.ver ? sc.t : "いまの困る所"), el("ul", {}, (S.ver ? sc.ok : sc.bad).map(t => el("li", {}, t))), el("p", { class: "try" }, S.ver ? "試す：" + sc.y : "「改善後」を押すと、直した画面になります"));
+  answer();
+}
+
+// ---- 答え ----
+const KEY = "tm-buttons-1";
+const keep = () => { try { localStorage.setItem(KEY, JSON.stringify([S.ans, S.memo])); } catch {} };
+try { const v = JSON.parse(localStorage.getItem(KEY)); if (v) [S.ans, S.memo] = v; } catch {}
+const stale = () => { $("out").hidden = true; $("copied").textContent = ""; keep(); };
+let asked = "";
+function answer() {
+  const i = S.scene, n = LIST.filter((_, k) => S.ans[k]).length, key = [i, S.ans[i], n].join();
+  $("count").textContent = `7つのうち${n}つに答えました。途中でもコピーできます。`;
+  if (asked === key) return; // 書いている途中の欄を作り直さない
+  asked = key;
+  const next = LIST.findIndex((_, k) => !S.ans[k]), memo = el("textarea", { id: "memo", rows: 3, placeholder: "例：ごみ箱と鉛筆を離してほしい", "aria-label": "直してほしい所" });
+  memo.value = S.memo[i] || ""; memo.oninput = () => { S.memo[i] = memo.value; stale(); };
+  $("answer").replaceChildren(el("h2", {}, `「${LIST[i].n}」はこれでいいですか？`), el("div", { class: "seg", role: "group", "aria-label": "この画面への答え", style: "margin-top:8px" }, seg([["ok", "OK"], ["fix", "直してほしい"]], S.ans[i], v => { S.ans[i] = v; stale(); draw(); if (v === "fix") $("memo").focus(); })),
+    ...(S.ans[i] === "fix" ? [memo] : []), ...(S.ans[i] && next >= 0 ? [btn(`次は「${LIST[next].n}」 ›`, () => { go(next, { ver: 1, ...fresh() }); $("notes").scrollIntoView({ block: "start" }); }, "", { style: "margin-top:8px;color:var(--leaf);font-weight:600" })] : []));
+}
+$("copy").onclick = async () => {
+  const out = $("out");
+  out.value = ["削除ボタンと約束の設定の答え", ...LIST.map((x, i) => `${i + 1} ${x.n}：${S.ans[i] === "ok" ? "OK" : S.ans[i] === "fix" ? "直してほしい" + (S.memo[i] ? "（" + S.memo[i].trim() + "）" : "") : "まだ"}`)].join("\n");
+  out.hidden = false;
+  try { await navigator.clipboard.writeText(out.value); $("copied").textContent = "コピーしました。Claudeのチャットに貼って送ってください。"; } catch { out.focus(); out.select(); $("copied").textContent = "下の文を選んでコピーし、Claudeのチャットに貼ってください。"; }
+};
+render();
+}
+</script>
+</body>
+</html>
