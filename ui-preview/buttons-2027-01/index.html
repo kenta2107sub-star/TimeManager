@@ -49,10 +49,12 @@ textarea{width:100%;margin-top:10px;padding:10px 14px;border:1.5px solid var(--e
 .nav.two{grid-template-columns:96px 1fr 96px}.nav h2{font-size:1.0625rem;line-height:1.25}
 .nav span:last-child{display:flex;justify-content:flex-end}.nav span:first-child{display:flex}
 .ib{display:grid;place-items:center;width:46px;height:46px;padding:0;border-radius:50%;color:var(--leaf)}
-.ib.x{color:var(--muted)}.red{color:var(--red)!important}
+.ib.x{color:var(--muted)}.nav .x{white-space:nowrap;color:var(--muted)}.red{color:var(--red)!important}
 .screen{flex:1;overflow-y:auto;overscroll-behavior:contain;padding:8px 16px 24px;display:flex;flex-direction:column;gap:10px}
 .screen>*{flex:none}
-.save{padding:10px 16px 18px}
+.save{padding:10px 16px 18px}.save:has(+.tabs){padding-bottom:10px}
+.tabs{display:flex;border-top:1px solid var(--line);padding:4px 4px 12px;color:var(--muted);font-size:.75rem;text-align:center}.tabs span{flex:1}.tabs svg{display:block;margin:4px auto 2px}.tabs .on{color:var(--leaf)}
+.cam{display:grid;place-items:center;height:220px;border-radius:16px;background:#20262b;color:#fff}.cam span{display:grid;place-items:center;width:190px;height:110px;border:3px solid #fff;border-radius:14px}
 .main{width:100%;min-height:52px;border-radius:14px;background:var(--btn);color:var(--btnink);font-weight:600}
 .card{padding:12px 14px;border-radius:16px;background:var(--card)}
 .row{display:flex;align-items:center;gap:12px;width:100%;min-height:54px;padding:6px 0;border-top:1px solid var(--line);text-align:left}
@@ -137,7 +139,7 @@ const len = m => (m >= 60 ? Math.floor(m / 60) + "時間" : "") + (m % 60 || !m 
 const PATH = {
   key: "M6 11h12v9H6zM8.5 11V8a3.5 3.5 0 0 1 7 0v3", rest: "M7 3.5h10M7 20.5h10M8 3.5c0 5 8 6 8 8.500s-8 3.500-8 8.500M16 3.500c0 5-8 6-8 8.500s8 3.500 8 8.500", bell: "M6 16.500V11a6 6 0 0 1 12 0v5.500l1.500 1.500h-15zM10 20.500h4", code: "M4 6v12M7.500 6v12M10.500 6v12M14 6v12M17 6v12M20 6v12",
   clock: "M12 3.500a8.500 8.500 0 1 0 .01 0zM12 7.500V12l3 2", cal: "M4.500 6h15v14h-15zM4.500 10.500h15M8.500 3.500v4M15.500 3.500v4", plus: "M12 5v14M5 12h14", minus: "M5 12h14", next: "M9 5l7 7-7 7", back: "M15 5l-7 7 7 7", pen: "M4.500 19.500l1-4L16 5l3 3L8.500 18.500z",
-  trash: "M4.500 7h15M9.500 7V4.500h5V7M6.500 7l1 13h9l1-13M10.500 10.500v6M13.500 10.500v6", check: "M5 12.500l4.500 4.500L19 7", close: "M6 6l12 12M18 6L6 18", undo: "M9 6L4.500 10.500 9 15M4.500 10.500H15a4.500 4.500 0 0 1 0 9h-4", flag: "M6 20.500V4M6 5h11l-2.500 4L17 13H6", stop: "M6.500 6.500h11v11h-11z"
+  trash: "M4.500 7h15M9.500 7V4.500h5V7M6.500 7l1 13h9l1-13M10.500 10.500v6M13.500 10.500v6", check: "M5 12.500l4.500 4.500L19 7", close: "M6 6l12 12M18 6L6 18", undo: "M9 6L4.500 10.500 9 15M4.500 10.500H15a4.500 4.500 0 0 1 0 9h-4", flag: "M6 20.500V4M6 5h11l-2.500 4L17 13H6", stop: "M6.500 6.500h11v11h-11z", home: "M4 11l8-7 8 7v9.500h-5.500V15h-5v5.500H4z", gear: "M12 8.500a3.500 3.500 0 1 0 .01 0zM12 3v2.500M12 18.500V21M3 12h2.500M18.500 12H21M5.600 5.600l1.800 1.800M16.600 16.600l1.800 1.800M18.400 5.600l-1.800 1.800M7.400 16.600l-1.800 1.800"
 };
 function ic(name, size = 22, label) {
   const s = document.createElementNS("http://www.w3.org/2000/svg", "svg"), p = document.createElementNS("http://www.w3.org/2000/svg", "path");
@@ -149,9 +151,11 @@ function ic(name, size = 22, label) {
 const CAT = { 読書: "#d9534a", 運動: "#2b8a3e", 仕事: "#1971c2", 睡眠: "#6741d9", 散歩: "#b7791f" };
 const APP = { 動画: "#c92a2a", 写真: "#a61e4d", ゲーム: "#6741d9", 買い物: "#1864ab" };
 const app = n => el("span", { class: "app", style: `--c:${APP[n]}`, "aria-hidden": "true" }, n[0]);
+const plain = (n, c, s, l) => ({ n, c, s, l, p: false, note: true, pre: [10], every: 5, times: 6, post: [5], code: "", lock: false, until: 0, apps: [] });
 const fresh = () => ({
-  rows: [{ n: "読書", c: "読書", s: 1170, l: 30, p: true, note: true, pre: [10], every: 5, times: 6, post: [5], code: "", lock: false, until: 0, apps: [] },
-         { n: "寝る準備", c: "睡眠", s: 1350, l: 60, p: true, note: true, pre: [10], every: 5, times: 6, post: [5], code: "歯磨き粉", lock: true, until: 360, apps: ["動画", "ゲーム"] }],
+  wait: "", rows: [{ n: "読書", c: "読書", s: 1170, l: 30, p: true, note: true, pre: [10], every: 5, times: 6, post: [5], code: "", lock: false, until: 0, apps: [] },
+         { n: "寝る準備", c: "睡眠", s: 1350, l: 60, p: true, note: true, pre: [10], every: 5, times: 6, post: [5], code: "歯磨き粉", lock: true, until: 360, apps: ["動画", "ゲーム"] },
+         plain("朝の運動", "運動", 420, 30), plain("仕事", "仕事", 540, 180), plain("昼の散歩", "散歩", 750, 30), plain("仕事の続き", "仕事", 810, 240), plain("夕方の運動", "運動", 1080, 45)],
   cur: 0, codes: [["歯磨き粉", "「寝る準備」"], ["本のしおり", ""]], cat: "読書", limit: 60, ex: { code: false, rest: true, note: true }
 });
 const S = { scene: 0, ver: 1, ans: {}, memo: {}, toast: "", ...fresh() };
@@ -179,6 +183,7 @@ const oldDelete = name => S.ver ? null : btn(name, still, "danger");
 const save = (t = "保存", run) => div("save", btn(t, S.ver ? run || (() => say("保存しました")) : still, "main"));
 const lab = (i, t) => div("lab", ic(i, 20), t);
 const sw = (on, flip, name) => btn("", S.ver ? flip : still, "sw", { role: "switch", "aria-checked": String(on), "aria-label": name });
+const tabs = () => div("tabs", [["home", "ホーム"], ["cal", "カレンダー"], ["rest", "アプリ休み"], ["gear", "設定"]].map(([i, t]) => sp(t === "設定" ? "on" : "", ic(i, 24), t)));
 const stepper = (v, lo, hi, text, put, name) => div("card step", btn(ic("minus"), () => put(Math.max(lo, v - 15)), "", { "aria-label": name + "を減らす", disabled: v <= lo }), el("b", { class: "num" }, text(v)), btn(ic("plus"), () => put(Math.min(hi, v + 15)), "", { "aria-label": name + "を増やす", disabled: v >= hi }));
 const chips = (list, on, pick, name) => el("div", { class: "chips", role: "group", "aria-label": name }, list.map(([v, t]) => btn(t, () => pick(v), "", { "aria-pressed": String(on(v)) })));
 const flip = (list, v) => list.includes(v) ? list.filter(x => x !== v) : [...list, v];
@@ -191,7 +196,8 @@ function day() {
       btn(ic("pen"), S.ver ? () => say("名前を変える画面が開きます") : still, "ib", { "aria-label": "名前を変える" }), trash("このいつもの日を削除", () => confirmDelete("「仕事の日」を削除しますか？", "もう入れた予定は消えません。", () => say("削除しました。もう入れた予定は残っています")))),
     div("screen", div("card", [...S.rows].sort((a, c) => a.s - c.s).map(r => btn([sp("num", mm(r.s)), el("i"), sp("", b(r.p && ic("key", 16, "約束"), r.n), small(`${mm(r.s + r.l)}まで・${len(r.l)}`)), ic("pen", 18)], () => go(1, { cur: S.rows.indexOf(r) }), "plan", { style: `--c:${CAT[r.c]}`, "aria-label": `${mm(r.s)} ${r.n}を直す` }))),
       btn([ic("plus"), "予定を足す"], S.ver ? () => say("予定を足す画面が開きます") : still, "dash"),
-      btn("この1日を予定に入れる", S.ver ? () => say("いつ入れるかを選ぶ画面が開きます") : still, "main"), oldDelete("このいつもの日を削除"))];
+      !S.ver && btn("この1日を予定に入れる", still, "main"), oldDelete("このいつもの日を削除")),
+    S.ver && save("この1日を予定に入れる", () => say("いつ入れるかを選ぶ画面が開きます")), tabs()];
 }
 
 // ---- 2. いつもの日の予定 ----
@@ -263,17 +269,29 @@ function change() {
 }
 const codes = () => [nav("バーコード", btn(ic("back"), S.ver ? () => say("「設定」へ戻ります") : still, "ib", { "aria-label": "設定へ戻る" })),
   div("screen", div("card", S.codes.length ? S.codes.map(([n, u]) => div("row", sp("grow", b(n), u && small(u + "で使用中")), S.ver ? trash(n + "を削除", () => confirmDelete(`「${n}」を削除しますか？`, u && u + "で使っています。明日から、読まずに始められるようになります。", () => { S.codes = S.codes.filter(x => x[0] !== n); say("削除しました"); })) : btn("削除", still, "red", { "aria-label": n + "を削除" }))) : el("p", { class: "note" }, "まだ登録していません")),
-    btn([ic("plus"), "物を登録"], S.ver ? () => option2() : still, "dash"))];
+    btn([ic("plus"), "物を登録"], S.ver ? () => option2() : still, "dash")), tabs()];
 const option2 = () => open(() => veil("物を登録", "", el("h2", { class: "ctr" }, "物を登録"), div("card", div("row", ic("check"), b("読み取りました"))), div("card", b("ハンドクリーム")), el("p", { class: "note" }, "下のボタンの文字を「登録」から「保存」に変えます"), btn("保存", () => { if (!S.codes.some(x => x[0] === "ハンドクリーム")) S.codes.push(["ハンドクリーム", ""]); layer = null; say("保存しました"); }, "main")));
 
+function scan() {
+  const wait = S.ver ? S.wait : "wait", left = wait === "ready" ? "始められます" : "あと60秒で始められます";
+  const start = btn("バーコードなしで始める", S.ver ? () => { set({ wait: "" }); say("「読書」を始めました"); } : still, "main", { disabled: wait !== "ready" });
+  const begin = () => { layer = null; const mine = S.rows; set({ wait: "wait" }); setTimeout(() => { if (S.rows === mine && S.wait === "wait") set({ wait: "ready" }); }, 3000); };
+  return [nav("「読書」を始める", btn("閉じる", S.ver ? () => set({ wait: "" }) : still, "x")),
+    div("screen", b("本のしおりのバーコードを写してください"), div("cam", sp("", ic("code", 60))),
+      wait ? [el("b", { class: "ctr", style: "font-size:1.25rem" }, left), el("p", { class: "note ctr" }, "この画面を閉じるか、ほかのアプリに移ると、数え直します"), !S.ver && start]
+        : btn("読めないとき", () => open(() => veil("バーコードなしで始めますか？", "ask", el("h2", {}, "バーコードなしで始めますか？"), el("p", { class: "note" }, "60秒待つと始められます。「バーコードなし」で始めたことが、記録に残ります。"), btn("60秒待って始める", begin), btn("カメラに戻る", shut))), "", { style: "color:var(--leaf);font-weight:600" })),
+    S.ver && wait && div("save", start)];
+}
+
 const LIST = [
-  { n: "いつもの日", f: day, t: "下のボタンは2つだけにする", ok: ["削除は、右上の赤いごみ箱に移す", "名前を変える鉛筆の、右どなりに置く", "押すと、今と同じ確認が出る"], bad: ["ボタンが縦に3つ並ぶ", "削除が、大きいボタンのすぐ下にある"], y: "右上のごみ箱を押してみてください" },
+  { n: "いつもの日", f: day, t: "「予定に入れる」を、一番下に固定する", ok: ["一覧を動かしても、ボタンは同じ場所にある", "「予定を足す」は、一覧の続きに置く", "削除は、右上の赤いごみ箱に移す", "名前を変える鉛筆の、右どなりに置く", "ごみ箱を押すと、今と同じ確認が出る"], bad: ["ボタンが縦に3つ並ぶ", "予定が多いと、下まで動かさないとボタンが見えない", "削除が、大きいボタンのすぐ下にある"], y: "一覧を上下に動かし、右上のごみ箱も押してみてください" },
   { n: "約束の設定", f: rowEdit, t: "「約束にする」の下に、細かい設定を出す", ok: ["予定の設定と同じ、3つのスイッチと流れの絵", "予定に入れると、この設定も引き継ぐ", "「この日を、いつもの日にする」で作ったときも、元の約束の設定を写す", "最後の1件のときは、ごみ箱が薄くなり、理由が下に出る"], bad: ["「約束にする」を入れても、ほかの設定が出ない", "決まった知らせだけが付き、変えられない"], y: "3つのスイッチと、その左の文字を押してみてください" },
   { n: "時間の上限", f: limit, t: "削除は右上、保存は下", ok: ["「時刻で休み」の編集も、同じ形にする"], bad: ["削除が一番下にあり、予定の画面と場所が違う"], y: "右上のごみ箱を押してみてください" },
   { n: "1回だけの休み", f: once, t: "削除は右上、閉じるのは下", ok: ["変えられない画面なので、下は「完了」のまま"], bad: ["削除が一番下にある"], y: "右上のごみ箱を押してみてください" },
   { n: "カテゴリ", f: category, t: "消せないときは、ごみ箱を薄くする", ok: ["消せない理由は、今と同じく下に書く"], bad: ["削除が一番下にあり、予定の画面と場所が違う"], y: "「使用中のとき」と「消せるとき」を見比べてください" },
   { n: "約束の変更", f: change, t: "並んだボタンから、削除だけを離す", ok: ["削除は、右上の赤いごみ箱に移す", "「元に戻す」は横いっぱいにする"], bad: ["ほかの設定と同じ大きさで、削除が並んでいる"], y: "右上のごみ箱を押してみてください" },
-  { n: "バーコード", f: codes, t: "行の中の「削除」を、ごみ箱にする", ok: ["どれを消すか分かるように、行の中に残す", "登録の画面の「登録」は、「保存」に変える"], bad: ["ここだけ「削除」の文字になっている", "登録の画面だけ、ボタンの文字が「登録」になっている"], y: "ごみ箱と「物を登録」を押してみてください" }
+  { n: "バーコード", f: codes, t: "行の中の「削除」を、ごみ箱にする", ok: ["どれを消すか分かるように、行の中に残す", "登録の画面の「登録」は、「保存」に変える"], bad: ["ここだけ「削除」の文字になっている", "登録の画面だけ、ボタンの文字が「登録」になっている"], y: "ごみ箱と「物を登録」を押してみてください" },
+  { n: "読み取り", f: scan, t: "始めるボタンも、一番下に固定する", ok: ["「バーコードなしで始める」を、保存と同じ場所に置く", "カメラを使えないときの「60秒待って始める」も同じ", "見本では、60秒の代わりに3秒で押せる"], bad: ["ここだけ、ボタンが画面の途中にある"], y: "「読めないとき」→「60秒待って始める」の順に押してみてください" }
 ];
 
 // ---- 書き直し ----
@@ -303,7 +321,7 @@ const stale = () => { $("out").hidden = true; $("copied").textContent = ""; keep
 let asked = "";
 function answer() {
   const i = S.scene, n = LIST.filter((_, k) => S.ans[k]).length, key = [i, S.ans[i], n].join();
-  $("count").textContent = `7つのうち${n}つに答えました。途中でもコピーできます。`;
+  $("count").textContent = `8つのうち${n}つに答えました。途中でもコピーできます。`;
   if (asked === key) return; // 書いている途中の欄を作り直さない
   asked = key;
   const next = LIST.findIndex((_, k) => !S.ans[k]), memo = el("textarea", { id: "memo", rows: 3, placeholder: "例：ごみ箱と鉛筆を離してほしい", "aria-label": "直してほしい所" });
